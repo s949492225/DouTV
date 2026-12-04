@@ -25,7 +25,7 @@ struct TVMorePanel: View {
                 VStack(spacing: 8) {
                     Text("播放设置")
                         .font(.system(size: TVDesign.titleSize, weight: .bold))
-                    Text("所有设置都可通过 Apple TV 遥控器操作")
+                    Text("所有播放设置都可通过 Apple TV 遥控器操作")
                         .font(.system(size: TVDesign.bodySize, weight: .medium))
                         .foregroundStyle(TVDesign.secondaryText)
                 }

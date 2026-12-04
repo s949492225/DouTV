@@ -62,6 +62,19 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testSearchResultSurvivesReturnToRecommendationSidebar() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        await model.search("城市")
+        let result = try! XCTUnwrap(model.searchResults.first)
+
+        model.playSearchResult(result)
+        model.selectChannel(.recommended)
+
+        XCTAssertEqual(model.current?.id, result.id)
+    }
+
+    @MainActor
     func testFixtureLoginProducesScannableQRCodeState() async {
         let model = FeedViewModel(usesFixture: true)
         await model.start()

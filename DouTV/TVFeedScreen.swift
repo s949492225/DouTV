@@ -11,9 +11,7 @@ struct TVFeedScreen: View {
     @FocusState private var focused: TVFocusTarget?
     @FocusState private var channelLoginFocused: Bool
     @State private var showComments = false
-    @State private var showMore = false
     @State private var showLogin = false
-    @State private var showSearch = false
     @State private var pagingLocked = false
     @State private var seekFeedback: String?
     @State private var seekFeedbackTask: Task<Void, Never>?
@@ -46,6 +44,7 @@ struct TVFeedScreen: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .focusEffectDisabled()
                     .focused($focused, equals: .playback)
                     .prefersDefaultFocus(prefersDefaultFocus, in: preferredFocusNamespace)
                     .onMoveCommand(perform: handleFallbackHorizontalMove)
@@ -151,8 +150,6 @@ struct TVFeedScreen: View {
                 captureDirectionalPresses: {
                     focused == .playback
                         && !showComments
-                        && !showMore
-                        && !showSearch
                         && !showLogin
                 },
                 onDirectionBegan: handleDirectionalPressBegan,
@@ -207,16 +204,6 @@ struct TVFeedScreen: View {
                 model.endCover()
             }
         }
-        .onChange(of: showSearch) { _, shown in
-            if shown {
-                model.beginCover()
-            } else {
-                model.endCover()
-            }
-        }
-        .sheet(isPresented: $showMore, onDismiss: restorePlaybackFocus) {
-            TVMorePanel(model: model, isPresented: $showMore)
-        }
         .sheet(
             isPresented: $showLogin,
             onDismiss: {
@@ -226,9 +213,6 @@ struct TVFeedScreen: View {
             }
         ) {
             TVLoginView(login: model.login)
-        }
-        .sheet(isPresented: $showSearch, onDismiss: restorePlaybackFocus) {
-            TVSearchPanel(model: model)
         }
         .onChange(of: showComments) { _, shown in
             if !shown {
@@ -242,31 +226,33 @@ struct TVFeedScreen: View {
         ZStack {
             if model.controlsVisible {
                 GeometryReader { proxy in
-                    let availableWidth = max(proxy.size.width - TVDesign.contentInset * 2, 640)
-                    let aspectRatio = item.height > 0
-                        ? CGFloat(item.width) / CGFloat(item.height)
-                        : 9.0 / 16.0
-                    let mediaHeight = max(proxy.size.height * 0.86, 480)
-                    let mediaWidth = min(max(mediaHeight * aspectRatio, 320), availableWidth - 620)
-                    let sideWidth = min(
-                        400,
-                        max(300, availableWidth - mediaWidth - 250 - 48)
-                    )
-                    let shellWidth = min(
-                        availableWidth,
-                        sideWidth + mediaWidth + 250 + 48
-                    )
-
-                    HStack(spacing: 24) {
-                        metadata(item)
-                            .frame(width: sideWidth, alignment: .leading)
-
-                        Spacer(minLength: 0)
+                    ZStack {
+                        VStack {
+                            Spacer()
+                            metadata(item)
+                                .frame(
+                                    width: min(640, proxy.size.width * 0.38),
+                                    alignment: .leading
+                                )
+                            Spacer()
+                                .frame(height: 92)
+                        }
+                        .padding(.leading, 60)
+                        .frame(
+                            maxWidth: .infinity,
+                            maxHeight: .infinity,
+                            alignment: .leading
+                        )
 
                         actionRail(item)
-                            .frame(width: 250)
+                            .frame(width: 180)
+                            .padding(.trailing, 60)
+                            .frame(
+                                maxWidth: .infinity,
+                                maxHeight: .infinity,
+                                alignment: .trailing
+                            )
                     }
-                    .frame(width: shellWidth)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .transition(.opacity)
@@ -282,7 +268,7 @@ struct TVFeedScreen: View {
     }
 
     private func metadata(_ item: FeedItem) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 14) {
                 AsyncImage(url: item.author.avatar.flatMap(URL.init(string:))) { phase in
                     if let image = phase.image {
@@ -309,7 +295,9 @@ struct TVFeedScreen: View {
                 .font(.system(size: 34, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
                 .lineLimit(3)
-                .frame(maxWidth: 960, alignment: .leading)
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .shadow(color: .black.opacity(0.7), radius: 8, y: 3)
                 .accessibilityIdentifier("doutv.title")
 
@@ -325,46 +313,26 @@ struct TVFeedScreen: View {
             }
             .font(.system(size: TVDesign.secondarySize, weight: .medium))
             .foregroundStyle(TVDesign.secondaryText)
-            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.leading, 2)
+        .padding(24)
+        .background {
+            LinearGradient(
+                colors: [
+                    .black.opacity(0.62),
+                    .black.opacity(0.24),
+                    .clear
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .padding(.horizontal, -24)
+            .padding(.vertical, -18)
+        }
     }
 
     private func actionRail(_ item: FeedItem) -> some View {
-        VStack(spacing: 16) {
-            HStack(spacing: 16) {
-                actionButton(
-                    title: "搜索",
-                    symbol: "magnifyingglass",
-                    tint: .white,
-                    identifier: "doutv.search.open",
-                    accessibilityLabel: "搜索",
-                    buttonWidth: 117,
-                    minHeight: 100
-                ) {
-                    showSearch = true
-                }
-                .focused($focused, equals: .search)
-
-                actionButton(
-                    title: "更多",
-                    symbol: "ellipsis",
-                    tint: .white,
-                    identifier: "doutv.action.more",
-                    accessibilityLabel: "更多选项",
-                    buttonWidth: 117,
-                    minHeight: 100
-                ) {
-                    showMore = true
-                }
-                .focused($focused, equals: .more)
-            }
-            .frame(width: 250)
-
-            Divider()
-                .overlay(Color.white.opacity(0.18))
-                .frame(width: 180)
-
+        VStack(spacing: 10) {
             actionButton(
                 title: FeedFormatting.compactCount(item.stats.digg + (isLiked ? 1 : 0)),
                 symbol: isLiked ? "heart.fill" : "heart",
@@ -409,6 +377,15 @@ struct TVFeedScreen: View {
             }
             .focused($focused, equals: .comments)
         }
+        .padding(.vertical, 14)
+        .background {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color.black.opacity(0.30))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                }
+        }
         .focusSection()
     }
 
@@ -418,15 +395,15 @@ struct TVFeedScreen: View {
         tint: Color,
         identifier: String,
         accessibilityLabel: String,
-        buttonWidth: CGFloat = 250,
-        minHeight: CGFloat = 150,
+        buttonWidth: CGFloat = 180,
+        minHeight: CGFloat = 112,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             VStack(spacing: 7) {
                 Image(systemName: symbol)
                     .font(.system(size: 30, weight: .semibold))
-                    .frame(width: 70, height: 70)
+                        .frame(width: 64, height: 64)
                     .background(.ultraThinMaterial, in: Circle())
                     .overlay {
                         Circle().stroke(Color.white.opacity(0.12), lineWidth: 1)
@@ -536,7 +513,8 @@ struct TVFeedScreen: View {
                 .font(.system(size: TVDesign.secondarySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
             }
-            .padding(.horizontal, TVDesign.contentInset)
+            .padding(.horizontal, 60)
+            .frame(maxWidth: .infinity)
             .padding(.bottom, 24)
         }
         .allowsHitTesting(false)

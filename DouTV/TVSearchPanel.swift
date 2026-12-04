@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TVSearchPanel: View {
     @ObservedObject var model: FeedViewModel
+    var onDismiss: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var showLogin = false
@@ -64,7 +65,7 @@ struct TVSearchPanel: View {
             }
             Spacer()
             Button {
-                dismiss()
+                close()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 22, weight: .bold))
@@ -147,7 +148,7 @@ struct TVSearchPanel: View {
                     ForEach(model.searchResults) { item in
                         Button {
                             model.playSearchResult(item)
-                            dismiss()
+                            close()
                         } label: {
                             resultCard(item)
                         }
@@ -176,6 +177,14 @@ struct TVSearchPanel: View {
                 }
                 .padding(.bottom, 30)
             }
+        }
+    }
+
+    private func close() {
+        if let onDismiss {
+            onDismiss()
+        } else {
+            dismiss()
         }
     }
 

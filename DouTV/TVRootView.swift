@@ -5,6 +5,7 @@ enum TVRootSection: Hashable {
     case following
     case recommended
     case live
+    case search
     case profile
 
     var channel: FeedChannel? {
@@ -12,7 +13,7 @@ enum TVRootSection: Hashable {
         case .following: .following
         case .recommended: .recommended
         case .live: .live
-        case .profile: nil
+        case .search, .profile: nil
         }
     }
 }
@@ -43,6 +44,11 @@ struct TVRootView: View {
             Tab("直播", systemImage: "dot.radiowaves.left.and.right", value: TVRootSection.live) {
                 TVLiveBrowserScreen(model: model)
             }
+            Tab("搜索", systemImage: "magnifyingglass", value: TVRootSection.search) {
+                TVSearchPanel(model: model, onDismiss: {
+                    selection = .recommended
+                })
+            }
             Tab("我的", systemImage: "person.crop.circle", value: TVRootSection.profile) {
                 TVProfileScreen(model: model)
             }
@@ -61,10 +67,11 @@ struct TVRootView: View {
                 }
             case .live:
                 model.selectChannel(.live)
+            case .search:
+                model.pauseForInactivity()
             case .profile:
-                break
+                model.pauseForInactivity()
             }
         }
     }
-
 }

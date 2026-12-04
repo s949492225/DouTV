@@ -51,6 +51,7 @@ final class FeedViewModel: ObservableObject {
     private var followCursor = "0"
     private var followHasMore = false
     private var liveRoomsLoaded = false
+    private var preserveSearchResultOnNextRecommendationSelection = false
 
     init(usesFixture: Bool? = nil) {
         let environment = ProcessInfo.processInfo.environment
@@ -159,6 +160,10 @@ final class FeedViewModel: ObservableObject {
         case .recommended:
             channelMessage = nil
             currentLiveRoom = nil
+            if preserveSearchResultOnNextRecommendationSelection {
+                preserveSearchResultOnNextRecommendationSelection = false
+                return
+            }
             if let recommendationSequence {
                 sequence = recommendationSequence
                 if let item = sequence.current {
@@ -409,6 +414,7 @@ final class FeedViewModel: ObservableObject {
         selectedChannel = .recommended
         currentLiveRoom = nil
         sequence = FeedSequencer(items: searchResults, currentID: item.id)
+        preserveSearchResultOnNextRecommendationSelection = true
         loadPlayback(item)
         revealControls()
     }

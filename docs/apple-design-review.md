@@ -30,7 +30,17 @@ On a full-screen video surface, an upward move could select the TabView sidebar 
 
 The action rail used approximately 71 x 99 pt focus targets. `accessibility.md > Mobility` emphasizes sufficiently sized controls and spacing, and the canonical tvOS spec recommends 250 x 150 pt for important focus targets.
 
-**Applied:** each action now owns a 250 x 150 pt hit/focus region while keeping the visible glass circle compact. The rail remains vertically scannable and still fits five actions on a 1080p canvas.
+**Applied:** the media action rail uses compact 180 x 112 pt targets with 10 pt separation and a 180 pt rail width. This stays well above the general Apple control minimum while preventing the controls from overpowering full-screen video.
+
+Source videos can contain their own white caption cards or embedded phone UI. The action rail therefore sits on a dedicated dark control scrim with a subtle border, so app-owned controls never visually merge with arbitrary content layers.
+
+### High: metadata and actions spread across the full video width
+
+`layout.md > Visual hierarchy` asks related information to be grouped, and `playing-video.md > Best practices` says supplemental information should not obscure media. A full-width overlay made the title block and actions look disconnected on landscape videos, while a narrow title column forced crowded line wrapping.
+
+**Applied:** metadata uses up to 640 pt with explicit line spacing and a directional scrim. The action rail is anchored to the 60 pt trailing safe margin, and the progress line spans the full screen with the same 60 pt leading/trailing inset.
+
+Search has moved to top-level sidebar navigation, and the former vague “More” entry is now “Settings” inside Profile. The video action rail contains only Like, Collect, and Comment.
 
 ### High: playback needed an immersive, full-screen context
 

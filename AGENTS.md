@@ -34,6 +34,8 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 - Do not use long press except the specified horizontal hold-to-seek gesture. Do not infer paging from scroll inertia.
 - Controls must never steal the video's up/down paging semantics.
 - Shorts and live playback must be edge-to-edge, immersive surfaces. No persistent sidebar handle, top navigation bar, or browser chrome may remain over the player; controls are floating overlays only.
+- Search is a top-level sidebar destination. Do not put search in the video action rail.
+- The video action rail contains only Like, Collect, and Comment. Playback, loop, mute, and refresh settings are reached through Profile > Settings.
 
 ### Comments and input
 
@@ -62,7 +64,7 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 - Keep critical content at least 60 pt from screen edges.
 - Use at least 25 pt for secondary labels, 29 pt for body text, and 48 pt for primary titles.
 - Focus feedback must include scale, shadow, or brightness, not color alone.
-- Recommended focus targets are at least 250 x 150 pt.
+- Primary content and channel focus targets should be at least 250 x 150 pt. Compact media action rails may use 180 x 112 pt targets with at least 10 pt separation so controls do not overpower the video.
 - Portrait video uses a blurred or color-derived ambient background, not plain black pillars.
 - LIVE red is reserved exclusively for LIVE status.
 

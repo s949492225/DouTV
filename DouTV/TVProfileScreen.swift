@@ -6,6 +6,14 @@ struct TVProfileScreen: View {
     @State private var showLogin = false
     @State private var showPlaybackSettings = false
     @State private var confirmLogout = false
+    @FocusState private var focused: ProfileFocus?
+
+    private enum ProfileFocus: Hashable {
+        case login
+        case continueWatching
+        case settings
+        case logout
+    }
 
     var body: some View {
         ZStack {
@@ -29,6 +37,7 @@ struct TVProfileScreen: View {
             }
         }
         .preferredColorScheme(.dark)
+        .defaultFocus($focused, model.current == nil ? .settings : .continueWatching)
         .sheet(isPresented: $showLogin) {
             TVLoginView(login: model.login)
         }
@@ -63,6 +72,7 @@ struct TVProfileScreen: View {
                     showLogin = true
                 }
                 .buttonStyle(TVProfileActionStyle())
+                .focused($focused, equals: .login)
                 .accessibilityIdentifier("profile.login")
             }
         }
@@ -103,6 +113,7 @@ struct TVProfileScreen: View {
                     .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 26))
                 }
                 .buttonStyle(TVProfileCardStyle())
+                .focused($focused, equals: .continueWatching)
             } else {
                 Text("还没有观看记录")
                     .font(.system(size: 29, weight: .medium, design: .rounded))
@@ -141,15 +152,18 @@ struct TVProfileScreen: View {
 
     private var management: some View {
         HStack(spacing: 18) {
-            Button("播放设置") {
+            Button("设置") {
                 showPlaybackSettings = true
             }
             .buttonStyle(TVProfileActionStyle())
+            .focused($focused, equals: .settings)
+            .accessibilityIdentifier("profile.settings")
             if model.isLoggedIn {
                 Button("退出登录", role: .destructive) {
                     confirmLogout = true
                 }
                 .buttonStyle(TVProfileActionStyle())
+                .focused($focused, equals: .logout)
             }
         }
     }

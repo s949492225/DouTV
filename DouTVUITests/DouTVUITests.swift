@@ -10,15 +10,17 @@ final class DouTVUITests: XCTestCase {
         app.launch()
     }
 
+    @MainActor
     func testDefaultFeedExposesSidebarContentAndActions() {
         XCTAssertTrue(app.buttons["doutv.playback"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["doutv.action.like"].exists)
         XCTAssertTrue(app.buttons["doutv.action.comments"].exists)
         XCTAssertTrue(app.buttons["doutv.action.collect"].exists)
-        XCTAssertTrue(app.buttons["doutv.search.open"].exists)
-        XCTAssertTrue(app.buttons["doutv.action.more"].exists)
+        XCTAssertFalse(app.buttons["doutv.video.options"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["doutv.progress"].exists)
         XCTAssertFalse(app.buttons["doutv.channel.0"].exists)
+        openSidebar()
+        XCTAssertTrue(app.buttons["搜索"].exists)
     }
 
     @MainActor
@@ -66,15 +68,11 @@ final class DouTVUITests: XCTestCase {
     @MainActor
     func testSearchOpensNativeInputFlow() {
         enterVideo()
-        press(.select)
-        pause()
-        press(.up)
-        pause()
-        if app.buttons["doutv.action.more"].hasFocus {
-            press(.left)
+        openSidebar()
+        for _ in 0..<2 {
+            press(.down)
             pause()
         }
-        XCTAssertTrue(app.buttons["doutv.search.open"].hasFocus)
         press(.select)
 
         XCTAssertTrue(
@@ -98,17 +96,23 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
-    func testMorePanelExposesSeekAndPlaybackControls() {
+    func testPlaybackSettingsLiveInProfileSettings() {
         enterVideo()
-        press(.select)
-        pause()
-        press(.up)
-        pause()
-        if app.buttons["doutv.search.open"].hasFocus {
-            press(.right)
+        openSidebar()
+        for _ in 0..<3 {
+            press(.down)
             pause()
         }
-        XCTAssertTrue(app.buttons["doutv.action.more"].hasFocus)
+        press(.select)
+        pause(0.4)
+
+        let settings = app.buttons["profile.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        for _ in 0..<8 where !settings.hasFocus {
+            press(.down)
+            pause()
+        }
+        XCTAssertTrue(settings.hasFocus)
         press(.select)
 
         XCTAssertTrue(app.buttons["doutv.seek.back"].waitForExistence(timeout: 5))
@@ -333,6 +337,20 @@ final class DouTVUITests: XCTestCase {
             pause(0.35)
         }
         XCTAssertTrue(playback.hasFocus)
+    }
+
+    @MainActor
+    private func openSidebar() {
+        let sidebar = app.collectionViews["Sidebar"]
+        if sidebar.frame.width <= 1 {
+            press(.menu)
+            pause(0.6)
+        }
+        if sidebar.frame.width <= 1 {
+            press(.menu)
+            pause(0.6)
+        }
+        XCTAssertTrue(app.buttons["搜索"].waitForExistence(timeout: 5))
     }
 
     @MainActor
