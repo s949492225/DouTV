@@ -3,10 +3,14 @@ import SwiftUI
 enum TVDesign {
     static let contentInset: CGFloat = 72
     static let topInset: CGFloat = 52
-    static let accent = Color(red: 1.0, green: 0.18, blue: 0.32)
+    static let accent = Color(red: 1.0, green: 0.24, blue: 0.57)
+    static let live = Color(red: 0.94, green: 0.08, blue: 0.16)
     static let panel = Color(red: 0.08, green: 0.09, blue: 0.11)
     static let secondaryText = Color.white.opacity(0.68)
     static let cardCornerRadius: CGFloat = 28
+    static let bodySize: CGFloat = 29
+    static let secondarySize: CGFloat = 25
+    static let titleSize: CGFloat = 48
 }
 
 struct TVGlassBackground: View {

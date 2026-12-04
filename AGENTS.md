@@ -1,0 +1,78 @@
+# DouTV repository instructions
+
+## Mandatory design authority
+
+Before changing any tvOS screen, focus behavior, remote-control mapping, navigation, visual treatment, text input, accessibility behavior, or interaction test, read these files completely:
+
+1. [`docs/tvos-design-spec.md`](docs/tvos-design-spec.md) - the canonical, executable UI and interaction specification.
+2. [`docs/tvos-ui-review.md`](docs/tvos-ui-review.md) - the implementation conformance review and known verification gaps.
+3. [`docs/apple-design-review.md`](docs/apple-design-review.md) - the latest Apple design audit and applied decisions.
+
+When the installed `apple-design` skill is available, use it for accessibility, typography, color, focus, input, live-video, and Liquid Glass review. Its reference set omits tvOS-specific HIG sections, so the canonical tvOS specification remains the authority for platform dimensions and remote semantics.
+
+Do not substitute a summary, screenshot, README section, or an earlier implementation for the full specification. If another document or the current code conflicts with `docs/tvos-design-spec.md`, the design specification wins. A deliberate deviation requires an explicit explanation, a product or platform reason, and corresponding verification evidence.
+
+## Product boundaries
+
+- Port only DouDuo's default experience: 关注、推荐、直播、我的.
+- Use the Apple TV YouTube Shorts experience as the interaction and presentation benchmark. DouDuo is the source of content, API behavior, and feature intent only; do not copy its iPhone UI, gesture model, or navigation patterns onto tvOS.
+- Preserve user-facing capabilities. Do not remove or bypass login, QR or SMS challenges, text input, comments, replies, search, interactions, live browsing, or playback recovery merely to make a tvOS layout simpler.
+- tvOS does not provide WebKit. Do not add `WKWebView` or `UIWebView`. Keep the existing native boundary: JavaScriptCore for approved bundled request scripts, strict Swift-side validation and signing, `URLSession` for transport, and native ticket handling for authenticated writes.
+- Use standard tvOS/SwiftUI focus and system components. Do not manually add `glassEffect`.
+
+## Non-negotiable interaction contract
+
+### Shorts feed
+
+- Up/down switches exactly one previous/next short and keeps focus on the video.
+- Left/right seeks backward/forward by about 10 seconds and keeps focus on the video.
+- A horizontal short press seeks by 10 seconds. Holding left/right enters 2x, 3x, or 4x reverse/forward playback and restores the normal rate on release without moving focus.
+- Select on the video only reveals the lightweight controls and moves focus into the right action rail, defaulting to Like. It must not toggle playback.
+- Play/Pause toggles playback globally, including when the action rail or a side panel owns focus.
+- In action-rail focus, Up/down/left/right navigate buttons only. Left at the boundary or Menu hides controls and restores video focus.
+- Menu closes the topmost panel first, then collapses/opens the sidebar according to the specification, and only yields to system behavior at the root.
+- Do not use long press except the specified horizontal hold-to-seek gesture. Do not infer paging from scroll inertia.
+- Controls must never steal the video's up/down paging semantics.
+- Shorts and live playback must be edge-to-edge, immersive surfaces. No persistent sidebar handle, top navigation bar, or browser chrome may remain over the player; controls are floating overlays only.
+
+### Comments and input
+
+- Comments and danmaku use a right-side, focus-isolated panel; they are not full-screen sheets and do not pause playback.
+- The video shrinks or moves instead of being covered.
+- Keep the complete text-entry path, including tvOS keyboard input, reply targeting, and an optional phone/QR continuation path.
+
+### Live
+
+- Live is not another vertical shorts feed. Maintain three distinct surfaces: live browser, live player, and horizontal content footer.
+- In the player, Up opens the footer and moves focus to the currently playing channel.
+- Left/right in the footer only moves focus. Select switches channels and leaves the footer open.
+- Down or Menu closes the footer and restores focus to the player.
+- Player Select reveals controls; it does not pause playback.
+- Show “Return to live” only when behind the live edge.
+- Chat/danmaku belong in a focus-isolated side panel, never as persistent video overlays.
+
+### Global navigation
+
+- Use `TabView` with `.tabViewStyle(.sidebarAdaptable)` and only `Tab` elements.
+- Settings remain a secondary entry inside the profile experience, not a first-level sidebar destination.
+- Menu must always retain return/close semantics.
+
+## Visual baseline
+
+- Keep critical content at least 60 pt from screen edges.
+- Use at least 25 pt for secondary labels, 29 pt for body text, and 48 pt for primary titles.
+- Focus feedback must include scale, shadow, or brightness, not color alone.
+- Recommended focus targets are at least 250 x 150 pt.
+- Portrait video uses a blurred or color-derived ambient background, not plain black pillars.
+- LIVE red is reserved exclusively for LIVE status.
+
+## Required engineering workflow
+
+1. Inspect the affected views, state owners, and tests before editing.
+2. Put reusable navigation and playback rules in `Packages/DouTVCore` where practical, and add unit tests before or with the SwiftUI integration.
+3. Add or update automated tests for every changed remote mapping, focus transition, panel dismissal, channel switch, and preserved feature.
+4. Build for generic tvOS and run the tvOS simulator unit/UI tests when the runtime is available.
+5. Run the macOS JavaScriptCore and live integration suites when the change affects networking, authentication, requests, media, comments, or live discovery.
+6. Review every item in section 10 of `docs/tvos-design-spec.md`. Record any item that cannot be automated and verify it manually.
+
+Do not report the port complete while the project does not compile, a claimed interaction lacks a test or documented manual verification, or any section 10 conformance item remains unresolved.

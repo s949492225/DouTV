@@ -3,30 +3,58 @@ import SwiftUI
 
 struct TVCommentsPanel: View {
     @ObservedObject var model: FeedViewModel
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
+    @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: CommentFocus?
     @State private var showComposer = false
+    @State private var showLogin = false
+    @State private var replyTarget: CommentItem?
+    @Namespace private var panelFocusScope
 
     private enum CommentFocus: Hashable {
+        case compose
+        case reaction(String)
         case close
         case comment(String)
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.94).ignoresSafeArea()
-            VStack(spacing: 0) {
-                header
-                Divider().overlay(Color.white.opacity(0.12))
-                content
-            }
+        VStack(spacing: 0) {
+            header
+            quickReactions
+            Divider().overlay(Color.white.opacity(0.12))
+            content
         }
-        .defaultFocus($focused, .close)
+        .background(.ultraThinMaterial)
+        .background(Color.black.opacity(0.52))
+        .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 32, style: .continuous)
+                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+        }
+        .focusSection()
+        .focusScope(panelFocusScope)
+        .onExitCommand(perform: onClose)
+        .defaultFocus($focused, .compose)
         .task {
             await model.loadComments()
+            try? await Task.sleep(for: .milliseconds(160))
+            focused = .compose
+            resetFocus(in: panelFocusScope)
         }
-        .sheet(isPresented: $showComposer) {
-            TVCommentComposer(model: model, isPresented: $showComposer)
+        .sheet(isPresented: $showComposer, onDismiss: {
+            replyTarget = nil
+        }) {
+            TVCommentComposer(
+                model: model,
+                isPresented: $showComposer,
+                replyTarget: replyTarget
+            )
+        }
+        .sheet(isPresented: $showLogin, onDismiss: {
+            Task { await model.reloadAfterLoginIfNeeded() }
+        }) {
+            TVLoginView(login: model.login)
         }
     }
 
@@ -34,26 +62,28 @@ struct TVCommentsPanel: View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Text("评论")
-                    .font(.system(size: 38, weight: .bold, design: .rounded))
+                    .font(.system(size: TVDesign.titleSize, weight: .bold))
                 Text("\(max(model.comments.count, model.current?.stats.comment ?? 0)) 条讨论")
-                    .font(.system(size: 18, weight: .medium, design: .rounded))
+                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
             }
             Spacer()
             Button {
+                replyTarget = nil
                 showComposer = true
             } label: {
-                Label("写评论", systemImage: "square.and.pencil")
-                    .font(.system(size: 19, weight: .semibold, design: .rounded))
+                Label("写评论 · 可听写", systemImage: "keyboard")
+                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
                     .padding(.horizontal, 22)
-                    .frame(height: 54)
+                    .frame(minHeight: 68)
                     .background(.white.opacity(0.1), in: Capsule())
             }
             .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
+            .focused($focused, equals: .compose)
             .accessibilityIdentifier("doutv.comments.compose")
 
             Button {
-                dismiss()
+                onClose()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 22, weight: .bold))
@@ -65,8 +95,38 @@ struct TVCommentsPanel: View {
             .accessibilityLabel("关闭评论")
             .accessibilityIdentifier("doutv.comments.close")
         }
-        .padding(.horizontal, 64)
-        .padding(.vertical, 38)
+        .padding(.horizontal, 36)
+        .padding(.vertical, 28)
+    }
+
+    private var quickReactions: some View {
+        HStack(spacing: 14) {
+            ForEach(["👍", "😂", "哈哈哈"], id: \.self) { reaction in
+                Button {
+                    sendQuickReaction(reaction)
+                } label: {
+                    Text(reaction)
+                        .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 66)
+                }
+                .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
+                .focused($focused, equals: .reaction(reaction))
+                .accessibilityLabel("快捷评论：\(reaction)")
+                .accessibilityIdentifier("doutv.comments.reaction")
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.bottom, 20)
+    }
+
+    private func sendQuickReaction(_ text: String) {
+        guard model.isLoggedIn else {
+            showLogin = true
+            return
+        }
+        Task {
+            _ = await model.publishComment(text)
+        }
     }
 
     @ViewBuilder
@@ -80,7 +140,7 @@ struct TVCommentsPanel: View {
                 Image(systemName: "text.bubble")
                     .font(.system(size: 48, weight: .light))
                 Text("还没有评论")
-                    .font(.system(size: 26, weight: .semibold, design: .rounded))
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
             }
             .foregroundStyle(TVDesign.secondaryText)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -89,17 +149,18 @@ struct TVCommentsPanel: View {
                 LazyVStack(spacing: 12) {
                     ForEach(model.comments) { comment in
                         Button {
-                            // tvOS comments are read-only in this first port; focusing the
-                            // row provides a stable scroll target without pretending to reply.
+                            replyTarget = comment
+                            showComposer = true
                         } label: {
                             commentRow(comment)
                         }
                         .buttonStyle(CommentRowButtonStyle())
                         .focused($focused, equals: .comment(comment.id))
+                        .accessibilityLabel("\(comment.name)的评论：\(comment.text)。选择以回复")
                         .accessibilityIdentifier("doutv.comment")
                     }
                 }
-                .padding(.horizontal, 64)
+                .padding(.horizontal, 28)
                 .padding(.vertical, 26)
             }
         }
@@ -125,31 +186,31 @@ struct TVCommentsPanel: View {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 12) {
                     Text(comment.name)
-                        .font(.system(size: 18, weight: .semibold, design: .rounded))
+                        .font(.system(size: TVDesign.secondarySize, weight: .semibold))
                         .foregroundStyle(TVDesign.secondaryText)
                     if let ip = comment.ip, !ip.isEmpty {
                         Text(ip)
-                            .font(.system(size: 15, weight: .medium, design: .rounded))
+                            .font(.system(size: TVDesign.secondarySize, weight: .medium))
                             .foregroundStyle(Color.white.opacity(0.42))
                     }
                 }
                 Text(comment.text)
-                    .font(.system(size: 22, weight: .regular, design: .rounded))
+                    .font(.system(size: TVDesign.bodySize, weight: .regular))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 if comment.replies > 0 {
                     Text("\(comment.replies) 条回复")
-                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                        .font(.system(size: TVDesign.secondarySize, weight: .medium))
                         .foregroundStyle(Color.white.opacity(0.5))
                 }
             }
             Spacer(minLength: 28)
             VStack(spacing: 4) {
                 Image(systemName: "heart")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 22, weight: .medium))
                 Text(FeedFormatting.compactCount(comment.digg))
-                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
             }
             .foregroundStyle(TVDesign.secondaryText)
             .frame(width: 70)

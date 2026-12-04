@@ -1,0 +1,935 @@
+import DouTVCore
+import SwiftUI
+import UIKit
+
+struct TVLivePlayerScreen: View {
+    @ObservedObject var model: FeedViewModel
+    let room: DouyinLiveRoom
+    let onReturn: () -> Void
+
+    @Environment(\.resetFocus) private var resetFocus
+    @FocusState private var focused: LivePlayerFocus?
+    @State private var footerVisible = false
+    @State private var chatVisible = false
+    @State private var seekFeedback: String?
+    @State private var seekFeedbackTask: Task<Void, Never>?
+    @Namespace private var liveFocusScope
+
+    private enum LivePlayerFocus: Hashable {
+        case player
+        case playPause
+        case chat
+        case browse
+        case returnLive
+        case footer(String)
+    }
+
+    private var activeRoom: DouyinLiveRoom {
+        model.currentLiveRoom ?? room
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    playerCanvas
+                        .frame(
+                            height: footerVisible
+                                ? max(420, geometry.size.height * 0.64)
+                                : geometry.size.height
+                        )
+
+                    if footerVisible {
+                        contentFooter
+                            .frame(height: max(300, geometry.size.height * 0.34))
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+                if chatVisible {
+                    TVLiveChatPanel(
+                        model: model,
+                        room: activeRoom,
+                        onClose: closeChat
+                    )
+                    .frame(width: 560)
+                    .padding(.vertical, 40)
+                    .padding(.trailing, 42)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .zIndex(3)
+                }
+            }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .focusScope(liveFocusScope)
+        .animation(.easeInOut(duration: 0.22), value: footerVisible)
+        .animation(.easeInOut(duration: 0.22), value: chatVisible)
+        .overlay {
+            TVRemotePressObserver(
+                isActive: true,
+                captureDirectionalPresses: {
+                    focused == .player && !footerVisible && !chatVisible
+                },
+                onDirectionBegan: handlePlayerDirectionBegan,
+                onHoldBegan: { _ in },
+                onDirectionEnded: { _, _ in }
+            )
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+        }
+        .defaultFocus($focused, .player)
+        .onAppear {
+            focused = .player
+            model.prepareLiveChat(for: activeRoom)
+        }
+        .onPlayPauseCommand {
+            model.togglePlayback()
+        }
+        .onExitCommand(perform: handleExit)
+        .onChange(of: model.controlsVisible) { _, visible in
+            if !visible, !footerVisible, !chatVisible {
+                focused = .player
+            }
+        }
+        .onChange(of: model.currentLiveRoom?.id) { _, _ in
+            if footerVisible, let id = model.currentLiveRoom?.id {
+                focused = .footer(id)
+            }
+        }
+    }
+
+    private var playerCanvas: some View {
+        ZStack {
+            Color.black
+
+            TVPlayerSurface(player: model.playback.player)
+                .ignoresSafeArea()
+
+            if !footerVisible, !chatVisible {
+                playerFocusSurface
+            }
+
+            LinearGradient(
+                stops: [
+                    .init(color: .black.opacity(0.54), location: 0),
+                    .init(color: .clear, location: 0.2),
+                    .init(color: .clear, location: 0.7),
+                    .init(color: .black.opacity(0.62), location: 1)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+            .ignoresSafeArea()
+
+            persistentLiveHeader
+
+            if model.playback.isBuffering {
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(.white)
+                    .padding(28)
+                    .background(.black.opacity(0.56), in: Circle())
+                    .accessibilityLabel("直播正在缓冲")
+            } else if let error = model.playback.playbackError {
+                playbackError(error)
+            }
+
+            if model.controlsVisible {
+                playerControls
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            }
+
+            if let seekFeedback {
+                liveSeekFeedback(seekFeedback)
+                    .transition(.scale(scale: 0.94).combined(with: .opacity))
+                    .zIndex(5)
+            }
+        }
+        .focusSection()
+    }
+
+    private var playerFocusSurface: some View {
+        Button {
+            revealControls()
+        } label: {
+            Color.clear
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focused($focused, equals: .player)
+        .accessibilityLabel("直播播放器")
+        .accessibilityHint("向上浏览频道，左右在支持时移时快退快进，按选择键显示播放控件")
+        .accessibilityIdentifier("doutv.live.player.surface")
+    }
+
+    private var persistentLiveHeader: some View {
+        VStack {
+            HStack(alignment: .top, spacing: 18) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(.white)
+                        .frame(width: 9, height: 9)
+                    Text("LIVE")
+                        .font(.system(size: 25, weight: .heavy, design: .rounded))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(TVDesign.live, in: Capsule())
+                .accessibilityLabel("正在直播")
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(activeRoom.title.isEmpty ? "\(activeRoom.owner) 正在直播" : activeRoom.title)
+                        .font(.system(size: 31, weight: .semibold, design: .rounded))
+                        .lineLimit(2)
+                        .accessibilityIdentifier("doutv.live.player.title")
+                    HStack(spacing: 12) {
+                        Text(activeRoom.owner)
+                        Label(activeRoom.viewers, systemImage: "person.2.fill")
+                    }
+                    .font(.system(size: 25, weight: .medium, design: .rounded))
+                    .foregroundStyle(TVDesign.secondaryText)
+                }
+                .shadow(color: .black.opacity(0.8), radius: 8, y: 3)
+
+                Spacer()
+            }
+            .padding(.horizontal, 64)
+            .padding(.top, 44)
+            Spacer()
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var playerControls: some View {
+        ZStack {
+            VStack {
+                Spacer()
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("↑ 浏览频道")
+                        Text("Play/Pause 播放或暂停 · Menu 返回")
+                    }
+                    .font(.system(size: 25, weight: .medium, design: .rounded))
+                    .foregroundStyle(TVDesign.secondaryText)
+
+                    Spacer()
+
+                    VStack(spacing: 16) {
+                        liveActionButton(
+                            "聊天",
+                            symbol: "text.bubble.fill",
+                            focus: .chat,
+                            identifier: "doutv.live.chat.open"
+                        ) {
+                            openChat()
+                        }
+
+                        liveActionButton(
+                            "浏览频道",
+                            symbol: "rectangle.stack.fill",
+                            focus: .browse,
+                            identifier: "doutv.live.footer.open"
+                        ) {
+                            openFooter()
+                        }
+
+                        if model.playback.isBehindLive {
+                            liveActionButton(
+                                "回到直播",
+                                symbol: "dot.radiowaves.left.and.right",
+                                focus: .returnLive,
+                                identifier: "doutv.live.return"
+                            ) {
+                                model.seekToLiveEdge()
+                                model.showToast("已回到直播")
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 64)
+                .padding(.bottom, 52)
+            }
+
+            Button {
+                model.togglePlayback()
+            } label: {
+                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 40, weight: .bold))
+                    .frame(width: 92, height: 92)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay {
+                        Circle().stroke(Color.white.opacity(0.5), lineWidth: 2)
+                    }
+            }
+            .buttonStyle(TVLiveControlButtonStyle())
+            .focused($focused, equals: .playPause)
+            .onMoveCommand { direction in
+                if direction == .up {
+                    openFooter()
+                } else if direction == .right {
+                    focused = .chat
+                } else if direction == .down {
+                    focused = .browse
+                }
+            }
+            .accessibilityLabel(model.isPlaying ? "暂停直播" : "继续播放直播")
+            .accessibilityIdentifier("doutv.live.playpause")
+        }
+    }
+
+    private func liveActionButton(
+        _ title: String,
+        symbol: String,
+        focus: LivePlayerFocus,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 25, weight: .semibold, design: .rounded))
+                .padding(.horizontal, 24)
+                .frame(minWidth: 250, minHeight: 68)
+                .background(.ultraThinMaterial, in: Capsule())
+        }
+        .buttonStyle(TVLiveControlButtonStyle())
+        .focused($focused, equals: focus)
+        .onMoveCommand { direction in
+            if direction == .up {
+                openFooter()
+            }
+        }
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func playbackError(_ message: String) -> some View {
+        VStack(spacing: 20) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 48, weight: .semibold))
+                .foregroundStyle(.orange)
+            Text("直播加载失败")
+                .font(.system(size: 38, weight: .bold, design: .rounded))
+            Text(message)
+                .font(.system(size: 25, weight: .medium, design: .rounded))
+                .foregroundStyle(TVDesign.secondaryText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 720)
+            Button("重新连接") {
+                model.playLive(activeRoom)
+                focused = .player
+            }
+            .buttonStyle(TVLiveSecondaryButtonStyle())
+            .accessibilityIdentifier("doutv.live.retry")
+        }
+        .padding(40)
+        .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+    }
+
+    private var contentFooter: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("切换直播")
+                        .font(.system(size: TVDesign.titleSize, weight: .bold))
+                    Text("左右浏览，按下切换 · 向下或 Menu 关闭")
+                        .font(.system(size: 25, weight: .medium, design: .rounded))
+                        .foregroundStyle(TVDesign.secondaryText)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 64)
+            .padding(.top, 20)
+
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 20) {
+                        ForEach(model.liveRooms) { channel in
+                            Button {
+                                model.playLive(channel)
+                            } label: {
+                                TVLiveFooterCard(
+                                    room: channel,
+                                    isCurrent: activeRoom.id == channel.id
+                                )
+                            }
+                            .buttonStyle(TVLiveCardButtonStyle())
+                            .focused($focused, equals: .footer(channel.id))
+                            .prefersDefaultFocus(
+                                footerVisible && activeRoom.id == channel.id,
+                                in: liveFocusScope
+                            )
+                            .onMoveCommand { direction in
+                                if direction == .down {
+                                    closeFooter()
+                                }
+                            }
+                            .id(channel.id)
+                            .accessibilityLabel(
+                                "\(channel.title.isEmpty ? channel.owner + "的直播" : channel.title)，\(channel.viewers)人观看，\(activeRoom.id == channel.id ? "当前频道，" : "")按下切换"
+                            )
+                            .accessibilityIdentifier("doutv.live.footer.room.\(channel.id)")
+                        }
+                    }
+                    .padding(.horizontal, 64)
+                    .padding(.vertical, 12)
+                }
+                .scrollIndicators(.hidden)
+                .focusSection()
+                .onChange(of: focused) { _, value in
+                    guard case .footer(let id) = value else { return }
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        proxy.scrollTo(id, anchor: .center)
+                    }
+                }
+            }
+        }
+        .background(.black.opacity(0.84))
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.white.opacity(0.12))
+                .frame(height: 1)
+        }
+        .defaultFocus($focused, .footer(activeRoom.id))
+    }
+
+    private func liveSeekFeedback(_ text: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: text.hasPrefix("快退") ? "gobackward.10" : "goforward.10")
+                .font(.system(size: 40, weight: .semibold))
+            Text(text)
+                .font(.system(size: 25, weight: .semibold, design: .rounded))
+        }
+        .padding(.horizontal, 32)
+        .padding(.vertical, 20)
+        .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .allowsHitTesting(false)
+        .accessibilityIdentifier("doutv.live.seek.feedback")
+    }
+
+    private func handlePlayerDirectionBegan(_ type: UIPress.PressType) {
+        switch type {
+        case .upArrow:
+            openFooter()
+        case .leftArrow:
+            seekLive(by: -LivePlayerRemoteRouter.seekInterval)
+        case .rightArrow:
+            seekLive(by: LivePlayerRemoteRouter.seekInterval)
+        default:
+            break
+        }
+    }
+
+    private func revealControls() {
+        model.revealControls()
+        focused = .playPause
+    }
+
+    private func openFooter() {
+        guard !model.liveRooms.isEmpty else {
+            model.showToast("暂无可切换的直播频道")
+            return
+        }
+        if chatVisible {
+            chatVisible = false
+        }
+        model.hideControls()
+        focused = .footer(activeRoom.id)
+        withAnimation(.easeInOut(duration: 0.22)) {
+            footerVisible = true
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(260))
+            focused = .footer(activeRoom.id)
+            resetFocus(in: liveFocusScope)
+        }
+    }
+
+    private func closeFooter() {
+        withAnimation(.easeInOut(duration: 0.22)) {
+            footerVisible = false
+        }
+        focused = .player
+    }
+
+    private func openChat() {
+        if footerVisible {
+            footerVisible = false
+        }
+        model.prepareLiveChat(for: activeRoom)
+        model.hideControls()
+        chatVisible = true
+    }
+
+    private func closeChat() {
+        chatVisible = false
+        focused = .player
+    }
+
+    private func handleExit() {
+        if chatVisible {
+            closeChat()
+        } else if footerVisible {
+            closeFooter()
+        } else if model.controlsVisible {
+            model.dismissControls()
+            focused = .player
+        } else {
+            model.stopLiveForBrowser()
+            onReturn()
+        }
+    }
+
+    private func seekLive(by seconds: Double) {
+        guard model.playback.supportsTimeshift, seconds != 0 else { return }
+        model.seek(by: seconds)
+        focused = .player
+        let prefix = seconds < 0 ? "快退" : "快进"
+        withAnimation(.easeOut(duration: 0.12)) {
+            seekFeedback = "\(prefix) \(Int(abs(seconds))) 秒"
+        }
+        seekFeedbackTask?.cancel()
+        seekFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.16)) {
+                seekFeedback = nil
+            }
+        }
+    }
+}
+
+private struct TVLiveFooterCard: View {
+    let room: DouyinLiveRoom
+    let isCurrent: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ZStack(alignment: .topLeading) {
+                AsyncImage(url: room.cover.flatMap(URL.init(string:))) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.15), Color.black],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        .overlay {
+                            Image(systemName: "dot.radiowaves.left.and.right")
+                                .font(.system(size: 34, weight: .light))
+                                .foregroundStyle(.white.opacity(0.42))
+                        }
+                    }
+                }
+                .frame(width: 287, height: 162)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+                Text("LIVE")
+                    .font(.system(size: TVDesign.secondarySize, weight: .heavy))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(TVDesign.live, in: Capsule())
+                    .padding(10)
+
+                if isCurrent {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 30, weight: .bold))
+                                .padding(10)
+                        }
+                        Spacer()
+                    }
+                }
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(
+                        isCurrent ? Color.white : Color.white.opacity(0.08),
+                        lineWidth: isCurrent ? 4 : 1
+                    )
+            }
+
+            Text(room.title.isEmpty ? room.owner : room.title)
+                .font(.system(size: 25, weight: .semibold, design: .rounded))
+                .lineLimit(1)
+                .frame(width: 287, alignment: .leading)
+
+            Text("\(room.owner) · \(room.viewers)")
+                .font(.system(size: 25, weight: .medium, design: .rounded))
+                .foregroundStyle(TVDesign.secondaryText)
+                .lineLimit(1)
+        }
+        .padding(12)
+        .background(.white.opacity(isCurrent ? 0.13 : 0.06), in: RoundedRectangle(cornerRadius: 22))
+    }
+}
+
+struct TVLiveChatPanel: View {
+    @ObservedObject var model: FeedViewModel
+    let room: DouyinLiveRoom
+    let onClose: () -> Void
+
+    @FocusState private var focused: ChatFocus?
+    @State private var showComposer = false
+    @State private var showLogin = false
+
+    private enum ChatFocus: Hashable {
+        case close
+        case input
+        case reaction(String)
+        case message(String)
+    }
+
+    private let reactions = ["👍", "🔥", "哈哈哈哈", "好看"]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider().overlay(Color.white.opacity(0.12))
+            messageList
+            Divider().overlay(Color.white.opacity(0.12))
+            quickReactions
+            composerTrigger
+        }
+        .background(.ultraThinMaterial)
+        .background(Color.black.opacity(0.62))
+        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .stroke(Color.white.opacity(0.14), lineWidth: 1)
+        }
+        .focusSection()
+        .onExitCommand(perform: onClose)
+        .defaultFocus($focused, .input)
+        .sheet(isPresented: $showComposer) {
+            TVLiveChatComposer(model: model, room: room, isPresented: $showComposer)
+        }
+        .sheet(isPresented: $showLogin, onDismiss: {
+            Task { await model.reloadAfterLoginIfNeeded() }
+        }) {
+            TVLoginView(login: model.login)
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("直播聊天")
+                    .font(.system(size: TVDesign.titleSize, weight: .bold))
+                    .accessibilityIdentifier("doutv.live.chat.title")
+                Text(room.title.isEmpty ? room.owner : room.title)
+                    .font(.system(size: 25, weight: .medium, design: .rounded))
+                    .foregroundStyle(TVDesign.secondaryText)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button {
+                onClose()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 22, weight: .bold))
+                    .frame(width: 58, height: 58)
+                    .background(.white.opacity(0.1), in: Circle())
+            }
+            .buttonStyle(TVLiveControlButtonStyle())
+            .focused($focused, equals: .close)
+            .accessibilityLabel("关闭直播聊天")
+            .accessibilityIdentifier("doutv.live.chat.close")
+        }
+        .padding(.horizontal, 30)
+        .padding(.vertical, 24)
+    }
+
+    private var messageList: some View {
+        Group {
+            if model.liveChatMessages.isEmpty {
+                VStack(spacing: 16) {
+                    Image(systemName: "text.bubble")
+                        .font(.system(size: 44, weight: .light))
+                    Text("聊天会显示在这里")
+                        .font(.system(size: 29, weight: .medium, design: .rounded))
+                    Text("可以先发一条快捷互动")
+                        .font(.system(size: 25, weight: .medium, design: .rounded))
+                        .foregroundStyle(TVDesign.secondaryText)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(model.liveChatMessages) { message in
+                            Button {} label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Text(message.author)
+                                            .font(.system(size: 25, weight: .semibold, design: .rounded))
+                                            .foregroundStyle(message.isOwn ? TVDesign.accent : Color.white.opacity(0.66))
+                                        Spacer()
+                                    }
+                                    Text(message.text)
+                                        .font(.system(size: 25, weight: .medium, design: .rounded))
+                                        .multilineTextAlignment(.leading)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 14)
+                                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))
+                            }
+                            .buttonStyle(TVLiveChatRowStyle())
+                            .focused($focused, equals: .message(message.id))
+                            .accessibilityLabel("\(message.author)：\(message.text)")
+                            .accessibilityIdentifier("doutv.live.chat.message")
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 18)
+                }
+                .focusSection()
+            }
+        }
+    }
+
+    private var quickReactions: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("快捷互动")
+                .font(.system(size: 25, weight: .semibold, design: .rounded))
+                .foregroundStyle(TVDesign.secondaryText)
+                .padding(.horizontal, 24)
+
+            LazyVGrid(
+                columns: [GridItem(.flexible()), GridItem(.flexible())],
+                spacing: 10
+            ) {
+                ForEach(reactions, id: \.self) { reaction in
+                    Button {
+                        send(reaction)
+                    } label: {
+                        Text(reaction)
+                            .font(.system(size: 25, weight: .semibold, design: .rounded))
+                            .frame(maxWidth: .infinity, minHeight: 62)
+                    }
+                    .buttonStyle(TVLiveChatReactionStyle())
+                    .focused($focused, equals: .reaction(reaction))
+                    .accessibilityIdentifier("doutv.live.chat.reaction")
+                }
+            }
+            .padding(.horizontal, 22)
+        }
+        .padding(.vertical, 14)
+    }
+
+    private var composerTrigger: some View {
+        VStack(spacing: 10) {
+            if let error = model.liveChatError, !error.isEmpty {
+                Text(error)
+                    .font(.system(size: 25, weight: .medium, design: .rounded))
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button {
+                if model.isLoggedIn {
+                    showComposer = true
+                } else {
+                    showLogin = true
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "keyboard")
+                    Text(model.isLoggedIn ? "写直播评论" : "登录后参与直播聊天")
+                    Spacer()
+                    if model.liveChatPosting {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .font(.system(size: 25, weight: .medium, design: .rounded))
+                .padding(.horizontal, 20)
+                .frame(maxWidth: .infinity, minHeight: 72)
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
+            }
+            .buttonStyle(TVLiveChatRowStyle())
+            .focused($focused, equals: .input)
+            .accessibilityIdentifier("doutv.live.chat.compose")
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 20)
+    }
+
+    private func send(_ text: String) {
+        guard model.isLoggedIn else {
+            showLogin = true
+            return
+        }
+        Task {
+            _ = await model.sendLiveChatMessage(text, in: room)
+        }
+    }
+}
+
+private struct TVLiveChatComposer: View {
+    @ObservedObject var model: FeedViewModel
+    let room: DouyinLiveRoom
+    @Binding var isPresented: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft = ""
+    @FocusState private var focused: Field?
+
+    private enum Field: Hashable {
+        case draft
+        case send
+        case close
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.96).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 24) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("发送直播评论")
+                            .font(.system(size: TVDesign.titleSize, weight: .bold))
+                        Text(room.title.isEmpty ? room.owner : room.title)
+                            .font(.system(size: 25, weight: .medium, design: .rounded))
+                            .foregroundStyle(TVDesign.secondaryText)
+                    }
+                    Spacer()
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 22, weight: .bold))
+                            .frame(width: 58, height: 58)
+                            .background(.white.opacity(0.1), in: Circle())
+                    }
+                    .buttonStyle(TVLiveControlButtonStyle())
+                    .focused($focused, equals: .close)
+                    .accessibilityLabel("关闭直播评论输入")
+                }
+
+                TextField("写点什么…", text: $draft, axis: .vertical)
+                    .lineLimit(2...5)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 29, weight: .medium, design: .rounded))
+                    .padding(22)
+                    .frame(minHeight: 130, alignment: .topLeading)
+                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 22))
+                    .focused($focused, equals: .draft)
+                    .accessibilityIdentifier("doutv.live.chat.input")
+
+                if let error = model.liveChatError, !error.isEmpty {
+                    Text(error)
+                        .font(.system(size: 25, weight: .medium, design: .rounded))
+                        .foregroundStyle(.orange)
+                }
+
+                HStack {
+                    Text("登录状态与推荐流共用")
+                        .font(.system(size: 25, weight: .medium, design: .rounded))
+                        .foregroundStyle(TVDesign.secondaryText)
+                    Spacer()
+                    Button {
+                        Task {
+                            if await model.sendLiveChatMessage(draft, in: room) {
+                                isPresented = false
+                                dismiss()
+                            }
+                        }
+                    } label: {
+                        if model.liveChatPosting {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("发送", systemImage: "paperplane.fill")
+                        }
+                    }
+                    .buttonStyle(TVLiveSecondaryButtonStyle())
+                    .focused($focused, equals: .send)
+                    .disabled(
+                        draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || model.liveChatPosting
+                    )
+                    .accessibilityIdentifier("doutv.live.chat.send")
+                }
+            }
+            .padding(46)
+            .frame(maxWidth: 1_080)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+        }
+        .defaultFocus($focused, .draft)
+        .task {
+            try? await Task.sleep(for: .milliseconds(260))
+            focused = .draft
+        }
+    }
+}
+
+private struct TVLiveControlButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVLiveControlButtonBody(configuration: configuration)
+    }
+}
+
+private struct TVLiveControlButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .foregroundStyle(.white)
+            .scaleEffect(isFocused ? 1.065 : 1)
+            .shadow(color: isFocused ? .white.opacity(0.5) : .black.opacity(0.65), radius: isFocused ? 18 : 8)
+            .animation(.easeInOut(duration: 0.15), value: isFocused)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+private struct TVLiveChatRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVLiveChatRowBody(configuration: configuration)
+    }
+}
+
+private struct TVLiveChatRowBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .overlay {
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(isFocused ? Color.white : Color.clear, lineWidth: 3)
+            }
+            .scaleEffect(isFocused ? 1.025 : 1)
+            .brightness(isFocused ? 0.06 : 0)
+            .shadow(color: isFocused ? .white.opacity(0.25) : .clear, radius: 12)
+            .animation(.easeInOut(duration: 0.15), value: isFocused)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+private struct TVLiveChatReactionStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVLiveChatReactionBody(configuration: configuration)
+    }
+}
+
+private struct TVLiveChatReactionBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .background(
+                isFocused ? Color.white.opacity(0.18) : Color.white.opacity(0.055),
+                in: RoundedRectangle(cornerRadius: 16)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(isFocused ? Color.white : Color.white.opacity(0.08), lineWidth: isFocused ? 3 : 1)
+            }
+            .scaleEffect(isFocused ? 1.04 : 1)
+            .animation(.easeInOut(duration: 0.15), value: isFocused)
+    }
+}

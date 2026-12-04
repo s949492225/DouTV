@@ -4,6 +4,7 @@ struct TVAccountPanel: View {
     @ObservedObject var model: FeedViewModel
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: AccountAction?
+    @State private var confirmLogout = false
 
     private enum AccountAction: Hashable {
         case refresh
@@ -36,8 +37,7 @@ struct TVAccountPanel: View {
                     .focused($focused, equals: .refresh)
 
                     Button(role: .destructive) {
-                        dismiss()
-                        model.logout()
+                        confirmLogout = true
                     } label: {
                         Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right")
                             .frame(width: 320)
@@ -59,6 +59,15 @@ struct TVAccountPanel: View {
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 34, style: .continuous))
         }
         .defaultFocus($focused, .refresh)
+        .alert("退出抖音账号？", isPresented: $confirmLogout) {
+            Button("退出登录", role: .destructive) {
+                dismiss()
+                model.logout()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("退出后仍可匿名浏览推荐，但点赞、收藏和评论将停止同步。")
+        }
     }
 }
 

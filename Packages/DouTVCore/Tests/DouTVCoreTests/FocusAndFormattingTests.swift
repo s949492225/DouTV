@@ -22,11 +22,28 @@ final class FocusAndFormattingTests: XCTestCase {
         )
     }
 
-    func testVerticalDirectionsAlwaysMapToShortFeedPaging() {
+    func testVideoDirectionsPageVerticallyAndSeekHorizontally() {
         XCTAssertEqual(ShortsRemoteRouter.command(for: .up), .previousShort)
         XCTAssertEqual(ShortsRemoteRouter.command(for: .down), .nextShort)
-        XCTAssertEqual(ShortsRemoteRouter.command(for: .left), .focusChannels)
-        XCTAssertEqual(ShortsRemoteRouter.command(for: .right), .focusActions)
+        XCTAssertEqual(ShortsRemoteRouter.command(for: .left), .seekBackward(seconds: 10))
+        XCTAssertEqual(ShortsRemoteRouter.command(for: .right), .seekForward(seconds: 10))
+    }
+
+    func testLivePlayerUsesUpForFooterAndHorizontalDirectionsForSeeking() {
+        XCTAssertEqual(LivePlayerRemoteRouter.command(for: .up), .openContentFooter)
+        XCTAssertEqual(LivePlayerRemoteRouter.command(for: .left), .seekBackward(seconds: 10))
+        XCTAssertEqual(LivePlayerRemoteRouter.command(for: .right), .seekForward(seconds: 10))
+        XCTAssertEqual(LivePlayerRemoteRouter.command(for: .select), .revealControls)
+        XCTAssertEqual(LivePlayerRemoteRouter.command(for: .playPause), .togglePlayback)
+        XCTAssertNil(LivePlayerRemoteRouter.command(for: .down))
+    }
+
+    func testLiveFooterMovesWithoutSwitchingUntilSelect() {
+        XCTAssertEqual(LiveFooterRemoteRouter.command(for: .left), .moveFocus)
+        XCTAssertEqual(LiveFooterRemoteRouter.command(for: .right), .moveFocus)
+        XCTAssertEqual(LiveFooterRemoteRouter.command(for: .select), .switchChannel)
+        XCTAssertEqual(LiveFooterRemoteRouter.command(for: .down), .closeFooter)
+        XCTAssertEqual(LiveFooterRemoteRouter.command(for: .menu), .closeFooter)
     }
 
     func testChannelNavigationStopsAtEdges() {
@@ -36,14 +53,14 @@ final class FocusAndFormattingTests: XCTestCase {
             router.move(from: .channel(.following), direction: .right),
             .channel(.recommended)
         )
-        XCTAssertEqual(router.move(from: .channel(.live), direction: .right), .refresh)
+        XCTAssertEqual(router.move(from: .channel(.live), direction: .right), .search)
     }
 
     func testTopUtilityActionsRemainReachable() {
         let router = FocusRouter()
-        XCTAssertEqual(router.move(from: .refresh, direction: .right), .search)
-        XCTAssertEqual(router.move(from: .search, direction: .right), .account)
-        XCTAssertEqual(router.move(from: .account, direction: .left), .search)
+        XCTAssertEqual(router.move(from: .search, direction: .right), .refresh)
+        XCTAssertEqual(router.move(from: .refresh, direction: .right), .account)
+        XCTAssertEqual(router.move(from: .account, direction: .left), .refresh)
         XCTAssertEqual(router.move(from: .search, direction: .down), .playback)
     }
 

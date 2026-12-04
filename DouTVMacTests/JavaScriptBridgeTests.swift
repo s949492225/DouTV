@@ -138,7 +138,7 @@ final class JavaScriptBridgeTests: XCTestCase {
                 "X-Ms-Token": "token-from-header"
             ]
         ))
-        var store = DouyinCookieStore()
+        let store = DouyinCookieStore()
 
         store.merge(response)
 

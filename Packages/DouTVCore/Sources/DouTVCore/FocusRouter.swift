@@ -20,6 +20,7 @@ public enum TVFocusTarget: Equatable, Hashable, Sendable {
     case search
     case account
     case playback
+    case edgeGuard
     case like
     case comments
     case collect
@@ -45,23 +46,23 @@ public struct FocusRouter: Sendable {
             if let next = FeedChannel(rawValue: channel.rawValue + 1) {
                 return .channel(next)
             }
-            return .refresh
+            return .search
         case (.channel, .down):
             return .playback
-        case (.refresh, .left):
-            return .channel(.live)
-        case (.refresh, .right):
-            return .search
-        case (.refresh, .down):
-            return .playback
         case (.search, .left):
-            return .refresh
+            return .channel(.live)
         case (.search, .right):
-            return .account
+            return .refresh
         case (.search, .down):
             return .playback
-        case (.account, .left):
+        case (.refresh, .left):
             return .search
+        case (.refresh, .right):
+            return .account
+        case (.refresh, .down):
+            return .playback
+        case (.account, .left):
+            return .refresh
         case (.account, .down):
             return .playback
 
@@ -105,17 +106,79 @@ public struct FocusRouter: Sendable {
 public enum ShortsFeedCommand: Equatable, Sendable {
     case previousShort
     case nextShort
-    case focusChannels
-    case focusActions
+    case seekBackward(seconds: Double)
+    case seekForward(seconds: Double)
 }
 
 public enum ShortsRemoteRouter {
+    public static let seekInterval: Double = 10
+
     public static func command(for direction: TVMoveDirection) -> ShortsFeedCommand? {
         switch direction {
         case .up: return .previousShort
         case .down: return .nextShort
-        case .left: return .focusChannels
-        case .right: return .focusActions
+        case .left: return .seekBackward(seconds: seekInterval)
+        case .right: return .seekForward(seconds: seekInterval)
+        }
+    }
+}
+
+public enum LivePlayerFocus {
+    case player
+    case footer
+    case chat
+    case controls
+}
+
+public enum LivePlayerCommand: Equatable, Sendable {
+    case openContentFooter
+    case revealControls
+    case seekBackward(seconds: Double)
+    case seekForward(seconds: Double)
+    case togglePlayback
+    case dismiss
+}
+
+public enum LivePlayerRemoteRouter {
+    public static let seekInterval: Double = 10
+
+    public static func command(for input: TVInput) -> LivePlayerCommand? {
+        switch input {
+        case .up:
+            return .openContentFooter
+        case .select:
+            return .revealControls
+        case .left:
+            return .seekBackward(seconds: seekInterval)
+        case .right:
+            return .seekForward(seconds: seekInterval)
+        case .playPause:
+            return .togglePlayback
+        case .menu:
+            return .dismiss
+        case .down, .swipeUp:
+            return nil
+        }
+    }
+}
+
+public enum LiveFooterCommand: Equatable, Sendable {
+    case moveFocus
+    case switchChannel
+    case closeFooter
+}
+
+public enum LiveFooterRemoteRouter {
+    public static func command(for input: TVInput) -> LiveFooterCommand? {
+        switch input {
+        case .left, .right:
+            return .moveFocus
+        case .select:
+            return .switchChannel
+        case .down, .menu:
+            return .closeFooter
+        case .up, .playPause, .swipeUp:
+            return nil
         }
     }
 }

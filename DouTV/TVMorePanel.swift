@@ -10,6 +10,8 @@ struct TVMorePanel: View {
         case speed(Float)
         case previous
         case next
+        case seekBackward
+        case seekForward
         case mute
         case autoplay
         case refresh
@@ -22,9 +24,9 @@ struct TVMorePanel: View {
             VStack(spacing: 34) {
                 VStack(spacing: 8) {
                     Text("播放设置")
-                        .font(.system(size: 38, weight: .bold, design: .rounded))
+                        .font(.system(size: TVDesign.titleSize, weight: .bold))
                     Text("所有设置都可通过 Apple TV 遥控器操作")
-                        .font(.system(size: 19, weight: .medium, design: .rounded))
+                        .font(.system(size: TVDesign.bodySize, weight: .medium))
                         .foregroundStyle(TVDesign.secondaryText)
                 }
 
@@ -35,12 +37,12 @@ struct TVMorePanel: View {
                         } label: {
                             VStack(spacing: 6) {
                                 Text(rate == 1 ? "正常" : String(format: "%g×", rate))
-                                    .font(.system(size: 22, weight: .semibold, design: .rounded))
+                                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
                                 if model.playbackRate == rate {
                                     Circle().fill(TVDesign.accent).frame(width: 7, height: 7)
                                 }
                             }
-                            .frame(width: 128, height: 80)
+                            .frame(width: 150, height: 100)
                             .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 20))
                         }
                         .buttonStyle(TVFocusedButtonStyle())
@@ -52,22 +54,51 @@ struct TVMorePanel: View {
                 VStack(spacing: 14) {
                     HStack(spacing: 14) {
                         Button {
+                            model.seek(by: -10)
+                        } label: {
+                            Label("快退 10 秒", systemImage: "gobackward.10")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(TVMoreActionButtonStyle())
+                        .focused($focused, equals: .seekBackward)
+                        .accessibilityIdentifier("doutv.seek.back")
+
+                        Button {
+                            model.seek(by: 10)
+                        } label: {
+                            Label("快进 10 秒", systemImage: "goforward.10")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(TVMoreActionButtonStyle())
+                        .focused($focused, equals: .seekForward)
+                        .accessibilityIdentifier("doutv.seek.forward")
+                    }
+                    .frame(width: 654)
+
+                    HStack(spacing: 14) {
+                        Button {
                             model.advance(.previous)
+                            isPresented = false
+                            dismiss()
                         } label: {
                             Label("上一条", systemImage: "backward.end.fill")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(TVMoreActionButtonStyle())
                         .focused($focused, equals: .previous)
+                        .accessibilityIdentifier("doutv.short.previous")
 
                         Button {
                             model.advance(.next)
+                            isPresented = false
+                            dismiss()
                         } label: {
                             Label("下一条", systemImage: "forward.end.fill")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(TVMoreActionButtonStyle())
                         .focused($focused, equals: .next)
+                        .accessibilityIdentifier("doutv.short.next")
                     }
                     .frame(width: 654)
 
@@ -83,18 +114,20 @@ struct TVMorePanel: View {
                         }
                         .buttonStyle(TVMoreActionButtonStyle())
                         .focused($focused, equals: .mute)
+                        .accessibilityIdentifier("doutv.mute")
 
                         Button {
                             model.toggleAutoNext()
                         } label: {
                             Label(
-                                model.autoNext ? "自动连播：开" : "自动连播：关",
+                                model.autoNext ? "播完下一条" : "单条循环",
                                 systemImage: "play.square.stack"
                             )
                             .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(TVMoreActionButtonStyle())
                         .focused($focused, equals: .autoplay)
+                        .accessibilityIdentifier("doutv.autoplay")
                     }
                     .frame(width: 654)
 
@@ -144,8 +177,8 @@ private struct TVMoreActionButtonBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: 22, weight: .semibold, design: .rounded))
-            .frame(height: 62)
+            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+            .frame(minHeight: 72)
             .background(
                 isFocused ? Color.white.opacity(0.2) : Color.white.opacity(0.08),
                 in: RoundedRectangle(cornerRadius: 18)

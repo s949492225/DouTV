@@ -1,16 +1,30 @@
 import DouTVCore
 import SwiftUI
+import UIKit
 
 struct TVFeedScreen: View {
     @ObservedObject var model: FeedViewModel
+    let preferredFocusNamespace: Namespace.ID
+    let prefersDefaultFocus: Bool
+    let isActive: Bool
+    @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: TVFocusTarget?
-    @FocusState private var channelBackFocused: Bool
     @FocusState private var channelLoginFocused: Bool
     @State private var showComments = false
     @State private var showMore = false
     @State private var showLogin = false
-    @State private var showAccount = false
     @State private var showSearch = false
+    @State private var pagingLocked = false
+    @State private var seekFeedback: String?
+    @State private var seekFeedbackTask: Task<Void, Never>?
+    @State private var activeHoldDirection: FeedDirection?
+    @State private var holdSpeed: Float = 2
+    @State private var holdCycleTask: Task<Void, Never>?
+    @State private var horizontalTapTask: Task<Void, Never>?
+    @State private var horizontalReleaseTask: Task<Void, Never>?
+    @State private var lastHorizontalDirection: FeedDirection?
+    @State private var lastHorizontalMoveAt: TimeInterval = 0
+    private let commentsPanelWidth: CGFloat = 560
 
     var body: some View {
         ZStack {
@@ -20,70 +34,148 @@ struct TVFeedScreen: View {
                     : model.current?.coverURL
             )
 
-            if model.current != nil {
-                TVPlayerSurface(player: model.playback.player)
-                    .ignoresSafeArea()
+            ZStack {
+                if model.current != nil {
+                    TVPlayerSurface(player: model.playback.player)
+                        .ignoresSafeArea()
+
+                    Button {
+                        revealActionRail()
+                    } label: {
+                        Color.clear
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focused($focused, equals: .playback)
+                    .prefersDefaultFocus(prefersDefaultFocus, in: preferredFocusNamespace)
+                    .onMoveCommand(perform: handleFallbackHorizontalMove)
+                    .frame(width: 1_180, height: 760)
+                    .accessibilityLabel("短视频画面")
+                    .accessibilityHint(playbackAccessibilityHint)
+                    .accessibilityIdentifier("doutv.playback")
+
+                    Button {
+                        advanceShort(.previous)
+                    } label: {
+                        Label(videoPositionText, systemImage: "chevron.up")
+                            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                            .padding(.horizontal, 22)
+                            .frame(minWidth: 250, minHeight: 68)
+                    }
+                    .buttonStyle(TVVideoPositionStyle())
+                    .focused($focused, equals: .edgeGuard)
+                    .onMoveCommand { direction in
+                        switch direction {
+                        case .up:
+                            advanceShort(.previous)
+                        case .down:
+                            focused = .playback
+                        default:
+                            break
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 42)
+                    .accessibilityLabel("上一条视频，\(videoPositionText)")
+                    .accessibilityIdentifier("doutv.video.position")
+                }
+
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.42), location: 0),
+                        .init(color: .clear, location: 0.22),
+                        .init(color: .clear, location: 0.56),
+                        .init(color: .black.opacity(0.82), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+
+                if model.initialLoadFinished, let item = model.current {
+                    feedChrome(item)
+                        .id(item.id)
+                        .transition(.opacity)
+                } else if model.loading || !model.initialLoadFinished {
+                    loadingView
+                } else if let error = model.errorMessage {
+                    errorView(error)
+                }
+
+                if let message = model.channelMessage {
+                    channelMessageView(message)
+                }
+
+                if model.channelLoading {
+                    channelLoadingBadge
+                }
             }
+            .padding(.trailing, showComments ? commentsPanelWidth : 0)
+            .focusSection()
+            .animation(.easeInOut(duration: 0.22), value: showComments)
 
-            LinearGradient(
-                stops: [
-                    .init(color: .black.opacity(0.42), location: 0),
-                    .init(color: .clear, location: 0.22),
-                    .init(color: .clear, location: 0.56),
-                    .init(color: .black.opacity(0.82), location: 1)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-
-            if model.selectedChannel == .live, let room = model.currentLiveRoom {
-                liveChrome(room)
-            } else if model.initialLoadFinished, let item = model.current {
-                feedChrome(item)
-                    .transition(.opacity)
-            } else if model.loading || !model.initialLoadFinished {
-                loadingView
-            } else if let error = model.errorMessage {
-                errorView(error)
-            }
-
-            if let message = model.channelMessage {
-                channelMessageView(message)
+            if showComments {
+                HStack {
+                    Spacer()
+                    TVCommentsPanel(model: model, onClose: {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            showComments = false
+                        }
+                    })
+                    .frame(width: commentsPanelWidth)
+                    .padding(.vertical, 48)
+                }
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .zIndex(2)
             }
 
             if let toast = model.toast {
                 toastView(toast)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+
+            if let seekFeedback {
+                seekFeedbackView(seekFeedback)
+                    .transition(.scale(scale: 0.94).combined(with: .opacity))
+                    .zIndex(4)
+            }
         }
         .animation(.easeOut(duration: 0.2), value: model.controlsVisible)
+        .animation(.easeOut(duration: 0.16), value: model.current?.id)
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .defaultFocus($focused, .playback)
+        .overlay {
+            TVRemotePressObserver(
+                isActive: isActive,
+                captureDirectionalPresses: {
+                    focused == .playback
+                        && !showComments
+                        && !showMore
+                        && !showSearch
+                        && !showLogin
+                },
+                onDirectionBegan: handleDirectionalPressBegan,
+                onHoldBegan: handleDirectionalHoldBegan,
+                onDirectionEnded: handleDirectionalPressEnded
+            )
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+        }
+        .onAppear {
+            requestFeedFocus()
+        }
         .onPlayPauseCommand {
             model.togglePlayback()
-            if model.controlsVisible {
-                focused = .playback
-            }
         }
-        .onExitCommand {
-            if showComments {
-                showComments = false
-            } else if showMore {
-                showMore = false
-            } else if model.channelMessage != nil {
-                model.dismissChannelMessage()
-            } else if model.controlsVisible {
-                model.hideControls()
-            } else {
-                model.revealControls()
-                focused = .playback
-            }
-        }
-        .onChange(of: focused) { _, _ in
-            if !model.controlsVisible {
-                model.revealControls()
+        .onChange(of: focused) { _, target in
+            model.userInteracted()
+            if target == .edgeGuard {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard focused == .edgeGuard else { return }
+                    focused = .playback
+                }
             }
         }
         .onChange(of: model.controlsVisible) { _, visible in
@@ -93,17 +185,18 @@ struct TVFeedScreen: View {
         }
         .onChange(of: model.initialLoadFinished) { _, finished in
             if finished, model.current != nil, model.channelMessage == nil {
+                requestFeedFocus()
+            }
+        }
+        .onChange(of: model.current?.id) { _, _ in
+            DispatchQueue.main.async {
                 focused = .playback
             }
         }
         .onChange(of: model.channelMessage) { _, message in
             if message != nil {
                 DispatchQueue.main.async {
-                    if !model.isLoggedIn, model.selectedChannel == .following {
-                        channelLoginFocused = true
-                    } else {
-                        channelBackFocused = true
-                    }
+                    channelLoginFocused = !model.isLoggedIn && model.selectedChannel == .following
                 }
             }
         }
@@ -114,188 +207,60 @@ struct TVFeedScreen: View {
                 model.endCover()
             }
         }
-        .sheet(isPresented: $showComments) {
-            TVCommentsPanel(model: model)
+        .onChange(of: showSearch) { _, shown in
+            if shown {
+                model.beginCover()
+            } else {
+                model.endCover()
+            }
         }
-        .sheet(isPresented: $showMore) {
+        .sheet(isPresented: $showMore, onDismiss: restorePlaybackFocus) {
             TVMorePanel(model: model, isPresented: $showMore)
         }
         .sheet(
             isPresented: $showLogin,
             onDismiss: {
                 model.endCover()
+                focused = .playback
                 Task { await model.reloadAfterLoginIfNeeded() }
             }
         ) {
             TVLoginView(login: model.login)
         }
-        .sheet(isPresented: $showAccount) {
-            TVAccountPanel(model: model)
-        }
-        .sheet(isPresented: $showSearch) {
+        .sheet(isPresented: $showSearch, onDismiss: restorePlaybackFocus) {
             TVSearchPanel(model: model)
+        }
+        .onChange(of: showComments) { _, shown in
+            if !shown {
+                restorePlaybackFocus()
+            }
         }
     }
 
     @ViewBuilder
     private func feedChrome(_ item: FeedItem) -> some View {
         ZStack {
-            VStack {
-                if model.controlsVisible {
-                    channelBar
-                        .padding(.top, TVDesign.topInset)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                Spacer()
-            }
-
             if model.controlsVisible {
-                HStack(alignment: .bottom) {
-                    metadata(item)
-                    Spacer(minLength: 120)
-                    actionRail(item)
+                VStack {
+                    Spacer()
+                    HStack(alignment: .bottom) {
+                        metadata(item)
+                        Spacer(minLength: 120)
+                        actionRail(item)
+                    }
+                    .tvScreenPadding()
+                    .padding(.bottom, 72)
                 }
-                .tvScreenPadding()
-                .padding(.bottom, 72)
                 .transition(.opacity)
             }
 
             if model.controlsVisible {
                 playbackChrome
                     .transition(.scale(scale: 0.94).combined(with: .opacity))
+                progressChrome(item)
+                    .transition(.opacity)
             }
         }
-    }
-
-    @ViewBuilder
-    private func liveChrome(_ room: DouyinLiveRoom) -> some View {
-        ZStack {
-            VStack {
-                if model.controlsVisible {
-                    channelBar
-                        .padding(.top, TVDesign.topInset)
-                }
-                Spacer()
-            }
-            if model.controlsVisible {
-                HStack(alignment: .bottom) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack(spacing: 12) {
-                            Text("直播")
-                                .font(.system(size: 16, weight: .bold, design: .rounded))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(TVDesign.accent, in: Capsule())
-                            if !room.viewers.isEmpty {
-                                Label(room.viewers, systemImage: "person.2.fill")
-                                    .font(.system(size: 17, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(TVDesign.secondaryText)
-                            }
-                        }
-                        Text(room.title.isEmpty ? "\(room.owner) 正在直播" : room.title)
-                            .font(.system(size: 35, weight: .semibold, design: .rounded))
-                            .lineLimit(3)
-                            .frame(maxWidth: 980, alignment: .leading)
-                        Text("@\(room.owner)")
-                            .font(.system(size: 23, weight: .semibold, design: .rounded))
-                            .foregroundStyle(TVDesign.secondaryText)
-                    }
-                    Spacer()
-                }
-                .tvScreenPadding()
-                .padding(.bottom, 72)
-            }
-            if model.controlsVisible {
-                playbackChrome
-            }
-        }
-    }
-
-    private var channelBar: some View {
-        HStack(spacing: 6) {
-            Text("DouTV")
-                .font(.system(size: 22, weight: .bold, design: .rounded))
-                .foregroundStyle(TVDesign.accent)
-                .padding(.trailing, 18)
-
-            ForEach(FeedChannel.allCases, id: \.self) { channel in
-                Button {
-                    model.selectChannel(channel)
-                    focused = .channel(channel)
-                } label: {
-                    HStack(spacing: 8) {
-                        if model.selectedChannel == channel {
-                            Circle()
-                                .fill(Color.white)
-                                .frame(width: 6, height: 6)
-                                .shadow(color: .white.opacity(0.6), radius: 5)
-                        }
-                        Text(channel.title)
-                    }
-                }
-                .buttonStyle(TVChannelButtonStyle())
-                .focused($focused, equals: .channel(channel))
-                .accessibilityIdentifier("doutv.channel.\(channel.rawValue)")
-            }
-
-            Spacer()
-
-            Button {
-                model.revealControls()
-                Task { await model.refresh() }
-            } label: {
-                Label("刷新", systemImage: "arrow.clockwise")
-                    .font(.system(size: 20, weight: .semibold, design: .rounded))
-                    .padding(.horizontal, 20)
-                    .frame(height: 52)
-                    .background(.ultraThinMaterial, in: Capsule())
-            }
-            .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
-            .focused($focused, equals: .refresh)
-            .accessibilityIdentifier("doutv.refresh")
-
-            Button {
-                showSearch = true
-            } label: {
-                Label("搜索", systemImage: "magnifyingglass")
-                    .font(.system(size: 20, weight: .semibold, design: .rounded))
-                    .padding(.horizontal, 20)
-                    .frame(height: 52)
-                    .background(.ultraThinMaterial, in: Capsule())
-            }
-            .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
-            .focused($focused, equals: .search)
-            .accessibilityIdentifier("doutv.search.open")
-
-            Button {
-                if model.isLoggedIn {
-                    showAccount = true
-                } else {
-                    showLogin = true
-                }
-            } label: {
-                Label(
-                    model.isLoggedIn ? "账号" : "登录",
-                    systemImage: model.isLoggedIn
-                        ? "person.crop.circle.badge.checkmark"
-                        : "person.crop.circle"
-                )
-                .font(.system(size: 20, weight: .semibold, design: .rounded))
-                .padding(.horizontal, 20)
-                .frame(height: 52)
-                .background(.ultraThinMaterial, in: Capsule())
-            }
-            .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
-            .focused($focused, equals: .account)
-            .accessibilityIdentifier("doutv.account")
-        }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 8)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay {
-            Capsule().stroke(Color.white.opacity(0.1), lineWidth: 1)
-        }
-        .tvScreenPadding()
     }
 
     private func metadata(_ item: FeedItem) -> some View {
@@ -318,7 +283,7 @@ struct TVFeedScreen: View {
                 .overlay(Circle().stroke(Color.white.opacity(0.72), lineWidth: 1.5))
 
                 Text("@\(item.author.name)")
-                    .font(.system(size: 25, weight: .semibold, design: .rounded))
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
                     .foregroundStyle(.white)
             }
 
@@ -340,7 +305,7 @@ struct TVFeedScreen: View {
                         .background(.white.opacity(0.16), in: Capsule())
                 }
             }
-            .font(.system(size: 18, weight: .medium, design: .rounded))
+            .font(.system(size: TVDesign.secondarySize, weight: .medium))
             .foregroundStyle(TVDesign.secondaryText)
             .frame(maxWidth: 900, alignment: .leading)
         }
@@ -353,9 +318,16 @@ struct TVFeedScreen: View {
                 title: FeedFormatting.compactCount(item.stats.digg + (isLiked ? 1 : 0)),
                 symbol: isLiked ? "heart.fill" : "heart",
                 tint: isLiked ? TVDesign.accent : .white,
-                identifier: "doutv.action.like"
+                identifier: "doutv.action.like",
+                accessibilityLabel: isLiked
+                    ? "取消点赞，\(FeedFormatting.compactCount(item.stats.digg + 1)) 个赞"
+                    : "点赞，\(FeedFormatting.compactCount(item.stats.digg)) 个赞"
             ) {
-                model.toggleLike()
+                if model.isLoggedIn {
+                    model.toggleLike()
+                } else {
+                    showLogin = true
+                }
             }
             .focused($focused, equals: .like)
 
@@ -363,7 +335,8 @@ struct TVFeedScreen: View {
                 title: FeedFormatting.compactCount(item.stats.comment),
                 symbol: "text.bubble.fill",
                 tint: .white,
-                identifier: "doutv.action.comments"
+                identifier: "doutv.action.comments",
+                accessibilityLabel: "评论，\(FeedFormatting.compactCount(item.stats.comment)) 条"
             ) {
                 showComments = true
                 Task { await model.loadComments() }
@@ -374,22 +347,40 @@ struct TVFeedScreen: View {
                 title: FeedFormatting.compactCount(item.stats.collect + (isCollected ? 1 : 0)),
                 symbol: isCollected ? "bookmark.fill" : "bookmark",
                 tint: isCollected ? Color.yellow : .white,
-                identifier: "doutv.action.collect"
+                identifier: "doutv.action.collect",
+                accessibilityLabel: isCollected ? "取消收藏" : "收藏"
             ) {
-                model.toggleCollect()
+                if model.isLoggedIn {
+                    model.toggleCollect()
+                } else {
+                    showLogin = true
+                }
             }
             .focused($focused, equals: .collect)
+
+            actionButton(
+                title: "搜索",
+                symbol: "magnifyingglass",
+                tint: .white,
+                identifier: "doutv.search.open",
+                accessibilityLabel: "搜索"
+            ) {
+                showSearch = true
+            }
+            .focused($focused, equals: .search)
 
             actionButton(
                 title: "更多",
                 symbol: "ellipsis",
                 tint: .white,
-                identifier: "doutv.action.more"
+                identifier: "doutv.action.more",
+                accessibilityLabel: "更多选项"
             ) {
                 showMore = true
             }
             .focused($focused, equals: .more)
         }
+        .focusSection()
     }
 
     private func actionButton(
@@ -397,6 +388,7 @@ struct TVFeedScreen: View {
         symbol: String,
         tint: Color,
         identifier: String,
+        accessibilityLabel: String,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -409,12 +401,22 @@ struct TVFeedScreen: View {
                         Circle().stroke(Color.white.opacity(0.12), lineWidth: 1)
                     }
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
                     .lineLimit(1)
             }
             .foregroundStyle(tint)
+            .frame(width: 250)
+            .frame(minHeight: 150)
+            .contentShape(Rectangle())
         }
         .buttonStyle(TVRemoteLikeButtonStyle())
+        .onMoveCommand { direction in
+            if direction == .left {
+                leaveActionRail()
+            }
+        }
+        .onExitCommand(perform: leaveActionRail)
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityIdentifier(identifier)
     }
 
@@ -423,28 +425,93 @@ struct TVFeedScreen: View {
             Spacer()
             HStack {
                 Spacer()
-                Button {
-                    model.togglePlayback()
-                } label: {
-                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 38, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 88, height: 88)
-                        .background(.ultraThinMaterial, in: Circle())
-                        .overlay {
-                            Circle().stroke(Color.white.opacity(0.22), lineWidth: 1)
+                VStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(.ultraThinMaterial)
+                            .frame(width: 88, height: 88)
+                            .overlay {
+                                Circle().stroke(
+                                    focused == .playback
+                                        ? Color.white
+                                        : Color.white.opacity(0.22),
+                                    lineWidth: focused == .playback ? 3 : 1
+                                )
+                            }
+                        Circle()
+                            .stroke(Color.white.opacity(0.25), lineWidth: 1)
+                            .frame(width: 98, height: 98)
+                            .scaleEffect(focused == .playback ? 1.08 : 1)
+                        if model.playback.playbackError != nil {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 34, weight: .semibold))
+                                .foregroundStyle(.orange)
+                        } else if model.playback.isBuffering {
+                            ProgressView()
+                                .controlSize(.large)
+                                .tint(.white)
+                        } else {
+                            Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 38, weight: .bold))
+                                .foregroundStyle(.white)
                         }
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+
+                    Text(
+                        model.playback.playbackError == nil
+                            ? playbackHint
+                            : "加载失败 · Select 重试 · ↓ 下一条"
+                    )
+                        .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.72))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .accessibilityHidden(true)
                 }
-                .buttonStyle(TVRemoteLikeButtonStyle())
-                .focused($focused, equals: .playback)
-                .onMoveCommand(perform: handlePlaybackMove)
-                .accessibilityLabel(model.isPlaying ? "暂停" : "播放")
-                .accessibilityIdentifier("doutv.playback")
                 Spacer()
             }
             Spacer()
         }
         .allowsHitTesting(true)
+    }
+
+    private func progressChrome(_ item: FeedItem) -> some View {
+        let total = model.playback.duration > 0 ? model.playback.duration : item.duration
+        let progress = total > 0
+            ? min(max(model.playback.currentTime / total, 0), 1)
+            : model.progress
+        return VStack {
+            Spacer()
+            VStack(spacing: 8) {
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.white.opacity(0.2))
+                        Capsule()
+                            .fill(Color.white.opacity(0.92))
+                            .frame(width: proxy.size.width * progress)
+                    }
+                }
+                .frame(height: 4)
+
+                HStack {
+                    Text(FeedFormatting.duration(model.playback.currentTime))
+                    Spacer()
+                    Text(FeedFormatting.duration(total))
+                }
+                .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                .foregroundStyle(TVDesign.secondaryText)
+            }
+            .padding(.horizontal, TVDesign.contentInset)
+            .padding(.bottom, 24)
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("播放进度 \(Int(progress * 100))%")
+        .accessibilityIdentifier("doutv.progress")
     }
 
     private var loadingView: some View {
@@ -453,7 +520,7 @@ struct TVFeedScreen: View {
                 .controlSize(.large)
                 .tint(.white)
             Text("正在连接抖音")
-                .font(.system(size: 25, weight: .medium, design: .rounded))
+                .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
         }
         .accessibilityIdentifier("doutv.loading")
@@ -467,7 +534,7 @@ struct TVFeedScreen: View {
             Text("暂时无法加载推荐")
                 .font(.system(size: 36, weight: .bold, design: .rounded))
             Text(message)
-                .font(.system(size: 22, weight: .regular, design: .rounded))
+                .font(.system(size: TVDesign.bodySize, weight: .regular))
                 .foregroundStyle(TVDesign.secondaryText)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 720)
@@ -477,10 +544,6 @@ struct TVFeedScreen: View {
                 }
                 .buttonStyle(TVFocusableCapsuleStyle())
                 .accessibilityIdentifier("doutv.retry")
-                Button("退出") {
-                    model.pauseForInactivity()
-                }
-                .buttonStyle(TVFocusableCapsuleStyle())
             }
         }
         .padding(58)
@@ -492,7 +555,7 @@ struct TVFeedScreen: View {
             Image(systemName: model.selectedChannel == .live ? "dot.radiowaves.left.and.right" : "person.2.fill")
                 .font(.system(size: 42, weight: .light))
             Text(message)
-                .font(.system(size: 25, weight: .medium, design: .rounded))
+                .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(TVDesign.secondaryText)
                 .frame(maxWidth: 700)
@@ -505,15 +568,6 @@ struct TVFeedScreen: View {
                     .focused($channelLoginFocused)
                     .accessibilityIdentifier("doutv.channel.login")
                 }
-                Button("回到推荐") {
-                    model.dismissChannelMessage()
-                    focused = .channel(.recommended)
-                    channelBackFocused = false
-                    channelLoginFocused = false
-                }
-                .buttonStyle(TVFocusableCapsuleStyle())
-                .focused($channelBackFocused)
-                .accessibilityIdentifier("doutv.channel.back")
             }
         }
         .padding(52)
@@ -528,7 +582,7 @@ struct TVFeedScreen: View {
         VStack {
             Spacer()
             Text(text)
-                .font(.system(size: 20, weight: .semibold, design: .rounded))
+                .font(.system(size: TVDesign.secondarySize, weight: .semibold))
                 .padding(.horizontal, 24)
                 .padding(.vertical, 14)
                 .background(.ultraThinMaterial, in: Capsule())
@@ -536,6 +590,45 @@ struct TVFeedScreen: View {
         }
         .allowsHitTesting(false)
         .accessibilityIdentifier("doutv.toast")
+    }
+
+    private func seekFeedbackView(_ text: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: text.hasPrefix("快退") ? "gobackward.10" : "goforward.10")
+                .font(.system(size: 42, weight: .semibold))
+            Text(text)
+                .font(.system(size: 25, weight: .semibold, design: .rounded))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 34)
+        .padding(.vertical, 24)
+        .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.white.opacity(0.22), lineWidth: 1)
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityIdentifier("doutv.seek.feedback")
+    }
+
+    private var channelLoadingBadge: some View {
+        VStack {
+            HStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(model.selectedChannel == .live ? "正在进入直播" : "正在加载关注流")
+            }
+            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
+            .background(.ultraThinMaterial, in: Capsule())
+            .padding(.top, 122)
+            Spacer()
+        }
+        .allowsHitTesting(false)
+        .accessibilityIdentifier("doutv.channel.loading")
     }
 
     private var isLiked: Bool {
@@ -546,28 +639,198 @@ struct TVFeedScreen: View {
         model.current.map { model.collected.contains($0.id) } ?? false
     }
 
-    private func handlePlaybackMove(_ direction: MoveCommandDirection) {
-        let input: TVMoveDirection
-        switch direction {
-        case .up: input = .up
-        case .down: input = .down
-        case .left: input = .left
-        case .right: input = .right
-        @unknown default: return
+    private var videoPositionText: String {
+        guard let index = model.currentIndex else { return "1 / 1" }
+        return "\(index + 1) / \(max(model.sequence.items.count, 1))"
+    }
+
+    private var playbackHint: String {
+        "↑ ↓ 切换视频 · ← → 快退/快进 · Select 打开操作栏"
+    }
+
+    private var playbackAccessibilityHint: String {
+        "上下切换视频，左右轻按快退快进 10 秒，长按倍速快退快进；按选择键打开右侧操作栏"
+    }
+
+    private func restorePlaybackFocus() {
+        model.revealControls()
+        requestFeedFocus()
+    }
+
+    private func requestFeedFocus() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(180))
+            focused = .playback
+            resetFocus(in: preferredFocusNamespace)
         }
-        switch ShortsRemoteRouter.command(for: input) {
-        case .previousShort:
-            model.advance(.previous)
-        case .nextShort:
-            model.advance(.next)
-        case .focusChannels:
-            model.revealControls()
-            focused = .channel(.recommended)
-        case .focusActions:
-            model.revealControls()
-            focused = .like
-        case nil:
+    }
+
+    private func revealActionRail() {
+        model.revealControls()
+        focused = .like
+    }
+
+    private func leaveActionRail() {
+        model.dismissControls()
+        focused = .playback
+    }
+
+    private func handleDirectionalPressBegan(_ type: UIPress.PressType) {
+        switch type {
+        case .upArrow:
+            advanceShort(.previous)
+        case .downArrow:
+            advanceShort(.next)
+        case .leftArrow:
+            scheduleHorizontalTap(direction: .previous)
+        case .rightArrow:
+            scheduleHorizontalTap(direction: .next)
+        default:
             break
+        }
+    }
+
+    private func handleDirectionalHoldBegan(_ type: UIPress.PressType) {
+        switch type {
+        case .leftArrow:
+            beginHorizontalHold(.previous)
+        case .rightArrow:
+            beginHorizontalHold(.next)
+        default:
+            break
+        }
+    }
+
+    private func handleDirectionalPressEnded(_ type: UIPress.PressType, didHold: Bool) {
+        if didHold {
+            endHorizontalHold()
+            return
+        }
+    }
+
+    private func beginHorizontalHold(_ direction: FeedDirection) {
+        focused = .playback
+        horizontalTapTask?.cancel()
+        horizontalTapTask = nil
+        activeHoldDirection = direction
+        holdSpeed = 2
+        model.beginSeekHold(direction, speed: holdSpeed)
+        showHoldFeedback(direction: direction, speed: holdSpeed)
+        holdCycleTask?.cancel()
+        holdCycleTask = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(650))
+                guard !Task.isCancelled, activeHoldDirection == direction else { return }
+                holdSpeed = holdSpeed >= 4 ? 2 : holdSpeed + 1
+                model.beginSeekHold(direction, speed: holdSpeed)
+                showHoldFeedback(direction: direction, speed: holdSpeed)
+            }
+        }
+    }
+
+    private func endHorizontalHold() {
+        guard activeHoldDirection != nil else { return }
+        holdCycleTask?.cancel()
+        holdCycleTask = nil
+        activeHoldDirection = nil
+        model.endSeekHold()
+        focused = .playback
+        seekFeedbackTask?.cancel()
+        seekFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.14)) {
+                seekFeedback = nil
+            }
+        }
+    }
+
+    private func scheduleHorizontalTap(direction: FeedDirection) {
+        horizontalTapTask?.cancel()
+        horizontalTapTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(520))
+            guard !Task.isCancelled, activeHoldDirection == nil else {
+                return
+            }
+            focused = .playback
+            let seconds = direction == .next
+                ? ShortsRemoteRouter.seekInterval
+                : -ShortsRemoteRouter.seekInterval
+            seek(by: seconds)
+        }
+    }
+
+    private func handleFallbackHorizontalMove(_ direction: MoveCommandDirection) {
+        let feedDirection: FeedDirection
+        switch direction {
+        case .left: feedDirection = .previous
+        case .right: feedDirection = .next
+        default: return
+        }
+        focused = .playback
+        DispatchQueue.main.async {
+            focused = .playback
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        let repeating = lastHorizontalDirection == feedDirection
+            && now - lastHorizontalMoveAt < 0.32
+        lastHorizontalDirection = feedDirection
+        lastHorizontalMoveAt = now
+
+        if repeating {
+            horizontalTapTask?.cancel()
+            if activeHoldDirection == nil {
+                beginHorizontalHold(feedDirection)
+            }
+        } else {
+            scheduleHorizontalTap(direction: feedDirection)
+        }
+
+        horizontalReleaseTask?.cancel()
+        horizontalReleaseTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(260))
+            guard !Task.isCancelled, lastHorizontalDirection == feedDirection else { return }
+            lastHorizontalDirection = nil
+            if activeHoldDirection != nil {
+                endHorizontalHold()
+            }
+        }
+    }
+
+    private func showHoldFeedback(direction: FeedDirection, speed: Float) {
+        let prefix = direction == .next ? "快进" : "快退"
+        withAnimation(.easeOut(duration: 0.1)) {
+            seekFeedback = "\(Int(speed))× \(prefix)"
+        }
+    }
+
+    private func advanceShort(_ direction: FeedDirection) {
+        guard !pagingLocked else { return }
+        pagingLocked = true
+        model.advance(direction)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            focused = .playback
+            pagingLocked = false
+        }
+    }
+
+    private func seek(by seconds: Double) {
+        guard seconds != 0 else { return }
+        model.seek(by: seconds)
+        focused = .playback
+        let prefix = seconds < 0 ? "快退" : "快进"
+        let time = FeedFormatting.duration(model.playback.currentTime)
+        withAnimation(.easeOut(duration: 0.12)) {
+            seekFeedback = "\(prefix) \(Int(abs(seconds))) 秒 · \(time)"
+        }
+        seekFeedbackTask?.cancel()
+        seekFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1_400))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.16)) {
+                seekFeedback = nil
+            }
         }
     }
 }
@@ -578,13 +841,43 @@ private struct TVFocusableCapsuleStyle: ButtonStyle {
     }
 }
 
+private struct TVVideoPositionStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVVideoPositionBody(configuration: configuration)
+    }
+}
+
+private struct TVVideoPositionBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .foregroundStyle(isFocused ? Color.black : Color.white.opacity(0.82))
+            .background(
+                isFocused ? Color.white : Color.black.opacity(0.36),
+                in: Capsule()
+            )
+            .overlay {
+                Capsule().stroke(
+                    Color.white.opacity(isFocused ? 0.9 : 0.14),
+                    lineWidth: isFocused ? 2 : 1
+                )
+            }
+            .scaleEffect(isFocused ? 1.04 : 1)
+            .shadow(color: isFocused ? .white.opacity(0.3) : .clear, radius: 12)
+            .animation(.easeInOut(duration: 0.15), value: isFocused)
+            .opacity(configuration.isPressed ? 0.8 : 0.9)
+    }
+}
+
 private struct TVFocusableCapsuleBody: View {
     let configuration: ButtonStyleConfiguration
     @Environment(\.isFocused) private var isFocused
 
     var body: some View {
         configuration.label
-            .font(.system(size: 22, weight: .semibold, design: .rounded))
+            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 30)
             .frame(height: 58)

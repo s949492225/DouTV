@@ -51,9 +51,9 @@ struct TVLoginView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("登录抖音")
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .font(.system(size: TVDesign.titleSize, weight: .bold))
                 Text("使用手机抖音扫码，账号权限与互动会同步到 Apple TV")
-                    .font(.system(size: 20, weight: .medium, design: .rounded))
+                    .font(.system(size: TVDesign.bodySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
             }
             Spacer()
@@ -96,7 +96,7 @@ struct TVLoginView: View {
             ProgressView()
                 .controlSize(.large)
             Text("正在生成安全登录二维码…")
-                .font(.system(size: 24, weight: .medium, design: .rounded))
+                .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -124,10 +124,10 @@ struct TVLoginView: View {
 
             VStack(alignment: .leading, spacing: 22) {
                 Label(status, systemImage: "iphone.gen3")
-                    .font(.system(size: 28, weight: .semibold, design: .rounded))
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
                     .foregroundStyle(.white)
                 Text("二维码约 55 秒刷新一次。若提示安全验证，请保持此页面打开。")
-                    .font(.system(size: 20, weight: .regular, design: .rounded))
+                    .font(.system(size: TVDesign.bodySize, weight: .regular))
                     .foregroundStyle(TVDesign.secondaryText)
                     .frame(maxWidth: 520, alignment: .leading)
                 Button {
@@ -162,7 +162,7 @@ struct TVLoginView: View {
                 .accessibilityIdentifier("doutv.login.mfa.code")
             if !login.mfaError.isEmpty {
                 Text(login.mfaError)
-                    .font(.system(size: 18, weight: .medium, design: .rounded))
+                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
                     .foregroundStyle(TVDesign.accent)
             }
             HStack(spacing: 16) {
@@ -192,9 +192,9 @@ struct TVLoginView: View {
                 .font(.system(size: 68, weight: .regular))
                 .foregroundStyle(.green)
             Text("登录成功")
-                .font(.system(size: 38, weight: .bold, design: .rounded))
+                .font(.system(size: TVDesign.titleSize, weight: .bold))
             Text("正在恢复个性化推荐与互动权限")
-                .font(.system(size: 21, weight: .medium, design: .rounded))
+                .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
             Button("完成") {
                 dismiss()
@@ -212,7 +212,7 @@ struct TVLoginView: View {
                 .font(.system(size: 56, weight: .light))
                 .foregroundStyle(.orange)
             Text(message)
-                .font(.system(size: 24, weight: .medium, design: .rounded))
+                .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(TVDesign.secondaryText)
                 .frame(maxWidth: 720)
@@ -239,10 +239,10 @@ private struct TVLoginCapsuleBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: 22, weight: .semibold, design: .rounded))
+            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 28)
-            .frame(height: 58)
+            .frame(minHeight: 68)
             .background(
                 isFocused ? Color.white.opacity(0.24) : Color.white.opacity(0.1),
                 in: Capsule()

@@ -21,9 +21,14 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var searchCursor = "0"
     @Published private(set) var searchHasMore = false
     @Published private(set) var searchKeyword = ""
+    @Published private(set) var searchHistory: [String]
     @Published private(set) var channelLoading = false
+    @Published private(set) var liveRoomsLoading = false
     @Published private(set) var liveRooms: [DouyinLiveRoom] = []
     @Published private(set) var currentLiveRoom: DouyinLiveRoom?
+    @Published private(set) var liveChatMessages: [LiveChatMessage] = []
+    @Published private(set) var liveChatPosting = false
+    @Published private(set) var liveChatError: String?
     @Published private(set) var toast: String?
     @Published private(set) var isLoggedIn = false
     @Published var selectedChannel: FeedChannel = .recommended
@@ -45,6 +50,7 @@ final class FeedViewModel: ObservableObject {
     private var recommendationSequence: FeedSequencer?
     private var followCursor = "0"
     private var followHasMore = false
+    private var liveRoomsLoaded = false
 
     init(usesFixture: Bool? = nil) {
         let environment = ProcessInfo.processInfo.environment
@@ -56,7 +62,14 @@ final class FeedViewModel: ObservableObject {
             client: client,
             usesFixture: usesFixture ?? (environment["DOUTV_UI_FIXTURE"] == "1")
         )
+        let defaults = UserDefaults.standard
+        self.isMuted = defaults.bool(forKey: "doutv.muted")
+        self.autoNext = defaults.bool(forKey: "doutv.auto_next")
+        let savedRate = defaults.float(forKey: "doutv.playback_rate")
+        self.playbackRate = savedRate > 0 ? savedRate : 1
         self.isLoggedIn = client.isLoggedIn
+        self.searchHistory = defaults.stringArray(forKey: "doutv.search_history") ?? []
+        playback.setMuted(isMuted)
         client.$isLoggedIn
             .receive(on: RunLoop.main)
             .sink { [weak self] value in
@@ -64,8 +77,13 @@ final class FeedViewModel: ObservableObject {
             }
             .store(in: &cancellables)
         playback.onEnded = { [weak self] in
-            guard let self, self.autoNext else { return }
-            self.advance(.next)
+            guard let self else { return }
+            switch ShortCompletionPolicy.action(autoAdvanceEnabled: self.autoNext) {
+            case .replayCurrent:
+                self.playback.replay()
+            case .advanceToNext:
+                self.advance(.next)
+            }
         }
     }
 
@@ -73,6 +91,10 @@ final class FeedViewModel: ObservableObject {
     var currentIndex: Int? { sequence.currentIndex }
     var controlsVisible: Bool { playerState.controlsVisible }
     var isPlaying: Bool { playback.isPlaying }
+    var currentLiveIndex: Int? {
+        guard let currentLiveRoom else { return nil }
+        return liveRooms.firstIndex(of: currentLiveRoom)
+    }
     var progress: Double {
         guard playback.duration > 0 else { return 0 }
         return min(max(playback.currentTime / playback.duration, 0), 1)
@@ -85,7 +107,7 @@ final class FeedViewModel: ObservableObject {
             applyInitialItems(TVDemoData.items)
             comments = Self.fixtureComments
             initialLoadFinished = true
-            revealControls(autoHide: false)
+            revealControls()
             return
         }
 
@@ -140,8 +162,7 @@ final class FeedViewModel: ObservableObject {
             if let recommendationSequence {
                 sequence = recommendationSequence
                 if let item = sequence.current {
-                    playback.load(item)
-                    playerState.playingDidChange(true)
+                    loadPlayback(item)
                 }
             } else if current == nil {
                 Task { await refresh() }
@@ -165,7 +186,6 @@ final class FeedViewModel: ObservableObject {
             channelMessage = nil
             playback.pause()
             playerState.playingDidChange(false)
-            Task { await loadLive() }
         }
     }
 
@@ -182,8 +202,7 @@ final class FeedViewModel: ObservableObject {
             return
         }
         sequence = next
-        playback.load(item)
-        playerState.playingDidChange(true)
+        loadPlayback(item)
         persistLikeState()
         revealControls()
         Task {
@@ -202,8 +221,7 @@ final class FeedViewModel: ObservableObject {
         var next = sequence
         guard next.select(id: id), let item = next.current else { return }
         sequence = next
-        playback.load(item)
-        playerState.playingDidChange(true)
+        loadPlayback(item)
         revealControls()
     }
 
@@ -211,6 +229,16 @@ final class FeedViewModel: ObservableObject {
         playback.togglePlayback()
         playerState.playingDidChange(playback.isPlaying)
         revealControls()
+    }
+
+    func primaryPlaybackAction() {
+        if playback.playbackError != nil {
+            playback.retryCurrent()
+            playerState.playingDidChange(true)
+            revealControls()
+        } else {
+            togglePlayback()
+        }
     }
 
     func seek(by seconds: Double) {
@@ -221,6 +249,7 @@ final class FeedViewModel: ObservableObject {
 
     func setPlaybackRate(_ rate: Float) {
         playbackRate = rate
+        UserDefaults.standard.set(rate, forKey: "doutv.playback_rate")
         playback.setRate(rate)
         playerState.playingDidChange(rate > 0)
         showToast(rate == 1 ? "正常速度" : String(format: "%g 倍速", rate))
@@ -228,12 +257,14 @@ final class FeedViewModel: ObservableObject {
 
     func toggleMuted() {
         isMuted.toggle()
+        UserDefaults.standard.set(isMuted, forKey: "doutv.muted")
         playback.setMuted(isMuted)
         showToast(isMuted ? "已静音" : "已恢复声音")
     }
 
     func toggleAutoNext() {
         autoNext.toggle()
+        UserDefaults.standard.set(autoNext, forKey: "doutv.auto_next")
         showToast(autoNext ? "自动连播已开启" : "自动连播已关闭")
     }
 
@@ -342,6 +373,7 @@ final class FeedViewModel: ObservableObject {
                 searchResults = Array(TVDemoData.items.prefix(3))
             }
             searchHasMore = false
+            rememberSearch(keyword)
             return
         }
         do {
@@ -350,6 +382,7 @@ final class FeedViewModel: ObservableObject {
             searchResults = page.items
             searchCursor = page.cursor
             searchHasMore = page.hasMore
+            rememberSearch(keyword)
         } catch {
             searchError = error.localizedDescription
         }
@@ -376,9 +409,13 @@ final class FeedViewModel: ObservableObject {
         selectedChannel = .recommended
         currentLiveRoom = nil
         sequence = FeedSequencer(items: searchResults, currentID: item.id)
-        playback.load(item)
-        playerState.playingDidChange(true)
+        loadPlayback(item)
         revealControls()
+    }
+
+    func clearSearchHistory() {
+        searchHistory = []
+        UserDefaults.standard.removeObject(forKey: "doutv.search_history")
     }
 
     private func loadFollowing(reset: Bool) async {
@@ -402,8 +439,7 @@ final class FeedViewModel: ObservableObject {
             followCursor = page.cursor
             followHasMore = page.hasMore
             if let item = sequence.current {
-                playback.load(item)
-                playerState.playingDidChange(true)
+                loadPlayback(item)
             }
             revealControls()
         } catch {
@@ -412,25 +448,33 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
-    private func loadLive() async {
-        guard !channelLoading else { return }
-        channelLoading = true
+    func loadLiveRooms(reset: Bool = false) async {
+        guard !liveRoomsLoading else { return }
+        if liveRoomsLoaded, !reset { return }
+        liveRoomsLoading = true
         channelMessage = nil
-        defer { channelLoading = false }
+        defer { liveRoomsLoading = false }
+        if usesFixture {
+            liveRooms = Self.fixtureLiveRooms
+            liveRoomsLoaded = true
+            if let currentLiveRoom, !liveRooms.contains(currentLiveRoom) {
+                self.currentLiveRoom = nil
+            }
+            return
+        }
         do {
             let page = try await client.fetchLive()
             liveRooms = page.items
-            guard let room = page.items.first, room.bestHLS != nil else {
+            liveRoomsLoaded = true
+            if let currentLiveRoom, !liveRooms.contains(currentLiveRoom) {
+                self.currentLiveRoom = nil
+            }
+            guard liveRooms.contains(where: { $0.bestHLS != nil }) else {
                 channelMessage = "暂时没有可播放的直播"
                 return
             }
-            currentLiveRoom = room
-            playback.loadLive(room)
-            playerState.playingDidChange(true)
-            revealControls()
         } catch {
             channelMessage = error.localizedDescription
-            revealControls(autoHide: false)
         }
     }
 
@@ -439,12 +483,95 @@ final class FeedViewModel: ObservableObject {
         selectedChannel = .live
         currentLiveRoom = room
         playback.loadLive(room)
+        playback.setMuted(isMuted)
+        playback.setRate(1)
         playerState.playingDidChange(true)
         revealControls()
     }
 
+    func stopLiveForBrowser() {
+        playback.pause()
+        playerState.playingDidChange(false)
+        hideControlsTask?.cancel()
+        playerState.apply(.hideControls)
+    }
+
+    func seekToLiveEdge() {
+        playback.seekToLiveEdge()
+        playerState.apply(.revealControls)
+    }
+
+    func beginSeekHold(_ direction: FeedDirection, speed: Float) {
+        playback.beginSeekHold(
+            forward: direction == .next,
+            speed: speed,
+            restoreRate: playbackRate
+        )
+        playerState.apply(.revealControls)
+    }
+
+    func endSeekHold() {
+        playback.endSeekHold()
+    }
+
+    func prepareLiveChat(for room: DouyinLiveRoom) {
+        guard currentLiveRoom?.id != room.id || liveChatMessages.isEmpty else { return }
+        liveChatMessages = usesFixture ? Self.fixtureLiveMessages : []
+        liveChatError = nil
+    }
+
+    @discardableResult
+    func sendLiveChatMessage(_ text: String, in room: DouyinLiveRoom) async -> Bool {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !liveChatPosting else { return false }
+        guard isLoggedIn else {
+            liveChatError = "直播发言需要先登录抖音"
+            return false
+        }
+        liveChatPosting = true
+        liveChatError = nil
+        defer { liveChatPosting = false }
+        if !usesFixture {
+            do {
+                try await client.publishLiveChat(text, in: room)
+            } catch {
+                liveChatError = error.localizedDescription
+                return false
+            }
+        }
+        liveChatMessages.append(
+            LiveChatMessage(
+                id: "local-\(UUID().uuidString)",
+                author: isLoggedIn ? "我" : "客厅观众",
+                text: text,
+                isOwn: true
+            )
+        )
+        showToast("已发送到直播间")
+        return true
+    }
+
+    func advanceLive(_ direction: FeedDirection) {
+        guard liveRooms.count > 1, let room = currentLiveRoom,
+              let index = liveRooms.firstIndex(of: room) else { return }
+        let delta = direction == .next ? 1 : -1
+        let next = (index + delta + liveRooms.count) % liveRooms.count
+        playLive(liveRooms[next])
+    }
+
     func revealControls(autoHide: Bool = true) {
         playerState.apply(.revealControls)
+        scheduleControlHide(autoHide: autoHide)
+    }
+
+    func userInteracted() {
+        if !playerState.controlsVisible {
+            playerState.apply(.revealControls)
+        }
+        scheduleControlHide()
+    }
+
+    private func scheduleControlHide(autoHide: Bool = true) {
         hideControlsTask?.cancel()
         guard autoHide, playback.isPlaying else { return }
         hideControlsTask = Task { [weak self] in
@@ -457,6 +584,11 @@ final class FeedViewModel: ObservableObject {
     func hideControls() {
         hideControlsTask?.cancel()
         playerState.apply(.hideControls)
+    }
+
+    func dismissControls() {
+        hideControlsTask?.cancel()
+        playerState.dismissControls()
     }
 
     func pauseForInactivity() {
@@ -548,8 +680,7 @@ final class FeedViewModel: ObservableObject {
             )
             return
         }
-        playback.load(item)
-        playerState.playingDidChange(true)
+        loadPlayback(item)
         revealControls()
     }
 
@@ -557,6 +688,20 @@ final class FeedViewModel: ObservableObject {
         guard let item = current else { return }
         if (item.userDigged ?? 0) == 1 { liked.insert(item.id) }
         if (item.isCollect ?? 0) == 1 { collected.insert(item.id) }
+    }
+
+    private func loadPlayback(_ item: FeedItem) {
+        playback.load(item)
+        playback.setMuted(isMuted)
+        playback.setRate(playbackRate)
+        playerState.playingDidChange(playbackRate > 0)
+    }
+
+    private func rememberSearch(_ keyword: String) {
+        searchHistory.removeAll { $0 == keyword }
+        searchHistory.insert(keyword, at: 0)
+        searchHistory = Array(searchHistory.prefix(8))
+        UserDefaults.standard.set(searchHistory, forKey: "doutv.search_history")
     }
 
     private static let fixtureComments: [CommentItem] = [
@@ -587,4 +732,40 @@ final class FeedViewModel: ObservableObject {
             ip: "北京"
         )
     ]
+
+    private static let fixtureLiveRooms: [DouyinLiveRoom] = [
+        DouyinLiveRoom(
+            id: "live-fixture-1",
+            webRID: "fixture-1",
+            title: "海边的落日直播",
+            owner: "山海之间",
+            avatar: nil,
+            cover: nil,
+            viewers: "2.4万",
+            hls: ["HD1": "https://example.invalid/live-1.m3u8"]
+        ),
+        DouyinLiveRoom(
+            id: "live-fixture-2",
+            webRID: "fixture-2",
+            title: "夜间城市漫步",
+            owner: "城市漫游",
+            avatar: nil,
+            cover: nil,
+            viewers: "8,600",
+            hls: ["HD1": "https://example.invalid/live-2.m3u8"]
+        )
+    ]
+
+    private static let fixtureLiveMessages: [LiveChatMessage] = [
+        LiveChatMessage(id: "live-chat-1", author: "山海之间", text: "今天的晚霞刚刚好。"),
+        LiveChatMessage(id: "live-chat-2", author: "晚风收藏家", text: "在 Apple TV 上看细节很清楚。"),
+        LiveChatMessage(id: "live-chat-3", author: "客厅观影派", text: "直播也能切换到别的频道吗？")
+    ]
+}
+
+struct LiveChatMessage: Identifiable, Equatable {
+    let id: String
+    let author: String
+    let text: String
+    var isOwn = false
 }

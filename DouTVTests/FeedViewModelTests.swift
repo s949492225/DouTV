@@ -56,6 +56,7 @@ final class FeedViewModelTests: XCTestCase {
 
         XCTAssertEqual(model.searchKeyword, "城市")
         XCTAssertFalse(model.searchResults.isEmpty)
+        XCTAssertEqual(model.searchHistory.first, "城市")
         XCTAssertNil(model.searchError)
     }
 
@@ -69,6 +70,44 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertEqual(model.login.phase, .waiting)
         XCTAssertNotNil(model.login.qrImageData)
         model.login.cancel()
+    }
+
+    @MainActor
+    func testLiveBrowserLoadsRoomsWithoutAutoplayingAChannel() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+
+        await model.loadLiveRooms()
+
+        XCTAssertEqual(model.liveRooms.count, 2)
+        XCTAssertNil(model.currentLiveRoom)
+        XCTAssertNil(model.currentLiveIndex)
+    }
+
+    @MainActor
+    func testSelectingLiveSidebarDoesNotEnterAPlayer() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+
+        model.selectChannel(.live)
+
+        XCTAssertEqual(model.selectedChannel, .live)
+        XCTAssertTrue(model.liveRooms.isEmpty)
+        XCTAssertNil(model.currentLiveRoom)
+    }
+
+    @MainActor
+    func testFixtureLiveChatHasMessagesAvailableToTheSidePanel() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.loadLiveRooms()
+        let room = try! XCTUnwrap(model.liveRooms.first)
+
+        model.playLive(room)
+        model.prepareLiveChat(for: room)
+
+        XCTAssertEqual(model.currentLiveRoom?.id, room.id)
+        XCTAssertFalse(model.liveChatMessages.isEmpty)
+        XCTAssertNil(model.liveChatError)
     }
 
     func testQueryEncodingMatchesDouyinSignerContract() {

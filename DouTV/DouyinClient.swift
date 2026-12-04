@@ -379,6 +379,63 @@ final class DouyinClient: ObservableObject {
         return decoded?.comment?.commentItem
     }
 
+    func publishLiveChat(_ text: String, in room: DouyinLiveRoom) async throws {
+        try requireLogin()
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            throw DouyinClientError.actionDenied("直播发言不能为空")
+        }
+        guard let ticketHeaders = DouyinNativeTicket.headers(path: "/webcast/room/chat/") else {
+            refreshAuthState()
+            throw DouyinClientError.actionDenied("登录票据尚未就绪，请重新登录")
+        }
+
+        let pairs = DouyinQueryBuilder.safariParams
+            + [
+                ("room_id", room.id),
+                ("content", text),
+                ("type", "0")
+            ]
+            + identityQueryItems()
+        let query = DouyinQueryBuilder.query(pairs)
+        let signature = DYABogus.sign(
+            query: query,
+            userAgent: DouyinQueryBuilder.userAgent
+        )
+        guard let url = URL(
+            string: "https://live.douyin.com/webcast/room/chat/?"
+                + query + "&a_bogus=" + DouyinQueryBuilder.enc(signature)
+        ) else {
+            throw DouyinClientError.malformedResponse
+        }
+
+        var headers = ticketHeaders
+        headers["Origin"] = "https://live.douyin.com"
+        let (data, response) = try await request(
+            url,
+            referer: "https://live.douyin.com/\(room.webRID)",
+            headers: headers,
+            argus: true
+        )
+        guard response.statusCode == 200 else {
+            throw DouyinClientError.blocked(response.statusCode)
+        }
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw DouyinClientError.malformedResponse
+        }
+        let code = (object["status_code"] as? Int)
+            ?? Int(object["status_code"] as? String ?? "")
+            ?? -1
+        guard code == 0 else {
+            let payload = object["data"] as? [String: Any]
+            let reason = (payload?["prompts"] as? String)
+                ?? (payload?["message"] as? String)
+                ?? (object["status_msg"] as? String)
+                ?? "直播发言没有获抖音确认"
+            throw DouyinClientError.actionDenied(reason)
+        }
+    }
+
     func reportWatch(_ item: FeedItem) async {
         // Watch history needs a signed web-session write. This anonymous TV
         // client deliberately skips it rather than sending an unverified write.

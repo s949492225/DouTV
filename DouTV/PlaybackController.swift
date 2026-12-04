@@ -10,12 +10,22 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var currentTime: Double = 0
     @Published private(set) var duration: Double = 0
+    @Published private(set) var isBuffering = false
+    @Published private(set) var playbackError: String?
+    @Published private(set) var isBehindLive = false
+    @Published private(set) var supportsTimeshift = false
 
     var onEnded: (() -> Void)?
 
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var loadedItemID: String?
+    private var itemStatusObservation: NSKeyValueObservation?
+    private var loadedFeedItem: FeedItem?
+    private var loadedLiveRoom: DouyinLiveRoom?
+    private var holdRestoreRate: Float?
+    private var holdWasPlaying = false
+    private var reverseHoldTask: Task<Void, Never>?
 
     init() {
         player.actionAtItemEnd = .pause
@@ -34,6 +44,7 @@ final class PlaybackController: ObservableObject {
                 if itemDuration.isFinite, itemDuration > 0 {
                     self.duration = itemDuration
                 }
+                self.updateLiveEdge(currentTime: self.currentTime)
                 self.isPlaying = self.player.rate > 0
             }
         }
@@ -50,8 +61,14 @@ final class PlaybackController: ObservableObject {
 
     func load(_ item: FeedItem, autoplay: Bool = true) {
         loadedItemID = item.id
+        loadedFeedItem = item
+        loadedLiveRoom = nil
+        isBehindLive = false
+        supportsTimeshift = false
         currentTime = 0
         duration = item.duration
+        isBuffering = false
+        playbackError = nil
 
         guard let url = item.playbackURL else {
             player.replaceCurrentItem(with: nil)
@@ -73,6 +90,7 @@ final class PlaybackController: ObservableObject {
         )
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.preferredForwardBufferDuration = 12
+        observeStatus(of: playerItem)
         player.replaceCurrentItem(with: playerItem)
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
@@ -92,6 +110,12 @@ final class PlaybackController: ObservableObject {
 
     func loadLive(_ room: DouyinLiveRoom, autoplay: Bool = true) {
         loadedItemID = "live_" + room.id
+        loadedFeedItem = nil
+        loadedLiveRoom = room
+        isBehindLive = false
+        supportsTimeshift = false
+        isBuffering = false
+        playbackError = nil
         guard let url = room.bestHLS else {
             player.replaceCurrentItem(with: nil)
             isPlaying = false
@@ -111,6 +135,7 @@ final class PlaybackController: ObservableObject {
         )
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.preferredForwardBufferDuration = 8
+        observeStatus(of: playerItem)
         player.replaceCurrentItem(with: playerItem)
         duration = 0
         currentTime = 0
@@ -148,6 +173,44 @@ final class PlaybackController: ObservableObject {
         isPlaying = true
     }
 
+    func replay() {
+        guard player.currentItem != nil else {
+            isPlaying = false
+            return
+        }
+        if loadedLiveRoom != nil {
+            seekToLiveEdge()
+            player.play()
+            isPlaying = true
+            return
+        }
+        seek(to: 0)
+        player.play()
+        isPlaying = true
+    }
+
+    func retryCurrent() {
+        if let loadedFeedItem {
+            load(loadedFeedItem)
+        } else if let loadedLiveRoom {
+            loadLive(loadedLiveRoom)
+        }
+    }
+
+    private func observeStatus(of item: AVPlayerItem) {
+        itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.player.currentItem === item else { return }
+                self.isBuffering = item.status == .unknown
+                if item.status == .failed {
+                    self.playbackError = item.error?.localizedDescription ?? "视频加载失败"
+                } else if item.status == .readyToPlay {
+                    self.playbackError = nil
+                }
+            }
+        }
+    }
+
     func seek(by seconds: Double) {
         guard player.currentItem != nil else { return }
         let target = min(max(0, currentTime + seconds), duration > 0 ? duration : .greatestFiniteMagnitude)
@@ -163,6 +226,14 @@ final class PlaybackController: ObservableObject {
         )
     }
 
+    func seekToLiveEdge() {
+        guard loadedLiveRoom != nil, let item = player.currentItem else { return }
+        let edge = Self.latestSeekableEnd(for: item)
+        guard edge.isFinite, edge > 0 else { return }
+        seek(to: edge)
+        isBehindLive = false
+    }
+
     func setRate(_ rate: Float) {
         if player.currentItem == nil {
             isPlaying = rate > 0
@@ -176,8 +247,89 @@ final class PlaybackController: ObservableObject {
         isPlaying = rate > 0
     }
 
+    func beginSeekHold(forward: Bool, speed: Float, restoreRate: Float) {
+        if holdRestoreRate == nil {
+            holdRestoreRate = restoreRate
+            holdWasPlaying = isPlaying
+        }
+        reverseHoldTask?.cancel()
+        reverseHoldTask = nil
+
+        guard let item = player.currentItem else {
+            isPlaying = holdWasPlaying
+            return
+        }
+        if forward {
+            if holdWasPlaying {
+                player.playImmediately(atRate: speed)
+                isPlaying = true
+            }
+            return
+        }
+        if item.canPlayFastReverse, holdWasPlaying {
+            player.rate = -speed
+            isPlaying = true
+            return
+        }
+
+        let step = Double(speed) * 0.25
+        reverseHoldTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let self else { return }
+                self.seek(by: -step)
+            }
+        }
+    }
+
+    func updateSeekHold(forward: Bool, speed: Float, restoreRate: Float) {
+        beginSeekHold(forward: forward, speed: speed, restoreRate: restoreRate)
+    }
+
+    func endSeekHold() {
+        reverseHoldTask?.cancel()
+        reverseHoldTask = nil
+        guard let restoreRate = holdRestoreRate else { return }
+        if holdWasPlaying, player.currentItem != nil {
+            player.playImmediately(atRate: restoreRate)
+            isPlaying = true
+        } else if player.currentItem != nil {
+            player.pause()
+            isPlaying = false
+        }
+        holdRestoreRate = nil
+        holdWasPlaying = false
+    }
+
     func setMuted(_ muted: Bool) {
         player.isMuted = muted
+    }
+
+    private func updateLiveEdge(currentTime: Double) {
+        guard loadedLiveRoom != nil, let item = player.currentItem else {
+            isBehindLive = false
+            supportsTimeshift = false
+            return
+        }
+        let edge = Self.latestSeekableEnd(for: item)
+        guard edge.isFinite, edge > 0 else {
+            isBehindLive = false
+            supportsTimeshift = false
+            return
+        }
+        supportsTimeshift = true
+        isBehindLive = edge - currentTime > 5
+    }
+
+    private static func latestSeekableEnd(for item: AVPlayerItem) -> Double {
+        item.seekableTimeRanges
+            .map(\.timeRangeValue)
+            .map(CMTimeRangeGetEnd)
+            .compactMap { range in
+                let seconds = range.seconds
+                return seconds.isFinite ? seconds : nil
+            }
+            .max() ?? 0
     }
 
     private static let mediaHeaders = [

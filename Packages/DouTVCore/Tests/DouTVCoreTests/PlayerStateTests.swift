@@ -2,12 +2,12 @@ import XCTest
 @testable import DouTVCore
 
 final class PlayerStateTests: XCTestCase {
-    func testRemoteMapUsesVerticalFeedNavigation() {
+    func testRemoteMapUsesVerticalFeedNavigationAndHorizontalSeeking() {
         let map = RemoteCommandMap()
         XCTAssertEqual(map.command(for: .up), .previous)
         XCTAssertEqual(map.command(for: .down), .next)
-        XCTAssertEqual(map.command(for: .left), .revealControls)
-        XCTAssertEqual(map.command(for: .right), .revealControls)
+        XCTAssertEqual(map.command(for: .left), .seekBackward(seconds: 10))
+        XCTAssertEqual(map.command(for: .right), .seekForward(seconds: 10))
         XCTAssertEqual(map.command(for: .playPause), .togglePlayback)
     }
 
@@ -28,5 +28,22 @@ final class PlayerStateTests: XCTestCase {
         var state = PlayerState()
         state.apply(.dismiss)
         XCTAssertFalse(state.controlsVisible)
+    }
+
+    func testExplicitFocusExitDismissesControlsEvenWhilePaused() {
+        var state = PlayerState()
+        state.dismissControls()
+        XCTAssertFalse(state.controlsVisible)
+    }
+
+    func testShortsRepeatByDefault() {
+        XCTAssertEqual(
+            ShortCompletionPolicy.action(autoAdvanceEnabled: false),
+            .replayCurrent
+        )
+        XCTAssertEqual(
+            ShortCompletionPolicy.action(autoAdvanceEnabled: true),
+            .advanceToNext
+        )
     }
 }

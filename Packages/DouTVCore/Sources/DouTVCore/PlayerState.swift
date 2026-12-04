@@ -56,6 +56,10 @@ public struct PlayerState: Equatable, Sendable {
     public mutating func closePlaylist() {
         playlistVisible = false
     }
+
+    public mutating func dismissControls() {
+        controlsVisible = false
+    }
 }
 
 public struct RemoteCommandMap: Sendable {
@@ -72,9 +76,9 @@ public struct RemoteCommandMap: Sendable {
         case .down:
             return .next
         case .left:
-            return .revealControls
+            return .seekBackward(seconds: ShortsRemoteRouter.seekInterval)
         case .right:
-            return .revealControls
+            return .seekForward(seconds: ShortsRemoteRouter.seekInterval)
         case .swipeUp:
             return .revealControls
         case .menu:
@@ -92,4 +96,15 @@ public enum TVInput: Equatable, Sendable {
     case down
     case swipeUp
     case menu
+}
+
+public enum ShortCompletionAction: Equatable, Sendable {
+    case replayCurrent
+    case advanceToNext
+}
+
+public enum ShortCompletionPolicy {
+    public static func action(autoAdvanceEnabled: Bool) -> ShortCompletionAction {
+        autoAdvanceEnabled ? .advanceToNext : .replayCurrent
+    }
 }

@@ -1,8 +1,10 @@
+import DouTVCore
 import SwiftUI
 
 struct TVCommentComposer: View {
     @ObservedObject var model: FeedViewModel
     @Binding var isPresented: Bool
+    let replyTarget: CommentItem?
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var showLogin = false
@@ -21,11 +23,11 @@ struct TVCommentComposer: View {
             VStack(alignment: .leading, spacing: 26) {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("发表评论")
-                            .font(.system(size: 36, weight: .bold, design: .rounded))
+                        Text(replyTarget.map { "回复 @\($0.name)" } ?? "发表评论")
+                            .font(.system(size: TVDesign.titleSize, weight: .bold))
                         if let current = model.current {
                             Text(current.desc)
-                                .font(.system(size: 18, weight: .medium, design: .rounded))
+                                .font(.system(size: TVDesign.secondarySize, weight: .medium))
                                 .foregroundStyle(TVDesign.secondaryText)
                                 .lineLimit(2)
                         }
@@ -47,7 +49,7 @@ struct TVCommentComposer: View {
                 TextField("写点什么…", text: $draft, axis: .vertical)
                     .lineLimit(2...6)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 28, weight: .regular, design: .rounded))
+                    .font(.system(size: TVDesign.bodySize, weight: .regular))
                     .padding(22)
                     .frame(minHeight: 120, alignment: .topLeading)
                     .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 22))
@@ -56,14 +58,14 @@ struct TVCommentComposer: View {
 
                 if let error = model.commentError, !error.isEmpty {
                     Text(error)
-                        .font(.system(size: 18, weight: .medium, design: .rounded))
+                        .font(.system(size: TVDesign.secondarySize, weight: .medium))
                         .foregroundStyle(TVDesign.accent)
                 }
 
                 HStack {
                     if model.isLoggedIn {
                         Text("将以已登录的抖音账号发表")
-                            .font(.system(size: 17, weight: .medium, design: .rounded))
+                            .font(.system(size: TVDesign.secondarySize, weight: .medium))
                             .foregroundStyle(TVDesign.secondaryText)
                     } else {
                         Button {
@@ -78,7 +80,7 @@ struct TVCommentComposer: View {
                     Spacer()
                     Button {
                         Task {
-                            if await model.publishComment(draft) {
+            if await model.publishComment(draft, replyTo: replyTarget?.id) {
                                 isPresented = false
                                 dismiss()
                             }
@@ -115,13 +117,6 @@ struct TVCommentComposer: View {
         }) {
             TVLoginView(login: model.login)
         }
-        .onChange(of: showLogin) { _, shown in
-            if shown {
-                model.beginCover()
-            } else {
-                model.endCover()
-            }
-        }
     }
 }
 
@@ -137,7 +132,7 @@ private struct TVComposerCapsuleBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: 19, weight: .semibold, design: .rounded))
+            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
             .padding(.horizontal, 24)
             .frame(height: 54)
             .background(
@@ -166,7 +161,7 @@ private struct TVComposerPrimaryBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: 20, weight: .bold, design: .rounded))
+            .font(.system(size: TVDesign.secondarySize, weight: .bold))
             .foregroundStyle(.white)
             .padding(.horizontal, 26)
             .frame(height: 56)

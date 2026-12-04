@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 @main
@@ -5,9 +6,17 @@ struct DouTVApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = FeedViewModel()
 
+    init() {
+        URLCache.shared = URLCache(
+            memoryCapacity: 64 << 20,
+            diskCapacity: 256 << 20,
+            diskPath: "doutv-url-cache"
+        )
+    }
+
     var body: some Scene {
         WindowGroup {
-            RootView(model: model)
+            TVRootView(model: model)
                 .preferredColorScheme(.dark)
         }
         .onChange(of: scenePhase) { _, phase in
@@ -19,17 +28,6 @@ struct DouTVApp: App {
             @unknown default:
                 break
             }
-        }
-    }
-}
-
-struct RootView: View {
-    @ObservedObject var model: FeedViewModel
-
-    var body: some View {
-        TVFeedScreen(model: model)
-        .task {
-            await model.start()
         }
     }
 }
