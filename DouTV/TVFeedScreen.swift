@@ -241,15 +241,33 @@ struct TVFeedScreen: View {
     private func feedChrome(_ item: FeedItem) -> some View {
         ZStack {
             if model.controlsVisible {
-                VStack {
-                    Spacer()
-                    HStack(alignment: .bottom) {
+                GeometryReader { proxy in
+                    let availableWidth = max(proxy.size.width - TVDesign.contentInset * 2, 640)
+                    let aspectRatio = item.height > 0
+                        ? CGFloat(item.width) / CGFloat(item.height)
+                        : 9.0 / 16.0
+                    let mediaHeight = max(proxy.size.height * 0.86, 480)
+                    let mediaWidth = min(max(mediaHeight * aspectRatio, 320), availableWidth - 620)
+                    let sideWidth = min(
+                        400,
+                        max(300, availableWidth - mediaWidth - 250 - 48)
+                    )
+                    let shellWidth = min(
+                        availableWidth,
+                        sideWidth + mediaWidth + 250 + 48
+                    )
+
+                    HStack(spacing: 24) {
                         metadata(item)
-                        Spacer(minLength: 120)
+                            .frame(width: sideWidth, alignment: .leading)
+
+                        Spacer(minLength: 0)
+
                         actionRail(item)
+                            .frame(width: 250)
                     }
-                    .tvScreenPadding()
-                    .padding(.bottom, 72)
+                    .frame(width: shellWidth)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .transition(.opacity)
             }
@@ -313,7 +331,40 @@ struct TVFeedScreen: View {
     }
 
     private func actionRail(_ item: FeedItem) -> some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 16) {
+            HStack(spacing: 16) {
+                actionButton(
+                    title: "搜索",
+                    symbol: "magnifyingglass",
+                    tint: .white,
+                    identifier: "doutv.search.open",
+                    accessibilityLabel: "搜索",
+                    buttonWidth: 117,
+                    minHeight: 100
+                ) {
+                    showSearch = true
+                }
+                .focused($focused, equals: .search)
+
+                actionButton(
+                    title: "更多",
+                    symbol: "ellipsis",
+                    tint: .white,
+                    identifier: "doutv.action.more",
+                    accessibilityLabel: "更多选项",
+                    buttonWidth: 117,
+                    minHeight: 100
+                ) {
+                    showMore = true
+                }
+                .focused($focused, equals: .more)
+            }
+            .frame(width: 250)
+
+            Divider()
+                .overlay(Color.white.opacity(0.18))
+                .frame(width: 180)
+
             actionButton(
                 title: FeedFormatting.compactCount(item.stats.digg + (isLiked ? 1 : 0)),
                 symbol: isLiked ? "heart.fill" : "heart",
@@ -332,18 +383,6 @@ struct TVFeedScreen: View {
             .focused($focused, equals: .like)
 
             actionButton(
-                title: FeedFormatting.compactCount(item.stats.comment),
-                symbol: "text.bubble.fill",
-                tint: .white,
-                identifier: "doutv.action.comments",
-                accessibilityLabel: "评论，\(FeedFormatting.compactCount(item.stats.comment)) 条"
-            ) {
-                showComments = true
-                Task { await model.loadComments() }
-            }
-            .focused($focused, equals: .comments)
-
-            actionButton(
                 title: FeedFormatting.compactCount(item.stats.collect + (isCollected ? 1 : 0)),
                 symbol: isCollected ? "bookmark.fill" : "bookmark",
                 tint: isCollected ? Color.yellow : .white,
@@ -359,26 +398,16 @@ struct TVFeedScreen: View {
             .focused($focused, equals: .collect)
 
             actionButton(
-                title: "搜索",
-                symbol: "magnifyingglass",
+                title: FeedFormatting.compactCount(item.stats.comment),
+                symbol: "text.bubble.fill",
                 tint: .white,
-                identifier: "doutv.search.open",
-                accessibilityLabel: "搜索"
+                identifier: "doutv.action.comments",
+                accessibilityLabel: "评论，\(FeedFormatting.compactCount(item.stats.comment)) 条"
             ) {
-                showSearch = true
+                showComments = true
+                Task { await model.loadComments() }
             }
-            .focused($focused, equals: .search)
-
-            actionButton(
-                title: "更多",
-                symbol: "ellipsis",
-                tint: .white,
-                identifier: "doutv.action.more",
-                accessibilityLabel: "更多选项"
-            ) {
-                showMore = true
-            }
-            .focused($focused, equals: .more)
+            .focused($focused, equals: .comments)
         }
         .focusSection()
     }
@@ -389,6 +418,8 @@ struct TVFeedScreen: View {
         tint: Color,
         identifier: String,
         accessibilityLabel: String,
+        buttonWidth: CGFloat = 250,
+        minHeight: CGFloat = 150,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -405,8 +436,8 @@ struct TVFeedScreen: View {
                     .lineLimit(1)
             }
             .foregroundStyle(tint)
-            .frame(width: 250)
-            .frame(minHeight: 150)
+            .frame(width: buttonWidth)
+            .frame(minHeight: minHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(TVRemoteLikeButtonStyle())

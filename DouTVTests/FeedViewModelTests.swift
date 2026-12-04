@@ -12,6 +12,7 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertEqual(model.current?.id, TVDemoData.items.first?.id)
         XCTAssertTrue(model.controlsVisible)
         XCTAssertNil(model.errorMessage)
+        XCTAssertFalse(model.isLoggedIn)
     }
 
     @MainActor

@@ -39,8 +39,10 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         press(.select)
         pause()
-        press(.down)
-        pause()
+        for _ in 0..<2 {
+            press(.down)
+            pause()
+        }
         press(.select)
         pause()
 
@@ -66,10 +68,13 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         press(.select)
         pause()
-        for _ in 0..<3 {
-            press(.down)
+        press(.up)
+        pause()
+        if app.buttons["doutv.action.more"].hasFocus {
+            press(.left)
             pause()
         }
+        XCTAssertTrue(app.buttons["doutv.search.open"].hasFocus)
         press(.select)
 
         XCTAssertTrue(
@@ -97,10 +102,13 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         press(.select)
         pause()
-        for _ in 0..<4 {
-            press(.down)
+        press(.up)
+        pause()
+        if app.buttons["doutv.search.open"].hasFocus {
+            press(.right)
             pause()
         }
+        XCTAssertTrue(app.buttons["doutv.action.more"].hasFocus)
         press(.select)
 
         XCTAssertTrue(app.buttons["doutv.seek.back"].waitForExistence(timeout: 5))
@@ -260,8 +268,16 @@ final class DouTVUITests: XCTestCase {
 
         press(.down)
         pause()
-        XCTAssertTrue(app.buttons["doutv.action.comments"].hasFocus)
+        XCTAssertTrue(app.buttons["doutv.action.collect"].hasFocus)
         XCTAssertEqual(title.label, originalTitle)
+
+        press(.down)
+        pause()
+        XCTAssertTrue(app.buttons["doutv.action.comments"].hasFocus)
+
+        press(.up)
+        pause()
+        XCTAssertTrue(app.buttons["doutv.action.collect"].hasFocus)
 
         press(.up)
         pause()
