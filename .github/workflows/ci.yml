@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  core-and-tvos-build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Test cross-platform core
+        working-directory: Packages/DouTVCore
+        run: swift test
+
+      - name: Generate tvOS project
+        run: xcodegen generate --spec project-tv.yml
+
+      - name: Test JavaScriptCore request bridge
+        run: |
+          xcodebuild \
+            -project DouTV.xcodeproj \
+            -scheme DouTVJavaScriptTests \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            test
+
+      - name: Build tvOS app and tests
+        run: |
+          xcodebuild \
+            -project DouTV.xcodeproj \
+            -scheme DouTV \
+            -destination 'generic/platform=tvOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            build-for-testing

@@ -1,5 +1,7 @@
 build/
 DerivedData/
+.build/
+.swiftpm/
 *.xcarchive
 *.ipa
 xcuserdata/

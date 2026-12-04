@@ -1,0 +1,92 @@
+import Foundation
+
+public enum PlayerCommand: Equatable, Sendable {
+    case togglePlayback
+    case seekBackward(seconds: Double)
+    case seekForward(seconds: Double)
+    case revealControls
+    case hideControls
+    case next
+    case previous
+    case openComments
+    case dismiss
+}
+
+public struct PlayerState: Equatable, Sendable {
+    public private(set) var isPlaying = false
+    public private(set) var controlsVisible = true
+    public private(set) var playlistVisible = false
+
+    public init() {}
+
+    public mutating func playingDidChange(_ isPlaying: Bool) {
+        self.isPlaying = isPlaying
+        controlsVisible = true
+    }
+
+    public mutating func apply(_ command: PlayerCommand) {
+        switch command {
+        case .togglePlayback:
+            isPlaying.toggle()
+            controlsVisible = true
+        case .seekBackward, .seekForward:
+            controlsVisible = true
+        case .revealControls:
+            controlsVisible = true
+        case .hideControls:
+            if isPlaying { controlsVisible = false }
+        case .next, .previous:
+            controlsVisible = true
+        case .openComments:
+            controlsVisible = true
+        case .dismiss:
+            if playlistVisible {
+                playlistVisible = false
+            } else if controlsVisible {
+                controlsVisible = false
+            }
+        }
+    }
+
+    public mutating func togglePlaylist() {
+        playlistVisible.toggle()
+        controlsVisible = true
+    }
+
+    public mutating func closePlaylist() {
+        playlistVisible = false
+    }
+}
+
+public struct RemoteCommandMap: Sendable {
+    public static let seekInterval: Double = 10
+
+    public init() {}
+
+    public func command(for input: TVInput) -> PlayerCommand {
+        switch input {
+        case .select:
+            return .togglePlayback
+        case .playPause:
+            return .togglePlayback
+        case .left:
+            return .seekBackward(seconds: Self.seekInterval)
+        case .right:
+            return .seekForward(seconds: Self.seekInterval)
+        case .swipeUp, .up:
+            return .revealControls
+        case .menu:
+            return .dismiss
+        }
+    }
+}
+
+public enum TVInput: Equatable, Sendable {
+    case select
+    case playPause
+    case left
+    case right
+    case up
+    case swipeUp
+    case menu
+}

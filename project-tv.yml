@@ -1,0 +1,105 @@
+name: DouTV
+options:
+  bundleIdPrefix: app.doutv
+  deploymentTarget:
+    tvOS: "18.0"
+  createIntermediateGroups: true
+packages:
+  DouTVCore:
+    path: Packages/DouTVCore
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    OTHER_SWIFT_FLAGS: "$(inherited) -file-prefix-map $(HOME)=~ -debug-prefix-map $(HOME)=~"
+targets:
+  DouTV:
+    type: application
+    platform: tvOS
+    sources:
+      - path: DouTV
+      - path: DouDuo/DYNativeSign.swift
+      - path: DouDuo/DYDtrait.swift
+    dependencies:
+      - package: DouTVCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.doutv.client
+        PRODUCT_NAME: DouTV
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: DouTV
+        INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads: YES
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        TARGETED_DEVICE_FAMILY: "3"
+        CODE_SIGN_STYLE: Automatic
+  DouTVTests:
+    type: bundle.unit-test
+    platform: tvOS
+    sources:
+      - path: DouTVTests
+    dependencies:
+      - target: DouTV
+      - package: DouTVCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.doutv.client.tests
+        GENERATE_INFOPLIST_FILE: YES
+  DouTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources:
+      - path: DouTVUITests
+    dependencies:
+      - target: DouTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.doutv.client.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: DouTV
+  DouTVJavaScriptTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: DouTV/DouyinJavaScriptEngine.swift
+      - path: DouTV/DouyinScripts.swift
+      - path: DouTV/DouyinClient.swift
+      - path: DouTV/DouyinLoginCoordinator.swift
+      - path: DouTV/DouyinSession.swift
+      - path: DouDuo/DYNativeSign.swift
+      - path: DouDuo/DYDtrait.swift
+      - path: DouTVMacTests
+    dependencies:
+      - package: DouTVCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.doutv.client.javascript.tests
+        GENERATE_INFOPLIST_FILE: YES
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+schemes:
+  DouTV:
+    build:
+      targets:
+        DouTV: all
+        DouTVUITests: [test]
+    test:
+      targets:
+        - DouTVTests
+        - DouTVUITests
+  DouTVJavaScriptTests:
+    build:
+      targets:
+        DouTVJavaScriptTests: [test]
+    test:
+      targets:
+        - DouTVJavaScriptTests
+  DouTVLiveTests:
+    build:
+      targets:
+        DouTVJavaScriptTests: [test]
+    test:
+      targets:
+        - DouTVJavaScriptTests
+      environmentVariables:
+        DOUTV_LIVE_TEST: "1"
