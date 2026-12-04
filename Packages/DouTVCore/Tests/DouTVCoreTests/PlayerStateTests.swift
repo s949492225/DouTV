@@ -2,10 +2,12 @@ import XCTest
 @testable import DouTVCore
 
 final class PlayerStateTests: XCTestCase {
-    func testRemoteMapUsesTenSecondSeeks() {
+    func testRemoteMapUsesVerticalFeedNavigation() {
         let map = RemoteCommandMap()
-        XCTAssertEqual(map.command(for: .left), .seekBackward(seconds: 10))
-        XCTAssertEqual(map.command(for: .right), .seekForward(seconds: 10))
+        XCTAssertEqual(map.command(for: .up), .previous)
+        XCTAssertEqual(map.command(for: .down), .next)
+        XCTAssertEqual(map.command(for: .left), .revealControls)
+        XCTAssertEqual(map.command(for: .right), .revealControls)
         XCTAssertEqual(map.command(for: .playPause), .togglePlayback)
     }
 

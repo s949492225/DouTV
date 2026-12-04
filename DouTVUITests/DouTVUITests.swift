@@ -25,7 +25,7 @@ final class DouTVUITests: XCTestCase {
     func testCommentsUseFocusableTVPanel() {
         let comments = app.buttons["doutv.action.comments"]
         XCTAssertTrue(comments.waitForExistence(timeout: 8))
-        press(.down)
+        press(.right)
         pause()
         press(.down)
         pause()
@@ -54,7 +54,7 @@ final class DouTVUITests: XCTestCase {
     func testUnavailableChannelShowsClearReturnAction() {
         let following = app.buttons["doutv.channel.0"]
         XCTAssertTrue(following.waitForExistence(timeout: 8))
-        press(.up)
+        press(.left)
         press(.left)
         press(.select)
 
@@ -64,7 +64,7 @@ final class DouTVUITests: XCTestCase {
     @MainActor
     func testSearchOpensNativeInputFlow() {
         XCTAssertTrue(app.buttons["doutv.playback"].waitForExistence(timeout: 8))
-        press(.up)
+        press(.left)
         pause()
         press(.right)
         pause()
@@ -84,7 +84,7 @@ final class DouTVUITests: XCTestCase {
     @MainActor
     func testLoginShowsPhoneScannableQRCode() {
         XCTAssertTrue(app.buttons["doutv.playback"].waitForExistence(timeout: 8))
-        press(.up)
+        press(.left)
         pause()
         for _ in 0..<4 {
             press(.right)
@@ -94,6 +94,21 @@ final class DouTVUITests: XCTestCase {
 
         XCTAssertTrue(app.images["doutv.login.qr"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["doutv.login.close"].exists)
+    }
+
+    @MainActor
+    func testVerticalDirectionsSwitchVideos() {
+        let title = app.staticTexts["doutv.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        XCTAssertTrue(title.label.contains("城市的夜色"))
+
+        press(.down)
+        pause()
+        XCTAssertTrue(app.staticTexts["doutv.title"].label.contains("海岸线"))
+
+        press(.up)
+        pause()
+        XCTAssertTrue(app.staticTexts["doutv.title"].label.contains("城市的夜色"))
     }
 
     @MainActor

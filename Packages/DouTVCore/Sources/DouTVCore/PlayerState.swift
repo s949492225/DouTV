@@ -59,8 +59,6 @@ public struct PlayerState: Equatable, Sendable {
 }
 
 public struct RemoteCommandMap: Sendable {
-    public static let seekInterval: Double = 10
-
     public init() {}
 
     public func command(for input: TVInput) -> PlayerCommand {
@@ -69,11 +67,15 @@ public struct RemoteCommandMap: Sendable {
             return .togglePlayback
         case .playPause:
             return .togglePlayback
+        case .up:
+            return .previous
+        case .down:
+            return .next
         case .left:
-            return .seekBackward(seconds: Self.seekInterval)
+            return .revealControls
         case .right:
-            return .seekForward(seconds: Self.seekInterval)
-        case .swipeUp, .up:
+            return .revealControls
+        case .swipeUp:
             return .revealControls
         case .menu:
             return .dismiss
@@ -87,6 +89,7 @@ public enum TVInput: Equatable, Sendable {
     case left
     case right
     case up
+    case down
     case swipeUp
     case menu
 }

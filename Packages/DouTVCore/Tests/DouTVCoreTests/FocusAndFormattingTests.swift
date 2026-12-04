@@ -9,7 +9,7 @@ final class FocusAndFormattingTests: XCTestCase {
             .playback
         )
         XCTAssertEqual(
-            router.move(from: .playback, direction: .down),
+            router.move(from: .playback, direction: .right),
             .like
         )
         XCTAssertEqual(
@@ -20,6 +20,13 @@ final class FocusAndFormattingTests: XCTestCase {
             router.move(from: .like, direction: .left),
             .playback
         )
+    }
+
+    func testVerticalDirectionsAlwaysMapToShortFeedPaging() {
+        XCTAssertEqual(ShortsRemoteRouter.command(for: .up), .previousShort)
+        XCTAssertEqual(ShortsRemoteRouter.command(for: .down), .nextShort)
+        XCTAssertEqual(ShortsRemoteRouter.command(for: .left), .focusChannels)
+        XCTAssertEqual(ShortsRemoteRouter.command(for: .right), .focusActions)
     }
 
     func testChannelNavigationStopsAtEdges() {

@@ -65,9 +65,9 @@ public struct FocusRouter: Sendable {
         case (.account, .down):
             return .playback
 
-        case (.playback, .up):
+        case (.playback, .left):
             return .channel(.recommended)
-        case (.playback, .down):
+        case (.playback, .right):
             return .like
 
         case (.like, .up):
@@ -98,6 +98,24 @@ public struct FocusRouter: Sendable {
 
         default:
             return nil
+        }
+    }
+}
+
+public enum ShortsFeedCommand: Equatable, Sendable {
+    case previousShort
+    case nextShort
+    case focusChannels
+    case focusActions
+}
+
+public enum ShortsRemoteRouter {
+    public static func command(for direction: TVMoveDirection) -> ShortsFeedCommand? {
+        switch direction {
+        case .up: return .previousShort
+        case .down: return .nextShort
+        case .left: return .focusChannels
+        case .right: return .focusActions
         }
     }
 }

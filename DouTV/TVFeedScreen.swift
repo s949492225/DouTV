@@ -86,6 +86,11 @@ struct TVFeedScreen: View {
                 model.revealControls()
             }
         }
+        .onChange(of: model.controlsVisible) { _, visible in
+            if !visible {
+                focused = .playback
+            }
+        }
         .onChange(of: model.initialLoadFinished) { _, finished in
             if finished, model.current != nil, model.channelMessage == nil {
                 focused = .playback
@@ -542,21 +547,27 @@ struct TVFeedScreen: View {
     }
 
     private func handlePlaybackMove(_ direction: MoveCommandDirection) {
-        if !model.controlsVisible {
-            model.revealControls()
-            focused = .playback
-            return
+        let input: TVMoveDirection
+        switch direction {
+        case .up: input = .up
+        case .down: input = .down
+        case .left: input = .left
+        case .right: input = .right
+        @unknown default: return
         }
-        if direction == .left || direction == .right {
-            model.seek(by: direction == .left ? -10 : 10)
-            return
-        }
-        if direction == .up {
+        switch ShortsRemoteRouter.command(for: input) {
+        case .previousShort:
+            model.advance(.previous)
+        case .nextShort:
+            model.advance(.next)
+        case .focusChannels:
             model.revealControls()
             focused = .channel(.recommended)
-        } else if direction == .down {
+        case .focusActions:
             model.revealControls()
             focused = .like
+        case nil:
+            break
         }
     }
 }
