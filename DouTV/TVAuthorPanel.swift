@@ -65,8 +65,7 @@ struct TVAuthorPanel: View {
         }
         .tvFrostedPanel(
             shape: TVDesign.floatingPageShape,
-            elevated: true,
-            showsFill: false
+            elevated: true
         )
         .overlay {
             TVDesign.floatingPageShape
@@ -163,7 +162,6 @@ struct TVAuthorPanel: View {
                             .font(.system(size: TVDesign.heroSize, weight: .bold))
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
-                            .shadow(color: .black.opacity(0.9), radius: 4, y: 2)
                             .accessibilityIdentifier("doutv.author.name")
 
                         if let ip = profile?.ip, !ip.isEmpty {
@@ -171,7 +169,6 @@ struct TVAuthorPanel: View {
                                 .font(.system(size: TVDesign.secondarySize, weight: .medium))
                                 .foregroundStyle(TVDesign.secondaryText)
                                 .lineLimit(1)
-                                .shadow(color: .black.opacity(0.9), radius: 3, y: 1)
                         }
                     }
 
@@ -184,7 +181,6 @@ struct TVAuthorPanel: View {
                         .font(.system(size: TVDesign.secondarySize, weight: .medium))
                         .foregroundStyle(TVDesign.accent)
                         .lineLimit(1)
-                        .shadow(color: .black.opacity(0.9), radius: 3, y: 1)
                 }
             }
         }
@@ -209,7 +205,6 @@ struct TVAuthorPanel: View {
                 .lineLimit(4)
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
-                .shadow(color: .black.opacity(0.92), radius: 5, y: 2)
                 .accessibilityIdentifier("doutv.author.signature")
         } else if profileLoading {
             VStack(alignment: .leading, spacing: 9) {

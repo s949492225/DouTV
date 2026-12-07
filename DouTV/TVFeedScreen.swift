@@ -622,7 +622,8 @@ struct TVFeedScreen: View {
                 .foregroundStyle(TVDesign.secondaryText)
             }
             .padding(.horizontal, TVDesign.videoOverlayInset)
-            .padding(.vertical, 18)
+            .padding(.top, 18)
+            .padding(.bottom, TVDesign.pageBottomInset)
             .frame(maxWidth: .infinity)
             .background(
                 LinearGradient(

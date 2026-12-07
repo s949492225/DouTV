@@ -105,7 +105,6 @@ struct TVGlassBackground: View {
 struct TVFrostedPanelModifier: ViewModifier {
     let shape: AnyShape
     let elevated: Bool
-    let showsFill: Bool
     let materialOpacity: Double
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -113,27 +112,25 @@ struct TVFrostedPanelModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
-                if showsFill {
-                    if reduceTransparency {
-                        shape.fill(TVDesign.panel.opacity(0.98))
-                    } else {
-                        shape
-                            .fill(.ultraThinMaterial)
-                            .opacity(materialOpacity)
-                            .overlay {
-                                shape.fill(
-                                    LinearGradient(
-                                        colors: [
-                                            Color.white.opacity(TVDesign.glassHighlightOpacity),
-                                            Color.clear,
-                                            Color.black.opacity(0.055)
-                                        ],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
+                if reduceTransparency {
+                    shape.fill(TVDesign.panel.opacity(0.98))
+                } else {
+                    shape
+                        .fill(.ultraThinMaterial)
+                        .opacity(materialOpacity)
+                        .overlay {
+                            shape.fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(TVDesign.glassHighlightOpacity),
+                                        Color.clear,
+                                        Color.black.opacity(0.055)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
                                 )
-                            }
-                    }
+                            )
+                        }
                 }
             }
             .clipShape(shape)
@@ -148,9 +145,7 @@ struct TVFrostedPanelModifier: ViewModifier {
                 )
             }
             .shadow(
-                color: showsFill
-                    ? (elevated ? .black.opacity(0.58) : .black.opacity(0.3))
-                    : .clear,
+                color: elevated ? .black.opacity(0.58) : .black.opacity(0.3),
                 radius: elevated ? 32 : 18,
                 y: elevated ? 16 : 8
             )
@@ -161,14 +156,12 @@ extension View {
     func tvFrostedPanel(
         shape: AnyShape = TVDesign.floatingPageShape,
         elevated: Bool = true,
-        showsFill: Bool = true,
         materialOpacity: Double = 1
     ) -> some View {
         modifier(
             TVFrostedPanelModifier(
                 shape: shape,
                 elevated: elevated,
-                showsFill: showsFill,
                 materialOpacity: materialOpacity
             )
         )
