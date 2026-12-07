@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct TVLoginView: View {
+    @ObservedObject var model: FeedViewModel
     @ObservedObject var login: DouyinLoginCoordinator
     @Environment(\.dismiss) private var dismiss
     @State private var mfaCode = ""
@@ -33,11 +34,15 @@ struct TVLoginView: View {
             if login.phase == .idle {
                 await login.start()
             }
+            if login.phase == .done {
+                await model.loadAccountProfile()
+            }
         }
         .onChange(of: login.phase) { _, phase in
             switch phase {
             case .done:
                 focused = .finish
+                Task { await model.loadAccountProfile() }
             case .failed:
                 focused = .retry
             case .requiresMFA:
@@ -182,11 +187,54 @@ struct TVLoginView: View {
 
     private var successContent: some View {
         VStack(spacing: 24) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 68, weight: .regular))
-                .foregroundStyle(.green)
-            Text("登录成功")
-                .font(.system(size: TVDesign.titleSize, weight: .bold))
+            if let profile = model.accountProfile {
+                HStack(spacing: 22) {
+                    TVRemoteImage(
+                        url: accountAvatarURL,
+                        loadedAccessibilityIdentifier: "doutv.login.account.avatar"
+                    ) {
+                        Circle()
+                            .fill(.white.opacity(0.12))
+                            .overlay {
+                                Text(accountInitial)
+                                    .font(.system(size: 36, weight: .bold))
+                                    .accessibilityIdentifier("doutv.login.account.initial")
+                            }
+                    }
+                    .frame(width: 92, height: 92)
+                    .clipShape(Circle())
+                    .overlay {
+                        Circle().stroke(Color.white.opacity(0.2), lineWidth: 1)
+                    }
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(profile.name.isEmpty ? "抖音账号" : profile.name)
+                            .font(.system(size: TVDesign.titleSize, weight: .bold))
+                            .lineLimit(1)
+                            .accessibilityIdentifier("doutv.login.account.name")
+                        Text("登录成功")
+                            .font(.system(size: TVDesign.bodySize, weight: .medium))
+                            .foregroundStyle(TVDesign.secondaryText)
+                    }
+
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 42, weight: .semibold))
+                        .foregroundStyle(.green)
+                }
+            } else {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 68, weight: .regular))
+                    .foregroundStyle(.green)
+                Text("登录成功")
+                    .font(.system(size: TVDesign.titleSize, weight: .bold))
+                HStack(spacing: 12) {
+                    ProgressView().controlSize(.small)
+                    Text("正在读取账号头像和昵称")
+                        .font(.system(size: TVDesign.bodySize, weight: .medium))
+                        .foregroundStyle(TVDesign.secondaryText)
+                }
+                .accessibilityIdentifier("doutv.login.account.loading")
+            }
             Text("正在恢复个性化推荐与互动权限")
                 .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
@@ -198,6 +246,23 @@ struct TVLoginView: View {
             .accessibilityIdentifier("doutv.login.finish")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var accountInitial: String {
+        guard let first = model.accountProfile?.name.first else { return "我" }
+        return String(first)
+    }
+
+    private var accountAvatarURL: URL? {
+        guard
+            let raw = model.accountProfile?.avatar,
+            let url = URL(string: raw),
+            let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https"
+        else {
+            return nil
+        }
+        return url
     }
 
     private func failureContent(_ message: String) -> some View {

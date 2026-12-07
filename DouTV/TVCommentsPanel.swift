@@ -118,7 +118,7 @@ struct TVCommentsPanel: View {
                 resetFocus(in: panelFocusScope)
             }
         }) {
-            TVLoginView(login: model.login)
+            TVLoginView(model: model, login: model.login)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("doutv.comments.panel")

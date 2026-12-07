@@ -64,7 +64,7 @@ struct TVSearchPanel: View {
             }
             Task { await model.search(query) }
         }) {
-            TVLoginView(login: model.login)
+            TVLoginView(model: model, login: model.login)
         }
         .sheet(
             isPresented: $showKeyboard,

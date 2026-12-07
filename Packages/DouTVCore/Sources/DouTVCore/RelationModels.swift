@@ -144,4 +144,11 @@ public struct FeedRelationsPager: Equatable, Sendable {
         cursor = page.cursor
         return fresh
     }
+
+    public mutating func remove(id: String) {
+        let previousCount = items.count
+        items.removeAll { $0.id == id }
+        guard items.count < previousCount, total > 0 else { return }
+        total -= 1
+    }
 }

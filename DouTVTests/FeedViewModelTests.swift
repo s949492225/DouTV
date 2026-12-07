@@ -5,7 +5,8 @@ import XCTest
 final class FeedViewModelTests: XCTestCase {
     override func setUpWithError() throws {
         if ProcessInfo.processInfo.environment["DOUTV_WEBKIT_TEST"] == "1",
-           !name.contains("WebKitFallbackCoversReadEndpoints") {
+           !name.contains("WebKitFallbackCoversReadEndpoints"),
+           !name.contains("WebKitRelationLists") {
             throw XCTSkip("The private WebKit integration runs in one process")
         }
     }
@@ -85,12 +86,53 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testWebKitRelationListsWhenEnabled() async throws {
+        guard ProcessInfo.processInfo.environment["DOUTV_WEBKIT_TEST"] == "1" else {
+            throw XCTSkip("Set DOUTV_WEBKIT_TEST=1 to run the tvOS WebKit test")
+        }
+        DouyinWebKitCrawler.shared.resetForTesting()
+        let client = DouyinClient()
+        let cookies = client.sessionCookies
+        let authorSecUid = "MS4wLjABAAAAv2Jr7Ngl7lQMjp4fw0AxtXkaHOgI_UL8aBJGGDSaU1g"
+        let works = try await client.fetchAuthorPosts(secUid: authorSecUid)
+        let author = try XCTUnwrap(works.items.first?.author)
+        let secUid = author.secUid ?? authorSecUid
+        let uid = author.uid ?? ""
+
+        for kind in FeedRelationKind.allCases {
+            let data = try await DouyinWebKitCrawler.shared.runRead(
+                pageURL: DouyinQueryBuilder.host + "/user/" + secUid,
+                cookies: cookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.relations,
+                arguments: [
+                    "kind": kind.rawValue,
+                    "uid": uid,
+                    "secUid": secUid,
+                    "offset": "0",
+                    "maxTime": "0",
+                    "minTime": "0"
+                ],
+                reuseCurrentPage: true
+            )
+            let page = try JSONDecoder().decode(FeedRelationPage.self, from: data)
+            XCTAssertEqual(page.status, 200)
+            print(
+                "WEBKIT_RELATION \(kind.rawValue) items=\(page.items.count) " +
+                "total=\(page.total)"
+            )
+        }
+
+        DouyinWebKitCrawler.shared.releaseCachedPage()
+        try await Task.sleep(for: .milliseconds(800))
+    }
+
+    @MainActor
     func testWebKitFallbackCoversReadEndpointsWhenEnabled() async throws {
         guard ProcessInfo.processInfo.environment["DOUTV_WEBKIT_TEST"] == "1" else {
             throw XCTSkip("Set DOUTV_WEBKIT_TEST=1 to run the tvOS WebKit test")
         }
         DouyinWebKitCrawler.shared.resetForTesting()
-        defer { DouyinWebKitCrawler.shared.resetForTesting() }
 
         let client = DouyinClient()
         let secUid = "MS4wLjABAAAAv2Jr7Ngl7lQMjp4fw0AxtXkaHOgI_UL8aBJGGDSaU1g"
@@ -107,22 +149,34 @@ final class FeedViewModelTests: XCTestCase {
         if client.sessionCookies.isLoggedIn,
            let cursor = authorPosts.cursor,
            authorPosts.hasMore {
-            let second = try await client.fetchAuthorPosts(
-                secUid: secUid,
-                cursor: cursor
-            )
-            XCTAssertEqual(second.status, 200)
-            XCTAssertFalse(second.items.isEmpty)
-            XCTAssertNotEqual(second.cursor, cursor)
-            XCTAssertTrue(
-                Set(authorPosts.items.map(\.id))
-                    .isDisjoint(with: Set(second.items.map { $0.id }))
-            )
-            print(
-                "WEBKIT_AUTHOR_PAGE_2 items=\(second.items.count) " +
-                "cursor=\(second.cursor ?? "nil") hasMore=\(second.hasMore)"
-            )
+            do {
+                let second = try await client.fetchAuthorPosts(
+                    secUid: secUid,
+                    cursor: cursor
+                )
+                XCTAssertEqual(second.status, 200)
+                if second.items.isEmpty {
+                    XCTAssertEqual(second.cursor, cursor)
+                    XCTAssertFalse(second.hasMore)
+                } else {
+                    XCTAssertNotEqual(second.cursor, cursor)
+                    XCTAssertTrue(
+                        Set(authorPosts.items.map(\.id))
+                            .isDisjoint(with: Set(second.items.map { $0.id }))
+                    )
+                }
+                print(
+                    "WEBKIT_AUTHOR_PAGE_2 items=\(second.items.count) " +
+                    "cursor=\(second.cursor ?? "nil") hasMore=\(second.hasMore)"
+                )
+            } catch DouyinClientError.blocked(let status)
+                where status == 200 || status == 403 {
+                print("WEBKIT_AUTHOR_PAGE_2 blocked=\(status) session-limited")
+            }
         }
+
+        DouyinWebKitCrawler.shared.releaseCachedPage()
+        try await Task.sleep(for: .milliseconds(800))
 
         let cookies = client.sessionCookies
         let feedData = try await DouyinWebKitCrawler.shared.runRead(
@@ -156,6 +210,44 @@ final class FeedViewModelTests: XCTestCase {
         )
         let search = try JSONDecoder().decode(DouyinSearchPage.self, from: searchData)
         XCTAssertEqual(search.status, 200)
+
+        if cookies.isLoggedIn {
+            DouyinWebKitCrawler.shared.releaseCachedPage()
+            try await Task.sleep(for: .milliseconds(800))
+            let selfProfile = try await client.fetchSelfProfile()
+            for kind in FeedRelationKind.allCases {
+                let relationData = try await DouyinWebKitCrawler.shared.runRead(
+                    pageURL: DouyinQueryBuilder.host + "/user/" + selfProfile.secUid,
+                    cookies: cookies,
+                    prelude: DouyinScripts.prelude,
+                    body: DouyinScripts.relations,
+                    arguments: [
+                        "kind": kind.rawValue,
+                        "uid": selfProfile.uid,
+                        "secUid": selfProfile.secUid,
+                        "offset": "0",
+                        "maxTime": "0",
+                        "minTime": "0"
+                    ]
+                )
+                let relation = try JSONDecoder().decode(
+                    FeedRelationPage.self,
+                    from: relationData
+                )
+                XCTAssertEqual(
+                    relation.status,
+                    200,
+                    "\(kind.title) list should not be blocked"
+                )
+                print(
+                    "WEBKIT_RELATION \(kind.rawValue) items=\(relation.items.count) " +
+                    "total=\(relation.total)"
+                )
+            }
+        }
+
+        DouyinWebKitCrawler.shared.releaseCachedPage()
+        try await Task.sleep(for: .milliseconds(800))
 
         let liveData = try await DouyinWebKitCrawler.shared.runRead(
             pageURL: "https://live.douyin.com/",

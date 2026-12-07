@@ -305,7 +305,7 @@ struct TVFeedScreen: View {
                 }
             }
         ) {
-            TVLoginView(login: model.login)
+            TVLoginView(model: model, login: model.login)
         }
     }
 

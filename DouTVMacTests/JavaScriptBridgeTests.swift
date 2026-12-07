@@ -277,6 +277,61 @@ final class JavaScriptBridgeTests: XCTestCase {
         XCTAssertFalse(page.hasMore)
     }
 
+    func testFollowersScriptUsesFollowerSourceAndMapsUsers() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "followers": [{
+            "uid": "456",
+            "sec_uid": "sec-456",
+            "nickname": "粉丝用户",
+            "signature": "粉丝简介",
+            "avatar_larger": {"url_list": ["https://cdn.example/follower.jpg"]}
+          }],
+          "max_time": 66,
+          "min_time": 0,
+          "total": 21,
+          "has_more": true
+        }
+        """#
+
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.relations,
+            arguments: [
+                "kind": FeedRelationKind.followers.rawValue,
+                "uid": "self-uid",
+                "secUid": "self-sec",
+                "offset": "0",
+                "maxTime": "0",
+                "minTime": "0"
+            ],
+            requestHandler: { request in
+                XCTAssertTrue(
+                    request.path.hasPrefix(
+                        "/aweme/v1/web/user/follower/list/?"
+                    )
+                )
+                XCTAssertTrue(request.path.contains("source_type=3"))
+                XCTAssertTrue(request.path.contains("user_id=self-uid"))
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let page = try JSONDecoder().decode(FeedRelationPage.self, from: data)
+
+        XCTAssertEqual(page.items.first?.name, "粉丝用户")
+        XCTAssertEqual(page.items.first?.signature, "粉丝简介")
+        XCTAssertEqual(page.total, 21)
+        XCTAssertEqual(page.cursor, FeedRelationCursor(offset: 1, maxTime: 66, minTime: 0))
+        XCTAssertTrue(page.hasMore)
+    }
+
     func testRelatedVideosScriptMapsPlayableFeed() async throws {
         let engine = DouyinJavaScriptEngine()
         let fixture = #"""

@@ -219,7 +219,8 @@ struct TVRootView: View {
         } label: {
             HStack(spacing: 14) {
                 TVRemoteImage(
-                    url: model.accountProfile?.avatar.flatMap(URL.init(string:))
+                    url: accountAvatarURL,
+                    loadedAccessibilityIdentifier: "doutv.sidebar.profile.avatar.image"
                 ) {
                     ZStack {
                         LinearGradient(
@@ -230,25 +231,24 @@ struct TVRootView: View {
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
-                        Image(systemName: model.isLoggedIn ? "person.fill" : "person")
+                        Text(accountInitial)
                             .font(.system(size: 22, weight: .semibold))
                             .foregroundStyle(Color.black.opacity(0.78))
+                            .accessibilityIdentifier("doutv.sidebar.profile.avatar.initial")
                     }
                 }
                 .frame(width: 48, height: 48)
                 .clipShape(Circle())
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(model.isLoggedIn ? "我的抖音" : "登录抖音")
-                        .font(.system(size: TVDesign.bodySize, weight: .semibold))
-                        .lineLimit(1)
-                    Text(model.isLoggedIn ? "已登录" : "未登录")
-                        .font(.system(size: TVDesign.secondarySize, weight: .medium))
-                        .foregroundStyle(TVDesign.secondaryText)
-                }
+                Text(accountTitle)
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("doutv.sidebar.profile.name")
 
                 Spacer(minLength: 0)
             }
+            .frame(alignment: .center)
             .frame(
                 maxWidth: .infinity,
                 minHeight: TVDesign.sidebarProfileHeight,
@@ -259,9 +259,37 @@ struct TVRootView: View {
         .focusEffectDisabled()
         .focused($navigationFocus, equals: .profile)
         .accessibilityLabel(
-            model.isLoggedIn ? "我的抖音，已登录" : "登录抖音，未登录"
+            model.isLoggedIn ? "\(accountTitle)，已登录" : "登录抖音，未登录"
         )
         .accessibilityIdentifier("doutv.sidebar.profile")
+    }
+
+    private var accountTitle: String {
+        if !model.isLoggedIn {
+            return "登录抖音"
+        }
+        if let name = model.accountProfile?.name, !name.isEmpty {
+            return name
+        }
+        return "我的抖音"
+    }
+
+    private var accountInitial: String {
+        guard model.isLoggedIn else { return "人" }
+        guard let first = model.accountProfile?.name.first else { return "我" }
+        return String(first)
+    }
+
+    private var accountAvatarURL: URL? {
+        guard
+            let raw = model.accountProfile?.avatar,
+            let url = URL(string: raw),
+            let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https"
+        else {
+            return nil
+        }
+        return url
     }
 
     private var settingsNavigationButton: some View {

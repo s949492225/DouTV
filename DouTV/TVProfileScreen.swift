@@ -11,6 +11,7 @@ struct TVProfileScreen: View {
     @State private var showNotices = false
     @State private var relationTarget: RelationTarget?
     @State private var relationAuthorItem: FeedItem?
+    @State private var navigationReopenBlockedUntil: TimeInterval = 0
     @FocusState private var focused: ProfileFocus?
 
     private enum ProfileFocus: Hashable {
@@ -109,7 +110,7 @@ struct TVProfileScreen: View {
                 await model.loadProfileLibraries(force: true)
             }
         }) {
-            TVLoginView(login: model.login)
+            TVLoginView(model: model, login: model.login)
         }
         .task(id: model.isLoggedIn) {
             if model.isLoggedIn {
@@ -152,7 +153,14 @@ struct TVProfileScreen: View {
             closeNotices()
             return
         }
+        guard ProcessInfo.processInfo.systemUptime >= navigationReopenBlockedUntil else {
+            return
+        }
         onShowNavigation()
+    }
+
+    private func blockNavigationReopen() {
+        navigationReopenBlockedUntil = ProcessInfo.processInfo.systemUptime + 0.35
     }
 
     @ViewBuilder
@@ -167,6 +175,7 @@ struct TVProfileScreen: View {
                     profile: target.profile,
                     kind: target.kind,
                     isCovered: relationAuthorItem != nil,
+                    canRemoveFollowers: target.kind == .followers,
                     onClose: closeRelations,
                     onOpenUser: openRelationUser
                 )
@@ -198,8 +207,10 @@ struct TVProfileScreen: View {
     ) -> some View {
         GeometryReader { proxy in
             ZStack {
-                Color.black.opacity(0.24)
+                Color.clear
                     .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 content()
                     .frame(
                         width: min(
@@ -628,6 +639,7 @@ struct TVProfileScreen: View {
 
     private func closeRelations() {
         guard let target = relationTarget else { return }
+        blockNavigationReopen()
         withAnimation(.easeInOut(duration: 0.2)) {
             relationTarget = nil
         }
@@ -638,6 +650,7 @@ struct TVProfileScreen: View {
     }
 
     private func closeCollections() {
+        blockNavigationReopen()
         withAnimation(.easeInOut(duration: 0.2)) {
             showCollections = false
         }
@@ -648,6 +661,7 @@ struct TVProfileScreen: View {
     }
 
     private func closeNotices() {
+        blockNavigationReopen()
         withAnimation(.easeInOut(duration: 0.2)) {
             showNotices = false
         }
@@ -681,6 +695,7 @@ struct TVProfileScreen: View {
     }
 
     private func closeRelationAuthor() {
+        blockNavigationReopen()
         withAnimation(.easeInOut(duration: 0.2)) {
             relationAuthorItem = nil
         }

@@ -466,6 +466,33 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    func testLoginSuccessShowsAccountAvatarAndNickname() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_LOGIN_SUCCESS"] = "1"
+        app.launch()
+        enterVideo()
+        press(.select)
+        pause()
+        press(.down)
+        pause()
+        press(.select)
+
+        let name = app.staticTexts["doutv.login.account.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.label, "DouTV 测试账号")
+        XCTAssertTrue(
+            waitUntilAnyExisting(
+                [
+                    app.descendants(matching: .any)["doutv.login.account.avatar"],
+                    app.staticTexts["doutv.login.account.initial"]
+                ],
+                timeout: 5
+            )
+        )
+    }
+
+    @MainActor
     func testPlaybackSettingsLiveInSidebar() {
         enterVideo()
         openSidebar()
@@ -963,16 +990,19 @@ final class DouTVUITests: XCTestCase {
 
         let relationsPanel = app.descendants(matching: .any)["doutv.relations.panel"]
         XCTAssertTrue(relationsPanel.waitForExistence(timeout: 5))
-        let relationFollowing = app.buttons["doutv.relations.tab.following"]
-        let relationFollowers = app.buttons["doutv.relations.tab.followers"]
         let relationUser = app.buttons
             .matching(identifier: "doutv.relations.user")
             .firstMatch
         let relationRetry = app.buttons["doutv.relations.retry"]
-        XCTAssertTrue(relationFollowing.waitForExistence(timeout: 3))
+        let relationTitle = app.staticTexts["doutv.relations.title"]
+        XCTAssertTrue(relationTitle.waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            relationTitle.label.hasPrefix("关注（")
+                || relationTitle.label.hasPrefix("粉丝（")
+        )
         XCTAssertTrue(
             waitUntilAnyFocused(
-                [relationFollowing, relationFollowers, relationUser, relationRetry],
+                [relationUser, relationRetry],
                 timeout: 3
             )
         )
@@ -981,7 +1011,8 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["doutv.seek.feedback"].exists)
         XCTAssertFalse(app.buttons["doutv.playback"].hasFocus)
         XCTAssertTrue(relationUser.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["doutv.relations.tab.followers"].exists)
+        XCTAssertFalse(app.buttons["doutv.relations.tab.following"].exists)
+        XCTAssertFalse(app.buttons["doutv.relations.tab.followers"].exists)
         XCTAssertFalse(app.buttons["doutv.relations.close"].exists)
         attach("author-relations")
 
@@ -1009,7 +1040,7 @@ final class DouTVUITests: XCTestCase {
         )
         XCTAssertTrue(
             waitUntilAnyFocused(
-                [relationFollowing, relationFollowers, relationUser, relationRetry],
+                [relationUser, relationRetry],
                 timeout: 3
             )
         )
@@ -1226,6 +1257,155 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    func testAuthenticatedSidebarShowsAccountAvatarAndNickname() {
+        relaunchAuthenticated()
+        enterVideo()
+        openSidebar()
+
+        let name = app.staticTexts["doutv.sidebar.profile.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.label, "DouTV 测试账号")
+        let loadedAvatar = app.descendants(matching: .any)[
+            "doutv.sidebar.profile.avatar.image"
+        ]
+        let initialAvatar = app.staticTexts[
+            "doutv.sidebar.profile.avatar.initial"
+        ]
+        XCTAssertTrue(
+            waitUntilAnyExisting(
+                [loadedAvatar, initialAvatar],
+                timeout: 5
+            )
+        )
+        let avatar = loadedAvatar.exists ? loadedAvatar : initialAvatar
+        XCTAssertEqual(name.frame.midY, avatar.frame.midY, accuracy: 2)
+        XCTAssertEqual(
+            app.buttons["doutv.sidebar.profile"].label,
+            "DouTV 测试账号，已登录"
+        )
+    }
+
+    @MainActor
+    func testProfileFollowersPanelClosesWithMenuBeforeNavigation() {
+        relaunchAuthenticated()
+        enterVideo()
+        openSidebar()
+
+        let profile = app.buttons["doutv.sidebar.profile"]
+        for _ in 0..<3 where !profile.hasFocus {
+            press(.up)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(profile, timeout: 3))
+        press(.select)
+
+        let followers = app.buttons["profile.relations.followers"]
+        XCTAssertTrue(followers.waitForExistence(timeout: 5))
+        let focusRoute: [XCUIRemote.Button] = [
+            .up, .right, .left, .up, .right, .left, .up
+        ]
+        for direction in focusRoute where !followers.hasFocus {
+            press(direction)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(followers, timeout: 3))
+        press(.select)
+
+        let relations = app.descendants(matching: .any)["doutv.relations.panel"]
+        XCTAssertTrue(relations.waitForExistence(timeout: 5))
+        let relationTitle = app.staticTexts["doutv.relations.title"]
+        XCTAssertTrue(relationTitle.waitForExistence(timeout: 3))
+        XCTAssertTrue(relationTitle.label.hasPrefix("粉丝（"))
+        XCTAssertFalse(app.buttons["doutv.relations.tab.following"].exists)
+        XCTAssertFalse(app.buttons["doutv.relations.tab.followers"].exists)
+        XCTAssertTrue(
+            app.buttons.matching(identifier: "doutv.relations.remove")
+                .firstMatch
+                .waitForExistence(timeout: 3)
+        )
+        XCTAssertTrue(
+            waitUntilAnyFocused(
+                [
+                    app.buttons.matching(identifier: "doutv.relations.user").firstMatch,
+                    app.buttons["doutv.relations.retry"]
+                ],
+                timeout: 3
+            )
+        )
+        let relationUser = app.buttons
+            .matching(identifier: "doutv.relations.user")
+            .firstMatch
+        for _ in 0..<8 where !relationUser.hasFocus {
+            press(.down)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(relationUser, timeout: 3))
+
+        press(.menu)
+        pause(0.6)
+
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(relations.waitForNonExistence(timeout: 2))
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.sidebar.panel"].exists
+        )
+        XCTAssertTrue(
+            app.staticTexts["profile.header.title"].waitForExistence(timeout: 3)
+        )
+    }
+
+    @MainActor
+    func testEmptyRelationsPanelFocusesRetryAndClosesWithMenu() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_AUTHENTICATED"] = "1"
+        app.launchEnvironment["DOUTV_UI_EMPTY_RELATIONS"] = "1"
+        app.launch()
+
+        enterVideo()
+        openSidebar()
+
+        let profile = app.buttons["doutv.sidebar.profile"]
+        for _ in 0..<3 where !profile.hasFocus {
+            press(.up)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(profile, timeout: 3))
+        press(.select)
+
+        let followers = app.buttons["profile.relations.followers"]
+        XCTAssertTrue(followers.waitForExistence(timeout: 5))
+        let focusRoute: [XCUIRemote.Button] = [
+            .up, .right, .left, .up, .right, .left, .up
+        ]
+        for direction in focusRoute where !followers.hasFocus {
+            press(direction)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(followers, timeout: 3))
+        press(.select)
+
+        let relations = app.descendants(matching: .any)["doutv.relations.panel"]
+        XCTAssertTrue(relations.waitForExistence(timeout: 5))
+        let retry = app.buttons["doutv.relations.retry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["还没有粉丝"].exists)
+        XCTAssertTrue(waitUntilFocused(retry, timeout: 3))
+
+        press(.menu)
+        pause(0.6)
+
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(relations.waitForNonExistence(timeout: 2))
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.sidebar.panel"].exists
+        )
+        XCTAssertTrue(
+            app.staticTexts["profile.header.title"].waitForExistence(timeout: 3)
+        )
+    }
+
+    @MainActor
     private func press(_ button: XCUIRemote.Button) {
         XCUIRemote.shared.press(button)
     }
@@ -1284,6 +1464,19 @@ final class DouTVUITests: XCTestCase {
         let expectation = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in
                 elements.contains { $0.exists && $0.hasFocus }
+            },
+            object: nil
+        )
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+    }
+
+    private func waitUntilAnyExisting(
+        _ elements: [XCUIElement],
+        timeout: TimeInterval
+    ) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                elements.contains { $0.exists }
             },
             object: nil
         )

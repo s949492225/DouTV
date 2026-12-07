@@ -55,6 +55,24 @@ final class RelationModelsTests: XCTestCase {
         XCTAssertFalse(pager.hasMore)
     }
 
+    func testRemovingFollowerUpdatesItemsAndTotal() {
+        var pager = FeedRelationsPager()
+        pager.accept(
+            FeedRelationPage(
+                status: 200,
+                items: [user("1", "a"), user("2", "b")],
+                cursor: FeedRelationCursor(offset: 2),
+                hasMore: false,
+                total: 2
+            )
+        )
+
+        pager.remove(id: "1")
+
+        XCTAssertEqual(pager.items.map(\.id), ["2"])
+        XCTAssertEqual(pager.total, 1)
+    }
+
     private func user(_ uid: String, _ secUid: String) -> FeedRelationUser {
         FeedRelationUser(
             uid: uid,

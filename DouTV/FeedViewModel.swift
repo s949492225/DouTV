@@ -93,6 +93,7 @@ final class FeedViewModel: ObservableObject {
     private var libraryCursors: [DouyinLibraryKind: String] = [:]
     private var libraryHasMore: [DouyinLibraryKind: Bool] = [:]
     private var cacheScope = "guest"
+    private var accountProfileLoading = false
 
     private struct AuthorPlaybackSnapshot {
         let sequence: FeedSequencer
@@ -142,6 +143,9 @@ final class FeedViewModel: ObservableObject {
                 if value {
                     self.restoreLibraryCache()
                     self.restoreAccountProfileCache()
+                    Task { [weak self] in
+                        await self?.loadAccountProfile()
+                    }
                 } else {
                     self.clearProfileLibraryState()
                     self.accountProfile = nil
@@ -194,6 +198,9 @@ final class FeedViewModel: ObservableObject {
             comments = Self.fixtureComments
             initialLoadFinished = true
             revealControls()
+            if client.isLoggedIn {
+                await loadAccountProfile()
+            }
             return
         }
 
@@ -466,15 +473,18 @@ final class FeedViewModel: ObservableObject {
         cursor: FeedRelationCursor = FeedRelationCursor()
     ) async throws -> FeedRelationPage {
         if usesFixture {
-            let users = TVDemoData.items.enumerated().map { index, item in
-                FeedRelationUser(
-                    uid: item.author.uid ?? "fixture-relation-\(index)",
-                    secUid: item.author.secUid ?? "fixture-sec-\(index)",
-                    name: item.author.name,
-                    avatar: item.author.avatar,
-                    signature: item.author.signature
-                )
-            }
+            let users: [FeedRelationUser] = ProcessInfo.processInfo
+                .environment["DOUTV_UI_EMPTY_RELATIONS"] == "1"
+                ? []
+                : TVDemoData.items.enumerated().map { index, item in
+                    FeedRelationUser(
+                        uid: item.author.uid ?? "fixture-relation-\(index)",
+                        secUid: item.author.secUid ?? "fixture-sec-\(index)",
+                        name: item.author.name,
+                        avatar: item.author.avatar,
+                        signature: item.author.signature
+                    )
+                }
             return FeedRelationPage(
                 status: 200,
                 items: cursor.offset == 0 ? users : [],
@@ -496,6 +506,18 @@ final class FeedViewModel: ObservableObject {
             secUid: profile.secUid,
             cursor: cursor
         )
+    }
+
+    func removeFollower(secUid: String) async throws {
+        guard client.isLoggedIn else {
+            throw DouyinClientError.actionDenied("请先登录抖音再管理粉丝")
+        }
+        if usesFixture {
+            showToast("已移除粉丝")
+            return
+        }
+        try await client.removeFollower(secUid: secUid)
+        showToast("已移除粉丝")
     }
 
     func setAuthorFollowed(
@@ -1039,7 +1061,9 @@ final class FeedViewModel: ObservableObject {
     }
 
     func loadAccountProfile() async {
-        guard client.isLoggedIn else { return }
+        guard client.isLoggedIn, !accountProfileLoading else { return }
+        accountProfileLoading = true
+        defer { accountProfileLoading = false }
         if usesFixture {
             let profile = FeedUserProfile(
                 name: "DouTV 测试账号",

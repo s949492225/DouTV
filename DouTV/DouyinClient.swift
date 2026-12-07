@@ -829,6 +829,9 @@ final class DouyinClient: ObservableObject {
         cursor: FeedRelationCursor
     ) async throws -> FeedRelationPage {
         try await prepare()
+        guard sessionCookies.isLoggedIn else {
+            throw DouyinClientError.actionDenied("请先登录抖音再查看\(kind.title)列表")
+        }
         let arguments = [
             "kind": kind.rawValue,
             "uid": uid,
@@ -856,20 +859,28 @@ final class DouyinClient: ObservableObject {
         } catch {
             lastError = error
         }
-        do {
-            let data = try await webKitRead(
-                pageURL: DouyinQueryBuilder.host + "/user/" + secUid,
-                cookies: sessionCookies,
-                prelude: DouyinScripts.prelude,
-                body: DouyinScripts.relations,
-                arguments: arguments
-            )
-            let page = try JSONDecoder().decode(FeedRelationPage.self, from: data)
-            try validateRelationPage(page)
-            return page
-        } catch {
-            throw lastError ?? error
+        let pageURL = DouyinQueryBuilder.host + "/user/" + secUid
+        for attempt in 0..<2 {
+            do {
+                let data = try await webKitRead(
+                    pageURL: pageURL,
+                    cookies: sessionCookies,
+                    prelude: DouyinScripts.prelude,
+                    body: DouyinScripts.relations,
+                    arguments: arguments,
+                    reuseCurrentPage: true
+                )
+                let page = try JSONDecoder().decode(FeedRelationPage.self, from: data)
+                try validateRelationPage(page)
+                return page
+            } catch {
+                lastError = error
+                if attempt == 0 {
+                    try await Task.sleep(for: .milliseconds(350))
+                }
+            }
         }
+        throw lastError ?? DouyinClientError.malformedResponse
     }
 
     private func validateRelationPage(_ page: FeedRelationPage) throws {
@@ -1441,6 +1452,22 @@ final class DouyinClient: ObservableObject {
         try validateAction(data: data, status: status)
     }
 
+    func removeFollower(secUid: String) async throws {
+        try requireLogin()
+        let secUid = secUid.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !secUid.isEmpty else {
+            throw DouyinClientError.actionDenied("没有找到这位粉丝的账号信息")
+        }
+        let (data, status) = try await signedPost(
+            path: "/aweme/v1/web/remove/follower/",
+            extra: [("sec_user_id", secUid)],
+            body: Data(),
+            contentType: "application/x-www-form-urlencoded; charset=UTF-8",
+            referer: DouyinQueryBuilder.host + "/user/" + secUid
+        )
+        try validateAction(data: data, status: status)
+    }
+
     func fetchLive(maxtime: String = "0") async throws -> DouyinLivePage {
         try await prepare()
         var lastError: Error?
@@ -1942,7 +1969,8 @@ final class DouyinClient: ObservableObject {
         cookies: DouyinCookieStore,
         prelude: String,
         body: String,
-        arguments: [String: String]
+        arguments: [String: String],
+        reuseCurrentPage: Bool = false
     ) async throws -> Data {
         #if os(tvOS)
         return try await DouyinWebKitCrawler.shared.runRead(
@@ -1950,7 +1978,8 @@ final class DouyinClient: ObservableObject {
             cookies: cookies,
             prelude: prelude,
             body: body,
-            arguments: arguments
+            arguments: arguments,
+            reuseCurrentPage: reuseCurrentPage
         )
         #else
         throw DouyinClientError.actionDenied(

@@ -6,21 +6,24 @@ struct TVRelationsPanel: View {
     let profile: FeedUserProfile
     let kind: FeedRelationKind
     let isCovered: Bool
+    let canRemoveFollowers: Bool
     let onClose: () -> Void
     let onOpenUser: (FeedRelationUser) -> Void
 
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: RelationFocus?
     @Namespace private var panelFocusScope
-    @State private var selectedKind: FeedRelationKind
     @State private var pager = FeedRelationsPager()
     @State private var loading = false
     @State private var errorMessage: String?
     @State private var lastFocused: RelationFocus?
+    @State private var pendingRemove: FeedRelationUser?
+    @State private var removeBusy = false
+    @State private var removeError: String?
 
     private enum RelationFocus: Hashable {
-        case tab(FeedRelationKind)
         case user(String)
+        case remove(String)
         case retry
     }
 
@@ -29,6 +32,7 @@ struct TVRelationsPanel: View {
         profile: FeedUserProfile,
         kind: FeedRelationKind,
         isCovered: Bool = false,
+        canRemoveFollowers: Bool = false,
         onClose: @escaping () -> Void,
         onOpenUser: @escaping (FeedRelationUser) -> Void
     ) {
@@ -36,31 +40,26 @@ struct TVRelationsPanel: View {
         self.profile = profile
         self.kind = kind
         self.isCovered = isCovered
+        self.canRemoveFollowers = canRemoveFollowers
         self.onClose = onClose
         self.onOpenUser = onOpenUser
-        _selectedKind = State(initialValue: kind)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider().overlay(Color.white.opacity(0.12))
-            tabSelector
-            Divider().overlay(Color.white.opacity(0.1))
             content
         }
         .tvFrostedPanel(shape: TVDesign.floatingPageShape)
         .focusSection()
         .focusScope(panelFocusScope)
-        .defaultFocus($focused, .tab(selectedKind))
         .disabled(isCovered)
         .accessibilityHidden(isCovered)
         .onExitCommand(perform: onClose)
         .onAppear {
-            guard !isCovered else { return }
-            focused = .tab(selectedKind)
-            lastFocused = focused
-            resetFocus(in: panelFocusScope)
+            guard !isCovered, !pager.items.isEmpty else { return }
+            focusCurrentControl()
         }
         .onChange(of: focused) { _, target in
             if let target {
@@ -69,7 +68,9 @@ struct TVRelationsPanel: View {
         }
         .onChange(of: isCovered) { wasCovered, covered in
             guard wasCovered, !covered else { return }
-            let target = lastFocused ?? .tab(selectedKind)
+            let target = lastFocused
+                ?? pager.items.first.map { .user($0.id) }
+                ?? .retry
             focused = nil
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(120))
@@ -83,18 +84,44 @@ struct TVRelationsPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(profile.name)的关注关系")
         .accessibilityIdentifier("doutv.relations.panel")
+        .alert(
+            "移除这位粉丝？",
+            isPresented: Binding(
+                get: { pendingRemove != nil },
+                set: { if !$0 { pendingRemove = nil } }
+            )
+        ) {
+            Button("移除", role: .destructive) {
+                guard let user = pendingRemove else { return }
+                pendingRemove = nil
+                Task { await removeFollower(user) }
+            }
+            Button("取消", role: .cancel) {
+                pendingRemove = nil
+            }
+        } message: {
+            Text("\(pendingRemove?.name ?? "对方") 将不再关注你。")
+        }
+        .alert(
+            "没移除成",
+            isPresented: Binding(
+                get: { removeError != nil },
+                set: { if !$0 { removeError = nil } }
+            )
+        ) {
+            Button("好", role: .cancel) {
+                removeError = nil
+            }
+        } message: {
+            Text(removeError ?? "请稍后重试")
+        }
     }
 
     private var header: some View {
         HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(selectedKind.title)
-                    .font(.system(size: TVDesign.titleSize, weight: .bold))
-                    .accessibilityIdentifier("doutv.relations.title")
-                Text(countLabel)
-                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
-                    .foregroundStyle(TVDesign.secondaryText)
-            }
+            Text(headerTitle)
+                .font(.system(size: TVDesign.titleSize, weight: .bold))
+                .accessibilityIdentifier("doutv.relations.title")
             Spacer()
         }
         .padding(.horizontal, TVDesign.panelHeaderInset)
@@ -102,39 +129,20 @@ struct TVRelationsPanel: View {
         .padding(.bottom, TVDesign.panelSectionSpacing)
     }
 
-    private var countLabel: String {
-        if pager.total > pager.items.count {
-            return "\(pager.items.count)/\(pager.total)"
+    private var headerTitle: String {
+        if pager.total > 0 {
+            return "\(kind.title)（\(pager.items.count)/\(pager.total)）"
         }
-        if !pager.items.isEmpty {
-            return "\(pager.items.count) 位"
+        if loading {
+            return "\(kind.title)（加载中）"
         }
-        return loading ? "正在从网络加载" : "抖音账号"
-    }
-
-    private var tabSelector: some View {
-        HStack(spacing: 12) {
-            ForEach(FeedRelationKind.allCases) { relation in
-                Button {
-                    select(relation)
-                } label: {
-                    Text(relation.title)
-                        .font(.system(size: TVDesign.bodySize, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 58)
-                }
-                .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
-                .focused($focused, equals: .tab(relation))
-                .accessibilityIdentifier("doutv.relations.tab.\(relation.rawValue)")
-            }
-        }
-        .padding(.horizontal, TVDesign.panelContentInset)
-        .padding(.vertical, TVDesign.panelSectionSpacing)
+        return "\(kind.title)（\(pager.items.count)）"
     }
 
     @ViewBuilder
     private var content: some View {
         if loading, pager.items.isEmpty {
-            ProgressView("正在加载\(selectedKind.title)")
+            ProgressView("正在加载\(kind.title)")
                 .controlSize(.large)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if pager.items.isEmpty, let errorMessage {
@@ -157,7 +165,7 @@ struct TVRelationsPanel: View {
         } else if pager.items.isEmpty {
             VStack(spacing: 20) {
                 ContentUnavailableView(
-                    selectedKind == .following ? "还没有关注任何人" : "还没有粉丝",
+                    kind == .following ? "还没有关注任何人" : "还没有粉丝",
                     systemImage: "person.2"
                 )
                 Button("重新加载") {
@@ -172,18 +180,45 @@ struct TVRelationsPanel: View {
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(pager.items) { user in
-                        Button {
-                            onOpenUser(user)
-                        } label: {
-                            relationRow(user)
+                        HStack(spacing: 10) {
+                            Button {
+                                onOpenUser(user)
+                            } label: {
+                                relationRow(user)
+                            }
+                            .buttonStyle(TVRelationRowButtonStyle())
+                            .focused($focused, equals: .user(user.id))
+                            .accessibilityLabel(
+                                "\(user.name)\(user.signature.isEmpty ? "" : "，\(user.signature)")"
+                            )
+                            .accessibilityHint("打开作者主页")
+                            .accessibilityIdentifier("doutv.relations.user")
+
+                            if canRemoveFollowers, kind == .followers {
+                                Button {
+                                    pendingRemove = user
+                                } label: {
+                                    Label("移除", systemImage: "person.badge.minus")
+                                        .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                                        .padding(.horizontal, 16)
+                                        .frame(minWidth: 96, minHeight: 64)
+                                        .background(
+                                            Color.white.opacity(0.05),
+                                            in: Capsule()
+                                        )
+                                }
+                                .buttonStyle(
+                                    TVFocusedButtonStyle(
+                                        shape: AnyShape(Capsule()),
+                                        scaleAnchor: .trailing
+                                    )
+                                )
+                                .focused($focused, equals: .remove(user.id))
+                                .disabled(removeBusy)
+                                .accessibilityLabel("移除粉丝 \(user.name)")
+                                .accessibilityIdentifier("doutv.relations.remove")
+                            }
                         }
-                        .buttonStyle(TVRelationRowButtonStyle())
-                        .focused($focused, equals: .user(user.id))
-                        .accessibilityLabel(
-                            "\(user.name)\(user.signature.isEmpty ? "" : "，\(user.signature)")"
-                        )
-                        .accessibilityHint("打开作者主页")
-                        .accessibilityIdentifier("doutv.relations.user")
                         .onAppear {
                             if user.id == pager.items.last?.id,
                                pager.hasMore,
@@ -202,6 +237,11 @@ struct TVRelationsPanel: View {
                             .font(.system(size: TVDesign.secondarySize, weight: .medium))
                             .foregroundStyle(.orange)
                             .padding(.vertical, 20)
+                    } else if !pager.hasMore {
+                        Text("到底了")
+                            .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                            .foregroundStyle(TVDesign.secondaryText)
+                            .padding(.vertical, 18)
                     }
                 }
                 .padding(.horizontal, TVDesign.panelContentInset)
@@ -213,7 +253,7 @@ struct TVRelationsPanel: View {
     }
 
     private func relationRow(_ user: FeedRelationUser) -> some View {
-        HStack(spacing: 17) {
+        HStack(spacing: 16) {
             TVRemoteImage(url: user.avatar.flatMap(URL.init(string:))) {
                 Circle()
                     .fill(.white.opacity(0.12))
@@ -232,16 +272,14 @@ struct TVRelationsPanel: View {
                 Text(user.name)
                     .font(.system(size: TVDesign.bodySize, weight: .semibold))
                     .lineLimit(1)
-                Text(user.signature.isEmpty ? "抖音用户" : user.signature)
-                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
-                    .foregroundStyle(TVDesign.secondaryText)
-                    .lineLimit(2)
+                if !user.signature.isEmpty {
+                    Text(user.signature)
+                        .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                        .foregroundStyle(TVDesign.secondaryText)
+                        .lineLimit(1)
+                }
             }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(TVDesign.secondaryText)
-                .accessibilityHidden(true)
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
@@ -259,7 +297,7 @@ struct TVRelationsPanel: View {
         defer { loading = false }
         do {
             let page = try await model.fetchRelationUsers(
-                selectedKind,
+                kind,
                 for: profile,
                 cursor: reset ? FeedRelationCursor() : pager.cursor
             )
@@ -292,10 +330,34 @@ struct TVRelationsPanel: View {
         resetFocus(in: panelFocusScope)
     }
 
-    private func select(_ relation: FeedRelationKind) {
-        guard relation != selectedKind, !loading else { return }
-        selectedKind = relation
-        Task { await load(reset: true) }
+    private func removeFollower(_ user: FeedRelationUser) async {
+        guard !removeBusy else { return }
+        removeBusy = true
+        defer { removeBusy = false }
+        do {
+            try await model.removeFollower(secUid: user.secUid)
+            pager.remove(id: user.id)
+            if let first = pager.items.first {
+                focused = .user(first.id)
+            } else {
+                focused = .retry
+            }
+            lastFocused = focused
+            resetFocus(in: panelFocusScope)
+        } catch {
+            removeError = error.localizedDescription
+        }
+    }
+
+    private func focusCurrentControl() {
+        if let lastFocused {
+            focused = lastFocused
+        } else if let first = pager.items.first {
+            focused = .user(first.id)
+        } else {
+            focused = .retry
+        }
+        resetFocus(in: panelFocusScope)
     }
 }
 
@@ -313,13 +375,13 @@ private struct TVRelationRowButtonBody: View {
         configuration.label
             .background(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(isFocused ? Color.white.opacity(0.14) : Color.white.opacity(0.04))
+                    .fill(isFocused ? Color.white.opacity(0.14) : Color.clear)
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .stroke(
-                        isFocused ? Color.white : Color.white.opacity(0.06),
-                        lineWidth: isFocused ? 3 : 1
+                        isFocused ? Color.white : Color.clear,
+                        lineWidth: isFocused ? 3 : 0
                     )
             }
             .scaleEffect(isFocused ? 1.015 : 1)

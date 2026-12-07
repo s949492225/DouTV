@@ -74,13 +74,18 @@ final class DouyinWebKitCrawler {
         cookies: DouyinCookieStore,
         prelude: String,
         body: String,
-        arguments: [String: String]
+        arguments: [String: String],
+        reuseCurrentPage: Bool = false
     ) async throws -> Data {
         await acquireReadLease()
         defer { releaseReadLease() }
         try Task.checkCancellation()
         do {
-            try await prepare(pageURL: pageURL, cookies: cookies)
+            try await prepare(
+                pageURL: pageURL,
+                cookies: cookies,
+                reuseCurrentPage: reuseCurrentPage
+            )
             let data = try await run(
                 prelude: prelude,
                 body: body,
@@ -127,10 +132,17 @@ final class DouyinWebKitCrawler {
 
     private func prepare(
         pageURL: String,
-        cookies: DouyinCookieStore
+        cookies: DouyinCookieStore,
+        reuseCurrentPage: Bool
     ) async throws {
         idleReleaseTask?.cancel()
         idleReleaseTask = nil
+        if reuseCurrentPage, await pageIsReady(expectedURL: pageURL) {
+            await syncCookies(cookies)
+            try await waitForSecuritySDK()
+            _ = try await evaluate(requestBridgeScript)
+            return
+        }
         let samePage = loadedPageURL == pageURL
         let pageReady = samePage
             ? await pageIsReady(expectedURL: pageURL)
@@ -153,9 +165,11 @@ final class DouyinWebKitCrawler {
                     with: URLRequest(url: url)
                 )
             } else {
-                try await Task.sleep(for: .milliseconds(350))
-                _ = try await evaluate(
-                    "window.location.assign(\(try jsLiteral(pageURL))); true"
+                try await Task.sleep(for: .milliseconds(120))
+                _ = webViewObject.perform(NSSelectorFromString("stopLoading"))
+                _ = webViewObject.perform(
+                    NSSelectorFromString("loadRequest:"),
+                    with: URLRequest(url: url)
                 )
             }
             try await waitForDocument(
@@ -321,19 +335,25 @@ final class DouyinWebKitCrawler {
         while Date() < deadline {
             try Task.checkCancellation()
             guard expectedGeneration == generation else { return }
+            if let raw = try? await evaluate(pageProbeScript),
+               let object = decodeObject(raw),
+               (object["title"] as? String)?.contains("验证码中间页") == true {
+                throw DouyinWebKitCrawlerError.navigation("需要完成验证码")
+            }
             if await pageIsReady(expectedURL: expectedURL) {
-                if (try? await evaluate(pageProbeScript))?.contains("验证码中间页") == true {
-                    throw DouyinWebKitCrawlerError.navigation("需要完成验证码")
-                }
                 return
             }
             try await Task.sleep(for: .milliseconds(250))
         }
+        #if DEBUG
+        let probe = (try? await evaluate(pageProbeScript)) ?? ""
+        print("DOUTV_WEBKIT_PAGE_TIMEOUT expected=\(expectedURL) probe=\(probe)")
+        #endif
         throw DouyinWebKitCrawlerError.pageTimeout
     }
 
     private func waitForSecuritySDK() async throws {
-        let deadline = Date().addingTimeInterval(12)
+        let deadline = Date().addingTimeInterval(18)
         while Date() < deadline {
             try Task.checkCancellation()
             guard
@@ -345,7 +365,8 @@ final class DouyinWebKitCrawler {
             }
             let xhrHooked = (object["xhrHooked"] as? NSNumber)?.boolValue == true
             let fetchHooked = (object["fetchHooked"] as? NSNumber)?.boolValue == true
-            if xhrHooked || fetchHooked {
+            let crawlerReady = (object["crawler"] as? NSNumber)?.boolValue == true
+            if crawlerReady, xhrHooked || fetchHooked {
                 return
             }
             try await Task.sleep(for: .milliseconds(250))

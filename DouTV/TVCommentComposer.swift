@@ -133,7 +133,7 @@ struct TVCommentComposer: View {
         .sheet(isPresented: $showLogin, onDismiss: {
             Task { await model.reloadAfterLoginIfNeeded() }
         }) {
-            TVLoginView(login: model.login)
+            TVLoginView(model: model, login: model.login)
         }
     }
 

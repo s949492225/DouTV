@@ -101,7 +101,7 @@ struct TVAuthorPanel: View {
                 }
             }
         }) {
-            TVLoginView(login: model.login)
+            TVLoginView(model: model, login: model.login)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("作者详情，\(profileName)")
