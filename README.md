@@ -1,35 +1,37 @@
 <p align="center">
-  <img src="docs/brand/app-icon.png" width="128" alt="DouTV icon">
+  <img src="docs/brand/app-icon.png" width="320" alt="DouTV tvOS icon">
 </p>
 
 # DouTV
 
-DouTV 是 [DouDuo](https://github.com/81199000/DouDuo) 默认体验的独立 tvOS 移植版，而不是把 iPhone 界面直接放大到电视。短视频以 Apple TV 上的 YouTube Shorts 为交互基准，DouDuo 只提供内容、接口和功能语义。
+DouTV 是 [DouDuo](https://github.com/81199000/DouDuo) 默认体验的独立 tvOS 移植版，而不是把 iPhone 界面直接放大到电视。短视频以 Apple TV 上的 YouTube Shorts 为交互基准，整体视觉以 Apple TV app 的深色影院层级、烟熏玻璃导航和内容货架为参考；DouDuo 只提供内容、接口和功能语义。
 
 > [!IMPORTANT]
 > 本项目非官方、无授权，仅面向 Apple TV 侧载，不提交 App Store。Release 中的 IPA 未签名，需要自备开发证书重新签名后安装。
 
 <p align="center">
-  <img src="docs/screenshots/doutv-feed.png" width="49%" alt="DouTV 当前沉浸式短视频播放界面">
-  <img src="docs/screenshots/doutv-sidebar.png" width="49%" alt="DouTV 当前 Menu 主导航界面">
+  <img src="docs/screenshots/doutv-sidebar.png" width="70%" alt="DouTV 当前 Menu 主导航界面">
 </p>
 
 以上截图由当前 tvOS UI 测试在 Apple TV 4K 模拟器中自动截取。
 
 ## 当前能力
 
-- 顶层入口为 **关注、推荐、直播、搜索、我的**，使用受控全高侧栏，不使用会与 Menu 和沉浸播放冲突的 tvOS `TabView`。
+- 侧栏顶部为 **我的/登录**，随后是 **关注、推荐、直播、搜索**，分隔线后提供一级 **设置** 与 **关于**。导航采用 Apple TV app 风格的圆角烟熏玻璃浮层、白色胶囊焦点和单色图标，不使用会与 Menu 和沉浸播放冲突的 tvOS `TabView`。
 - 推荐流可匿名浏览；关注流需要登录。短视频全屏播放，支持单步上下切换、左右快进/快退、长按倍速、播放/暂停、自动收起控制层和 Menu 分层返回。
 - 视频右栏按作者头像、点赞、收藏、评论排列。按下视频区进入右栏并默认聚焦作者头像，不切换播放状态。
 - 评论和回复使用右侧可聚焦面板；提供快捷反应、系统听写和完整 tvOS 键盘输入。查看评论时播放不暂停。
+- 评论支持分页楼中楼、对具体回复继续回复、图片展示、官方表情和逐条翻译；弹幕与评论共享侧面板，弹幕可按时跳转和发送。
 - 登录使用原生扫码流程，并保留扫码后的短信验证码输入。点赞、收藏、评论发布和关注使用原生 Cookie 与 `bd-ticket-guard` 写链路。
-- 作者详情包含封面、头像、昵称、IP 属地、简介、互动数据和两列作品网格；作品在当前播放器内切换，Menu 可恢复打开作者前的视频与播放状态。
+- 作者详情是四周留白的悬浮页，包含封面、头像、昵称、IP 属地、简介、互动数据、可聚焦关注/粉丝统计和三列作品网格；“相关”视图展示网络相关推荐，作品仍在当前播放器内切换。
 - 直播分为频道浏览、全屏播放器和横向频道页脚。播放中按上呼出页脚，左右只移动焦点，按下后才切换频道；直播聊天使用独立侧面板。
-- 搜索使用 tvOS 键盘，支持结果分页和本地最近搜索记录。
+- 搜索使用暗色影子输入控件进入完整 tvOS 键盘流程，支持热搜、300 ms 防抖联想、结果分页和本地最近搜索记录。
+- “我的”展示网络资料、喜欢、收藏、观看历史、稍后再看，以及收藏音乐、合集和短剧。账号库先恢复账号隔离缓存，再联网刷新；退出或切换账号不会复用旧账号数据。
+- 消息、关系与收藏专题使用独立悬浮页，不再全部贴边弹出；消息支持全部、评论、赞、@、粉丝和系统分组，关联作品可在当前播放器继续播放。
 - 原生 `JavaScriptCore + URLSession + a_bogus + SecSDK` 是首选请求路径；被页面安全层拒绝时，才使用 MIT 许可的 `AppleTVWebViewKit` 启动隐藏、只读的私有 WebKit crawler。
-- `DOUTV_UI_FIXTURE=1` 使用本地固定内容，可离线运行界面和遥控器焦点测试。
+- `DOUTV_UI_FIXTURE=1` 使用固定的测试内容标识；封面和头像仍通过 HTTP(S) 网络获取，应用包不内置媒体数据。
 
-当前仍明确缺少弹幕、私信与通知、完整账号收藏/历史列表、评论图片、表情与翻译、搜索联想与热搜、直播点赞/榜单/礼物等上游能力。逐项对照见 [上游能力对照](docs/upstream-parity.md)。
+当前不移植完整手机私信、作品发布/上传、评论相册选图、离线下载和礼物支付。它们依赖手机输入、相册、后台文件或支付流程；DouTV 不提供看似可用但实际残缺的入口。逐项对照及剩余真机验证项见 [上游能力对照](docs/upstream-parity.md)。
 
 ## 交流
 

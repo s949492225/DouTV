@@ -13,8 +13,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.2.2"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "0.2.3"
+    CURRENT_PROJECT_VERSION: "5"
     DEVELOPMENT_TEAM: ""
     OTHER_SWIFT_FLAGS: "$(inherited) -file-prefix-map $(HOME)=~ -debug-prefix-map $(HOME)=~"
 targets:
@@ -42,6 +42,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.doutv.client
         PRODUCT_NAME: DouTV
         TARGETED_DEVICE_FAMILY: "3"
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
         CODE_SIGN_STYLE: Automatic
   DouTVTests:
     type: bundle.unit-test

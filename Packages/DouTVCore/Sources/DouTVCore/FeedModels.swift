@@ -309,6 +309,7 @@ public struct CommentItem: Codable, Equatable, Identifiable, Sendable {
     public let replies: Int
     public let ip: String?
     public let replyToName: String?
+    public let images: [String]?
 
     public init(
         id: String,
@@ -319,7 +320,8 @@ public struct CommentItem: Codable, Equatable, Identifiable, Sendable {
         time: Double = 0,
         replies: Int = 0,
         ip: String? = nil,
-        replyToName: String? = nil
+        replyToName: String? = nil,
+        images: [String]? = nil
     ) {
         self.id = id
         self.text = text
@@ -330,6 +332,7 @@ public struct CommentItem: Codable, Equatable, Identifiable, Sendable {
         self.replies = replies
         self.ip = ip
         self.replyToName = replyToName
+        self.images = images
     }
 }
 

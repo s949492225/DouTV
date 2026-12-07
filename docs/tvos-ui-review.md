@@ -21,14 +21,16 @@ The video retains a full-screen stable focus target during paging and horizontal
 ## Visual hierarchy
 
 1. Video remains the primary layer. Portrait content uses a blurred ambient background instead of crop-to-fill.
-2. Top-level navigation is a controlled full-height leading overlay, not a native `TabView` chrome bar. It is fully hidden from the active playback surface; Menu is the navigation entry point and closes any topmost layer first.
+2. Top-level navigation is a controlled leading-anchored overlay, not a native `TabView` chrome bar. It follows the TV app's rounded smoky-glass hierarchy, 34 pt circular symbol badges, and complete white-capsule focus treatment, with a 320 pt `ultraThinMaterial` panel, 60 pt outer spacing on every side, 18 pt inner horizontal inset, 64 pt actions, and 10 pt action spacing; it is fully hidden from the active playback surface, and Menu closes any topmost layer first.
 3. Playback state, buffering, retry guidance, and remote hints are centered as transient floating overlays.
 4. Author, title, and music are anchored bottom-left; interaction actions are anchored bottom-right.
 5. A thin timeline and elapsed/duration labels appear only while controls are visible.
-6. Comments use a full-height, flush-right side panel while the video shrinks but continues playing. Search remains a focused, keyboard-first panel.
+6. Comments use a full-height, flush-right side panel while the video shrinks but continues playing. Search remains a focused, keyboard-first page whose leading search field and submit button share one rounded smoky-glass control; the normal page uses a dark shadow-input trigger, and recent searches use a content-sized functional panel while result cards stay in the content layer.
 7. Live playback uses an isolated full-screen surface; its browser and horizontal content footer never reuse shorts paging.
 8. Focus on a transparent playback surface has no visible system focus card. Focus feedback belongs only to real action and transport controls.
-9. Author detail follows the web profile hierarchy with a real cover backdrop, avatar, name/IP, bio, text-only profile metrics, and a two-column works grid. Persistent remote instructions are removed from immersive surfaces and panels.
+9. Author detail follows the web profile hierarchy with a real cover backdrop, avatar, name/IP, bio, text-only profile metrics, and a three-column works grid. Persistent remote instructions are removed from immersive surfaces and panels.
+10. Profile keeps its identity header fixed while shelves scroll. Login is reached by activating account-bound library states rather than a duplicate trailing login button. Relations, notices, and collected music, mixes, and series use independently centered glass pages with the same 60 pt clearance instead of one oversized trailing surface.
+11. Every standalone page shares the same 34 pt continuous corners, `ultraThinMaterial`, border, shadow, and Reduce Transparency fallback. Comments and live chat remain full-height split panes with only the video-facing corners rounded. No app panel exposes a visible close, cancel, or back button; Menu is the single dismissal path.
 
 ## Author request verification
 
@@ -39,25 +41,32 @@ The native signature path remains the fast path: the app derives the page challe
 - Search is a top-level leading-navigation destination and retains recent queries.
 - Authentication is requested at the point of a like/collect action instead of after an optimistic failure.
 - Search history is persisted on-device and offered before the keyboard flow.
-- Comment rows open a reply composer; the header “写评论” opens a top-level comment.
-- Profile > Settings exposes playback rate, ±10 seconds, previous/next, mute, loop/auto-next, refresh, and close in one focusable panel.
+- Comment rows open a reply composer; reply counts open a focus-isolated, paged thread where a specific reply can be targeted. The header “写评论” opens a top-level comment.
+- Comment rows expose image thumbnails and a separate focusable translation action. Danmaku remains in the second tab and selecting a timed item seeks within the current video.
+- Author profile uses the following/followers statistics themselves as relation-list entries, avoiding a second count display. Each user row can open another author page without replacing the video surface.
+- Author content switches between the required three-column works grid and network related recommendations inside the same panel.
+- Profile quick actions expose grouped notices and collected music/mixes/series near the top of the scroll content; the current work can be added to or removed from watch later.
+- Library snapshots are keyed by a non-reversible account scope. Cache is shown first and then refreshed; cache never crosses login sessions.
+- Sidebar > Settings exposes playback rate, ±10 seconds, previous/next, mute, loop/auto-next, and refresh in one focusable panel. Settings is a first-level utility entry after the content modes because those controls are used during viewing; it is not a content destination or a video action-rail item.
+- Sidebar > About opens an isolated glass panel with the app version, project scope, attribution, MIT-licensed crawler runtime notice, and sideload limitation. It has no visible close or return button; Menu closes it and focus returns to About when the sidebar reopens.
 - Opening search or the comment input cover pauses the short feed and resumes only if it was playing; opening the read-only comments panel does not pause playback.
 - Comment input prioritizes quick reactions and system dictation while retaining the complete tvOS keyboard flow.
 - Closing any panel restores focus to the video surface.
 - Menu closes the topmost system sheet or app panel before it can close the leading navigation layer or reach the system.
 - While the action rail or compact Menu control owns focus, that focused control layer is the topmost app surface and Menu collapses it. Passive playback chrome visible while the video owns focus does not consume Menu, so the sidebar still opens with one press.
+- Comment, search, login, settings, relation, notice, collection, author, and live-chat surfaces have no visible dismissal controls. Live chat message rows are focusable static content, not empty buttons.
 
 ## Accessibility
 
 - Every action exposes a spoken label and current value.
 - Focus states use scale, outline, shadow, and foreground contrast rather than color alone.
 - Progress exposes a percentage label.
-- Modal close, search submit, login refresh, comment input, and live room cards have stable identifiers for automation.
+- Menu dismissal, search submit, login refresh, comment input, and live room cards have stable identifiers for automation.
 
 ## Automated verification
 
 - Core unit tests cover feed paging, focus routing, remote mapping, controls, completion policy, and formatting.
 - macOS integration tests cover JavaScriptCore, request mapping, live Douyin feed/media, login QR generation, and live room discovery.
-- tvOS unit tests cover fixture feed, login QR, search, likes, script execution, and crypto vectors.
-- XCUITests cover immersive playback, single-step vertical paging with controls visible and hidden, horizontal seek, long-press speed, video-to-action focus transitions, locked right-rail boundaries, sidebar focus restoration after cancellation, full-height comments/reply input, login QR, search input, author profile content and inline work switching, live browser/player/footer/chat, playback settings, and Menu precedence across the leading navigation, sheets, comments, author layers, and live overlays.
+- tvOS unit tests cover fixture feed, HTTP(S)-only cover/avatar URL contracts, login QR, search, likes, script execution, and crypto vectors.
+- XCUITests cover immersive playback, single-step vertical paging with controls visible and hidden, horizontal seek, long-press speed, video-to-action focus transitions, locked right-rail boundaries, sidebar sizing and focus restoration after cancellation, About and settings utility panels, Menu-only sheet dismissal, full-height comments/reply input, comment translation controls, login QR and the library-card login path, shadow-keyboard search, authenticated profile libraries and utility panels, floating author media with a three-column grid, relations, related content, inline work switching, live browser/player/footer/chat, and Menu precedence across the leading navigation, sheets, comments, author pages, and live overlays.
 - Run the complete Core, tvOS unit, tvOS UI, generic-build, JavaScript, and live integration suites after any navigation or focus change.

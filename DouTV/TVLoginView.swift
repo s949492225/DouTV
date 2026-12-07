@@ -14,18 +14,21 @@ struct TVLoginView: View {
         case mfa
         case submitMFA
         case resendMFA
-        case close
     }
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.97).ignoresSafeArea()
+            Color.black.opacity(0.9).ignoresSafeArea()
             VStack(spacing: 28) {
                 header
                 content
             }
-            .padding(54)
+            .padding(32)
+            .frame(width: 980)
+            .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
+            .padding(TVDesign.floatingPageInset)
         }
+        .defaultFocus($focused, .refresh)
         .task {
             if login.phase == .idle {
                 await login.start()
@@ -45,6 +48,10 @@ struct TVLoginView: View {
                 break
             }
         }
+        .onExitCommand {
+            login.cancel()
+            dismiss()
+        }
     }
 
     private var header: some View {
@@ -57,19 +64,6 @@ struct TVLoginView: View {
                     .foregroundStyle(TVDesign.secondaryText)
             }
             Spacer()
-            Button {
-                login.cancel()
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 22, weight: .bold))
-                    .frame(width: 58, height: 58)
-                    .background(.white.opacity(0.1), in: Circle())
-            }
-            .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Circle())))
-            .focused($focused, equals: .close)
-            .accessibilityLabel("关闭登录")
-            .accessibilityIdentifier("doutv.login.close")
         }
     }
 
@@ -103,7 +97,7 @@ struct TVLoginView: View {
     }
 
     private func qrContent(status: String) -> some View {
-        HStack(spacing: 48) {
+        HStack(spacing: 40) {
             Group {
                 if let data = login.qrImageData, let image = UIImage(data: data) {
                     Image(uiImage: image)
@@ -117,10 +111,10 @@ struct TVLoginView: View {
                 } else {
                     ProgressView()
                         .controlSize(.large)
-                        .frame(width: 380, height: 380)
+                        .frame(width: 320, height: 320)
                 }
             }
-            .frame(width: 420, height: 420)
+            .frame(width: 360, height: 360)
 
             VStack(alignment: .leading, spacing: 22) {
                 Label(status, systemImage: "iphone.gen3")
@@ -129,7 +123,7 @@ struct TVLoginView: View {
                 Text("二维码约 55 秒刷新一次。若提示安全验证，请保持此页面打开。")
                     .font(.system(size: TVDesign.bodySize, weight: .regular))
                     .foregroundStyle(TVDesign.secondaryText)
-                    .frame(maxWidth: 520, alignment: .leading)
+                    .frame(maxWidth: 480, alignment: .leading)
                 Button {
                     Task { await login.refreshQRCode() }
                 } label: {
@@ -150,11 +144,11 @@ struct TVLoginView: View {
                 .font(.system(size: 52, weight: .light))
                 .foregroundStyle(TVDesign.accent)
             Text(login.mfaHint.isEmpty ? "抖音要求短信验证" : login.mfaHint)
-                .font(.system(size: 28, weight: .semibold, design: .rounded))
+                .font(.system(size: TVDesign.itemTitleSize, weight: .semibold))
             TextField("短信验证码", text: $mfaCode)
                 .textFieldStyle(.plain)
                 .keyboardType(.numberPad)
-                .font(.system(size: 34, weight: .semibold, design: .monospaced))
+                .font(.system(size: TVDesign.metricSize, weight: .semibold, design: .monospaced))
                 .multilineTextAlignment(.center)
                 .frame(width: 460, height: 76)
                 .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 18))
@@ -239,10 +233,10 @@ private struct TVLoginCapsuleBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+            .font(.system(size: TVDesign.bodySize, weight: .semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 28)
-            .frame(minHeight: 68)
+            .frame(minHeight: 72)
             .background(
                 isFocused ? Color.white.opacity(0.24) : Color.white.opacity(0.1),
                 in: Capsule()

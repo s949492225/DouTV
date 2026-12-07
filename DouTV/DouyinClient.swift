@@ -28,6 +28,172 @@ enum DouyinClientError: LocalizedError {
     }
 }
 
+enum DouyinLibraryKind: String, CaseIterable, Identifiable, Sendable {
+    case likes
+    case collections
+    case history
+    case watchLater
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .likes: "喜欢"
+        case .collections: "收藏"
+        case .history: "观看历史"
+        case .watchLater: "稍后再看"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .likes: "heart.fill"
+        case .collections: "bookmark.fill"
+        case .history: "clock.arrow.circlepath"
+        case .watchLater: "clock.badge.checkmark"
+        }
+    }
+
+}
+
+enum DouyinNoticeGroup: Int, CaseIterable, Identifiable, Sendable {
+    case all = 700
+    case comments = 2
+    case likes = 3
+    case mentions = 6
+    case fans = 401
+    case system = 961
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: "全部"
+        case .comments: "评论"
+        case .likes: "赞"
+        case .mentions: "@我的"
+        case .fans: "粉丝"
+        case .system: "系统"
+        }
+    }
+
+    func includes(_ type: Int) -> Bool {
+        switch self {
+        case .all:
+            true
+        case .comments:
+            type == 31
+        case .likes:
+            type == 41
+        case .mentions:
+            type == 45
+        case .fans:
+            type == 33 || type == 98
+        case .system:
+            ![31, 41, 45, 33, 98].contains(type)
+        }
+    }
+}
+
+enum DouyinCollectionKind: String, CaseIterable, Identifiable, Sendable {
+    case music
+    case mix
+    case series
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .music: "音乐"
+        case .mix: "合集"
+        case .series: "短剧"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .music: "music.note"
+        case .mix: "rectangle.stack.fill"
+        case .series: "play.rectangle.on.rectangle.fill"
+        }
+    }
+}
+
+struct DouyinCollectionTopic: Decodable, Equatable, Identifiable, Sendable {
+    let id: String
+    let name: String
+    let cover: String?
+    let author: String
+    let episodes: Int
+    let duration: Double
+}
+
+struct DouyinCollectionTopicPage: Decodable, Equatable, Sendable {
+    let status: Int
+    let items: [DouyinCollectionTopic]
+    let cursor: String
+    let hasMore: Bool
+    let message: String?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case items
+        case cursor
+        case hasMore
+        case message = "msg"
+    }
+}
+
+struct DouyinNoticeItem: Decodable, Equatable, Identifiable, Sendable {
+    let id: String
+    let type: Int
+    let name: String
+    let avatar: String?
+    let action: String
+    let detail: String
+    let cover: String?
+    let images: [String]?
+    let awemeID: String?
+    let time: Double
+}
+
+struct DouyinNoticePage: Decodable, Equatable, Sendable {
+    let status: Int
+    let items: [DouyinNoticeItem]
+    let maxTime: Double
+    let hasMore: Bool
+    let message: String?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case items
+        case maxTime
+        case hasMore
+        case message = "msg"
+    }
+}
+
+struct DouyinHotSearchWord: Decodable, Equatable, Identifiable, Sendable {
+    let word: String
+    let hot: Int
+    let position: Int?
+
+    var id: String { word }
+}
+
+struct DouyinCommentEmoji: Decodable, Equatable, Identifiable, Sendable {
+    let displayName: String
+    let url: String?
+
+    var id: String { displayName }
+}
+
+struct DouyinDanmakuItem: Decodable, Equatable, Identifiable, Sendable {
+    let id: String
+    let text: String
+    let offset: Double
+}
+
 @MainActor
 final class DouyinClient: ObservableObject {
     @Published private(set) var isReady = true
@@ -41,6 +207,7 @@ final class DouyinClient: ObservableObject {
     let sessionCookies = DouyinCookieStore()
     private var bootstrapTask: Task<Void, Never>?
     private var didBootstrap = false
+    private var selfSecUidCache: String?
 
     init(session: URLSession? = nil) {
         if let session {
@@ -84,10 +251,14 @@ final class DouyinClient: ObservableObject {
         loadError = nil
         isReady = true
         didBootstrap = false
+        selfSecUidCache = nil
     }
 
     func refreshAuthState() {
         isLoggedIn = sessionCookies.isLoggedIn
+        if !isLoggedIn {
+            selfSecUidCache = nil
+        }
     }
 
     func fetchFeed() async throws -> FeedPage {
@@ -222,6 +393,240 @@ final class DouyinClient: ObservableObject {
         }
     }
 
+    func fetchCommentReplies(
+        _ item: FeedItem,
+        commentID: String,
+        cursor: Int = 0
+    ) async throws -> CommentPage {
+        try await prepare()
+        let arguments = [
+            "id": item.id,
+            "commentID": commentID,
+            "cursor": String(cursor)
+        ]
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.commentReplies,
+                arguments: arguments,
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(CommentPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/video/" + item.id,
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.commentReplies,
+                arguments: arguments
+            )
+            let page = try JSONDecoder().decode(CommentPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    func fetchCommentEmojis() async throws -> [DouyinCommentEmoji] {
+        try await prepare()
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.commentEmoji,
+                arguments: [:],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(DouyinCommentEmojiPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page.items
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.commentEmoji,
+                arguments: [:]
+            )
+            let page = try JSONDecoder().decode(DouyinCommentEmojiPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page.items
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    func translateComment(
+        _ comment: CommentItem,
+        on item: FeedItem
+    ) async throws -> String {
+        try await prepare()
+        let arguments = [
+            "commentID": comment.id,
+            "text": comment.text,
+            "targetLanguage": "zh"
+        ]
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.commentTranslation,
+                arguments: arguments,
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            return try Self.decodeTranslation(data)
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/video/" + item.id,
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.commentTranslation,
+                arguments: arguments
+            )
+            return try Self.decodeTranslation(data)
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    private nonisolated static func decodeTranslation(_ data: Data) throws -> String {
+        let page = try JSONDecoder().decode(DouyinTranslationPage.self, from: data)
+        guard page.status == 200 else {
+            throw DouyinClientError.blocked(page.status)
+        }
+        guard page.code == 0 else {
+            throw DouyinClientError.actionDenied(
+                page.message?.isEmpty == false ? page.message! : "评论翻译失败"
+            )
+        }
+        guard let text = page.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else {
+            throw DouyinClientError.malformedResponse
+        }
+        return text
+    }
+
+    func fetchDanmaku(
+        for item: FeedItem,
+        durationMilliseconds: Int
+    ) async throws -> [DouyinDanmakuItem] {
+        try await prepare()
+        let arguments = [
+            "id": item.id,
+            "duration": String(max(durationMilliseconds, 15_000))
+        ]
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.danmaku,
+                arguments: arguments,
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(DouyinDanmakuPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page.items
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/video/" + item.id,
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.danmaku,
+                arguments: arguments
+            )
+            let page = try JSONDecoder().decode(DouyinDanmakuPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page.items
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    @discardableResult
+    func publishDanmaku(
+        _ text: String,
+        on item: FeedItem,
+        offset: Double
+    ) async throws -> DouyinDanmakuItem {
+        try requireLogin()
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            throw DouyinClientError.actionDenied("弹幕内容不能为空")
+        }
+        let milliseconds = Int(max(0, offset) * 1_000)
+        let (data, status) = try await signedPostForm(
+            path: "/aweme/v1/web/danmaku/post_v2/",
+            extra: [
+                ("item_id", item.id),
+                ("offset_time", String(milliseconds)),
+                ("text", text),
+                ("user_id", ""),
+                ("enter_from", "video_detail"),
+                ("previous_page", "video_detail")
+            ],
+            form: [],
+            referer: DouyinQueryBuilder.host + "/video/" + item.id
+        )
+        try validateAction(data: data, status: status)
+        let decoded = try? JSONDecoder().decode(RawDanmakuPublishPage.self, from: data)
+        let payload = decoded?.danmaku
+        return DouyinDanmakuItem(
+            id: payload?.danmakuID?.value
+                ?? decoded?.danmakuID?.value
+                ?? UUID().uuidString,
+            text: text,
+            offset: offset
+        )
+    }
+
     func search(_ keyword: String, cursor: String = "0") async throws -> DouyinSearchPage {
         try await prepare()
         var lastError: Error?
@@ -289,6 +694,90 @@ final class DouyinClient: ObservableObject {
         return page
     }
 
+    func fetchHotSearch() async throws -> [DouyinHotSearchWord] {
+        try await prepare()
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.hotSearch,
+                arguments: [:],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(DouyinHotSearchPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page.items
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.hotSearch,
+                arguments: [:]
+            )
+            let page = try JSONDecoder().decode(DouyinHotSearchPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page.items
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    func fetchSearchSuggestions(_ keyword: String) async throws -> [String] {
+        let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return [] }
+        try await prepare()
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.searchSuggestions,
+                arguments: ["keyword": keyword],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(DouyinSuggestionPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page.items
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.searchSuggestions,
+                arguments: ["keyword": keyword]
+            )
+            let page = try JSONDecoder().decode(DouyinSuggestionPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page.items
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
     func fetchFollowing(cursor: String = "0") async throws -> DouyinFollowingPage {
         try await prepare()
         guard sessionCookies.isLoggedIn else {
@@ -333,6 +822,343 @@ final class DouyinClient: ObservableObject {
         }
     }
 
+    func fetchRelationUsers(
+        _ kind: FeedRelationKind,
+        uid: String,
+        secUid: String,
+        cursor: FeedRelationCursor
+    ) async throws -> FeedRelationPage {
+        try await prepare()
+        let arguments = [
+            "kind": kind.rawValue,
+            "uid": uid,
+            "secUid": secUid,
+            "offset": String(cursor.offset),
+            "maxTime": String(cursor.maxTime),
+            "minTime": String(cursor.minTime)
+        ]
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.relations,
+                arguments: arguments,
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(FeedRelationPage.self, from: data)
+            try validateRelationPage(page)
+            return page
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/user/" + secUid,
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.relations,
+                arguments: arguments
+            )
+            let page = try JSONDecoder().decode(FeedRelationPage.self, from: data)
+            try validateRelationPage(page)
+            return page
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    private func validateRelationPage(_ page: FeedRelationPage) throws {
+        if page.message?.contains("未登录") == true {
+            throw DouyinClientError.actionDenied("请先登录抖音再查看关注关系")
+        }
+        guard page.status == 200 else {
+            throw DouyinClientError.blocked(page.status)
+        }
+    }
+
+    func fetchCollectionTopics(
+        _ kind: DouyinCollectionKind,
+        cursor: String = "0"
+    ) async throws -> DouyinCollectionTopicPage {
+        try await prepare()
+        guard sessionCookies.isLoggedIn else {
+            throw DouyinClientError.actionDenied("请先登录抖音再查看收藏\(kind.title)")
+        }
+        let arguments = ["kind": kind.rawValue, "cursor": cursor]
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.collectionTopics,
+                arguments: arguments,
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(
+                DouyinCollectionTopicPage.self,
+                from: data
+            )
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/user/self",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.collectionTopics,
+                arguments: arguments
+            )
+            let page = try JSONDecoder().decode(
+                DouyinCollectionTopicPage.self,
+                from: data
+            )
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    func fetchCollectionVideos(
+        _ kind: DouyinCollectionKind,
+        topicID: String,
+        cursor: String = "0"
+    ) async throws -> FeedPage {
+        try await prepare()
+        let arguments = [
+            "kind": kind.rawValue,
+            "topicID": topicID,
+            "cursor": cursor
+        ]
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.collectionVideos,
+                arguments: arguments,
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(FeedPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/user/self",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.collectionVideos,
+                arguments: arguments
+            )
+            let page = try JSONDecoder().decode(FeedPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    func fetchLibraryPage(
+        _ kind: DouyinLibraryKind,
+        cursor: String = "0"
+    ) async throws -> FeedPage {
+        try await prepare()
+        guard sessionCookies.isLoggedIn else {
+            throw DouyinClientError.actionDenied("请先登录抖音再查看\(kind.title)")
+        }
+        let secUid = kind == .likes ? try await fetchSelfSecUid() : ""
+        let arguments: [String: String] = [
+            "kind": kind.rawValue,
+            "cursor": cursor,
+            "secUid": secUid
+        ]
+
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.library,
+                arguments: arguments,
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(FeedPage.self, from: data)
+            try validateLibraryPage(page, kind: kind)
+            return page
+        } catch {
+            lastError = error
+        }
+
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.library,
+                arguments: arguments
+            )
+            let page = try JSONDecoder().decode(FeedPage.self, from: data)
+            try validateLibraryPage(page, kind: kind)
+            return page
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    private func fetchSelfSecUid() async throws -> String {
+        if let selfSecUidCache, !selfSecUidCache.isEmpty {
+            return selfSecUidCache
+        }
+        var lastError: Error?
+
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.selfSecUid,
+                arguments: [:],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            if let secUid = try decodeSelfSecUid(data, kind: .likes) {
+                selfSecUidCache = secUid
+                return secUid
+            }
+        } catch {
+            lastError = error
+        }
+
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.selfSecUid,
+                arguments: [:]
+            )
+            if let secUid = try decodeSelfSecUid(data, kind: .likes) {
+                selfSecUidCache = secUid
+                return secUid
+            }
+        } catch {
+            throw lastError ?? error
+        }
+
+        throw lastError ?? DouyinClientError.malformedResponse
+    }
+
+    func fetchSelfProfile() async throws -> FeedUserProfile {
+        try await prepare()
+        guard sessionCookies.isLoggedIn else {
+            throw DouyinClientError.actionDenied("请先登录抖音")
+        }
+        var lastError: Error?
+
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.selfProfile,
+                arguments: [:],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(AuthorProfilePage.self, from: data)
+            if let user = page.user {
+                selfSecUidCache = user.secUid
+                return user
+            }
+            lastError = page.status < 0
+                ? DouyinClientError.network(page.message ?? "账号资料请求失败")
+                : DouyinClientError.blocked(page.status)
+        } catch {
+            lastError = error
+        }
+
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.selfProfile,
+                arguments: [:]
+            )
+            let page = try JSONDecoder().decode(AuthorProfilePage.self, from: data)
+            guard let user = page.user else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            selfSecUidCache = user.secUid
+            return user
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    private func decodeSelfSecUid(
+        _ data: Data,
+        kind: DouyinLibraryKind
+    ) throws -> String? {
+        let response = try JSONDecoder().decode(DouyinSelfSecUidPage.self, from: data)
+        if response.code == 8 || (response.message ?? "").contains("未登录") {
+            throw DouyinClientError.actionDenied("请先登录抖音再查看\(kind.title)")
+        }
+        guard response.status == 200 else {
+            throw DouyinClientError.blocked(response.status)
+        }
+        let secUid = response.secUid.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !secUid.isEmpty else { return nil }
+        return secUid
+    }
+
+    private func validateLibraryPage(
+        _ page: FeedPage,
+        kind: DouyinLibraryKind
+    ) throws {
+        if page.message?.contains("未登录") == true {
+            throw DouyinClientError.actionDenied("请先登录抖音再查看\(kind.title)")
+        }
+        guard page.status == 200 else {
+            throw DouyinClientError.blocked(page.status)
+        }
+    }
+
     func fetchAuthorPosts(secUid: String, cursor: String = "0") async throws -> FeedPage {
         try await prepare()
         var nativeError: Error?
@@ -373,6 +1199,150 @@ final class DouyinClient: ObservableObject {
         } catch {
             throw nativeError ?? error
         }
+    }
+
+    func fetchRelatedVideos(for item: FeedItem) async throws -> FeedPage {
+        try await prepare()
+        let arguments = ["id": item.id]
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.relatedVideos,
+                arguments: arguments,
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(FeedPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/video/" + item.id,
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.relatedVideos,
+                arguments: arguments
+            )
+            let page = try JSONDecoder().decode(FeedPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    func fetchNotices(
+        group: DouyinNoticeGroup = .all,
+        maxTime: Double = 0
+    ) async throws -> DouyinNoticePage {
+        try await prepare()
+        guard sessionCookies.isLoggedIn else {
+            throw DouyinClientError.actionDenied("请先登录抖音再查看消息")
+        }
+        let arguments = [
+            "group": String(group.rawValue),
+            "maxTime": String(Int(maxTime))
+        ]
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.notices,
+                arguments: arguments,
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(DouyinNoticePage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/user/self",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.notices,
+                arguments: arguments
+            )
+            let page = try JSONDecoder().decode(DouyinNoticePage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    func fetchVideoDetail(id: String) async throws -> FeedItem {
+        try await prepare()
+        let arguments = ["id": id]
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.videoDetail,
+                arguments: arguments,
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            if let item = try Self.decodeVideoDetail(data) {
+                return item
+            }
+            lastError = DouyinClientError.malformedResponse
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/video/" + id,
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.videoDetail,
+                arguments: arguments
+            )
+            if let item = try Self.decodeVideoDetail(data) {
+                return item
+            }
+            throw DouyinClientError.malformedResponse
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    private nonisolated static func decodeVideoDetail(_ data: Data) throws -> FeedItem? {
+        let page = try JSONDecoder().decode(DouyinVideoDetailPage.self, from: data)
+        guard page.status == 200 else {
+            throw DouyinClientError.blocked(page.status)
+        }
+        guard let item = page.item, item.isPlayable else {
+            return nil
+        }
+        return item
     }
 
     func fetchAuthorProfile(secUid: String) async throws -> FeedUserProfile {
@@ -612,11 +1582,44 @@ final class DouyinClient: ObservableObject {
         try validateAction(data: data, status: status)
     }
 
+    func setWatchLater(_ item: FeedItem, included: Bool) async throws {
+        try requireLogin()
+        let payload: [String: Any] = included
+            ? [
+                "item_to_playinfo": [
+                    item.id: [
+                        "play_duration": 0,
+                        "loop_status": 0
+                    ]
+                ],
+                "action_type": 1
+            ]
+            : [
+                "remove_item_ids": [item.id],
+                "remove_type": 0
+            ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else {
+            throw DouyinClientError.malformedResponse
+        }
+        let path = included
+            ? "/aweme/v1/web/watchlater/upsert/"
+            : "/aweme/v1/web/watchlater/remove/"
+        let (data, status) = try await signedPost(
+            path: path,
+            extra: [],
+            body: body,
+            contentType: "application/x-www-form-urlencoded; charset=UTF-8",
+            referer: DouyinQueryBuilder.host + "/video/" + item.id
+        )
+        try validateAction(data: data, status: status)
+    }
+
     @discardableResult
     func publishComment(
         _ text: String,
         on item: FeedItem,
-        replyTo: String? = nil
+        replyTo: String? = nil,
+        replyToReplyID: String? = nil
     ) async throws -> CommentItem? {
         try requireLogin()
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -631,7 +1634,10 @@ final class DouyinClient: ObservableObject {
             ("comment_video_celltime", "0")
         ]
         if let replyTo, !replyTo.isEmpty {
-            form += [("reply_id", replyTo), ("reply_to_reply_id", "0")]
+            form += [
+                ("reply_id", replyTo),
+                ("reply_to_reply_id", replyToReplyID ?? "0")
+            ]
         }
         let (data, status) = try await signedPostForm(
             path: "/aweme/v1/web/comment/publish",
@@ -714,16 +1720,39 @@ final class DouyinClient: ObservableObject {
     }
 
     func reportWatch(_ item: FeedItem) async {
-        // Watch history needs a signed web-session write. This anonymous TV
-        // client deliberately skips it rather than sending an unverified write.
+        guard sessionCookies.isLoggedIn else { return }
+        guard let authorID = item.author.uid, !authorID.isEmpty else { return }
+        do {
+            let (data, status) = try await signedPostForm(
+                path: "/aweme/v1/web/history/write/",
+                extra: [],
+                form: [
+                    ("aweme_id", item.id),
+                    ("author_id", authorID),
+                    ("pre_item_seen", "0"),
+                    ("pre_item_id", "")
+                ],
+                referer: DouyinQueryBuilder.host + "/video/" + item.id
+            )
+            if status == 200 {
+                _ = try? JSONSerialization.jsonObject(with: data)
+            }
+        } catch {
+            // History reporting is best-effort and must not interrupt playback.
+        }
     }
 
     /// A deliberately narrow bridge. JavaScript cannot open URLs directly, set
-    /// browser cookies, inspect the DOM, or issue writes. It can only submit a
-    /// relative GET under `/aweme/`; this method adds the native signature and
-    /// sends it through URLSession.
+    /// browser cookies, inspect the DOM, or issue writes. It can submit signed
+    /// relative reads under `/aweme/`, including the one POST-shaped collection
+    /// listing endpoint; this method adds the native signature and URLSession transport.
     private func performScriptRequest(_ request: DouyinJSRequest) async -> DouyinJSResponse {
-        guard request.method == "GET" else {
+        let isGet = request.method == "GET"
+        let isCollectionRead = request.method == "POST"
+            && request.path.hasPrefix("/aweme/v1/web/aweme/listcollection/")
+        let isTranslationRead = request.method == "POST"
+            && request.path.hasPrefix("/aweme/v1/web/comment/translate/")
+        guard isGet || isCollectionRead || isTranslationRead else {
             return DouyinJSResponse(
                 status: -10,
                 body: "",
@@ -783,16 +1812,38 @@ final class DouyinClient: ObservableObject {
         }
 
         do {
-            let referer = request.headers["Referer"]
+            let requestReferer = request.headers["Referer"]
                 ?? request.headers["referer"]
-                ?? profileReferer(for: url)
+            let contextualReferer = profileReferer(for: url)
+                ?? videoReferer(for: url)
+                ?? relatedReferer(for: url)
                 ?? commentReferer(for: url)
-                ?? (host == "live.douyin.com" ? "https://live.douyin.com/" : DouyinQueryBuilder.host + "/")
+                ?? relationReferer(for: url)
+                ?? libraryReferer(for: url)
+            let fallbackReferer = host == "live.douyin.com"
+                ? "https://live.douyin.com/"
+                : DouyinQueryBuilder.host + "/"
+            let referer = requestReferer ?? contextualReferer ?? fallbackReferer
             var extraHeaders = request.headers
             let protectedRead = url.path.contains("/comment/")
                 || url.path.contains("/search/")
                 || url.path.contains("/follow/")
+                || url.path.contains("/user/following/list/")
+                || url.path.contains("/user/follower/list/")
                 || url.path.contains("/user/profile/")
+                || url.path.contains("/notice/")
+                || url.path.contains("/aweme/detail/")
+                || url.path.contains("/aweme/related/")
+                || url.path.contains("/aweme/favorite/")
+                || url.path.contains("/aweme/listcollection/")
+                || url.path.contains("/mix/listcollection/")
+                || url.path.contains("/mix/aweme/")
+                || url.path.contains("/series/collections/")
+                || url.path.contains("/series/aweme/")
+                || url.path.contains("/music/listcollection/")
+                || url.path.contains("/music/aweme/")
+                || url.path.contains("/history/read/")
+                || url.path.contains("/watchlater/list/")
                 || url.path == "/aweme/v1/web/aweme/post/"
             if protectedRead,
                !authorPostsRequest,
@@ -817,6 +1868,8 @@ final class DouyinClient: ObservableObject {
             let (data, response) = try await self.request(
                 url,
                 referer: referer,
+                method: request.method,
+                body: request.body?.data(using: .utf8),
                 headers: extraHeaders,
                 argus: protectedRead && !authorPostsRequest
             )
@@ -830,7 +1883,7 @@ final class DouyinClient: ObservableObject {
             if status != 200 || data.isEmpty {
                 let preview = String(decoding: data.prefix(160), as: UTF8.self)
                     .filter { !$0.isNewline }
-                print("[DouTV] GET \(url.path) status=\(status) bytes=\(data.count) preview=\(preview)")
+                print("[DouTV] \(request.method) \(url.path) status=\(status) bytes=\(data.count) preview=\(preview)")
             }
             #endif
             return DouyinJSResponse(
@@ -917,10 +1970,73 @@ final class DouyinClient: ObservableObject {
         return DouyinQueryBuilder.host + "/video/" + awemeID
     }
 
+    private func relatedReferer(for url: URL) -> String? {
+        guard
+            url.path == "/aweme/v1/web/aweme/related/",
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            let awemeID = components.queryItems?
+                .first(where: { $0.name == "aweme_id" })?
+                .value,
+            !awemeID.isEmpty
+        else {
+            return nil
+        }
+        return DouyinQueryBuilder.host + "/video/" + awemeID
+    }
+
+    private func videoReferer(for url: URL) -> String? {
+        guard
+            url.path == "/aweme/v1/web/aweme/detail/",
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            let awemeID = components.queryItems?
+                .first(where: { $0.name == "aweme_id" })?
+                .value,
+            !awemeID.isEmpty
+        else {
+            return nil
+        }
+        return DouyinQueryBuilder.host + "/video/" + awemeID
+    }
+
     private func profileReferer(for url: URL) -> String? {
         guard
             url.path == "/aweme/v1/web/user/profile/other/"
                 || url.path == "/aweme/v1/web/aweme/post/",
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            let secUid = components.queryItems?
+                .first(where: { $0.name == "sec_user_id" })?
+                .value,
+            !secUid.isEmpty
+        else {
+            return nil
+        }
+        return DouyinQueryBuilder.host + "/user/" + secUid
+    }
+
+    private func libraryReferer(for url: URL) -> String? {
+        guard
+            url.path == "/aweme/v1/web/aweme/favorite/"
+                || url.path == "/aweme/v1/web/aweme/listcollection/"
+                || url.path == "/aweme/v1/web/mix/listcollection/"
+                || url.path == "/aweme/v1/web/mix/aweme/"
+                || url.path == "/aweme/v1/web/series/collections/"
+                || url.path == "/aweme/v1/web/series/aweme/"
+                || url.path == "/aweme/v1/web/music/listcollection/"
+                || url.path == "/aweme/v1/web/music/aweme/"
+                || url.path == "/aweme/v1/web/notice/"
+                || url.path == "/aweme/v1/web/history/read/"
+                || url.path == "/aweme/v1/web/watchlater/list/"
+                || url.path == "/aweme/v1/web/user/profile/self/"
+        else {
+            return nil
+        }
+        return DouyinQueryBuilder.host + "/user/self"
+    }
+
+    private func relationReferer(for url: URL) -> String? {
+        guard
+            url.path == "/aweme/v1/web/user/following/list/"
+                || url.path == "/aweme/v1/web/user/follower/list/",
             let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
             let secUid = components.queryItems?
                 .first(where: { $0.name == "sec_user_id" })?
@@ -1004,6 +2120,22 @@ final class DouyinClient: ObservableObject {
         form: [(String, String)],
         referer: String
     ) async throws -> (Data, Int) {
+        try await signedPost(
+            path: path,
+            extra: extra,
+            body: Data(DouyinQueryBuilder.query(form).utf8),
+            contentType: "application/x-www-form-urlencoded; charset=UTF-8",
+            referer: referer
+        )
+    }
+
+    private func signedPost(
+        path: String,
+        extra: [(String, String)],
+        body: Data,
+        contentType: String,
+        referer: String
+    ) async throws -> (Data, Int) {
         guard let ticketHeaders = DouyinNativeTicket.headers(path: path) else {
             refreshAuthState()
             throw DouyinClientError.actionDenied("登录票据尚未就绪，请重新登录")
@@ -1012,10 +2144,10 @@ final class DouyinClient: ObservableObject {
             + extra
             + identityQueryItems()
         let query = DouyinQueryBuilder.query(pairs)
-        let formBody = DouyinQueryBuilder.query(form)
+        let bodyString = String(decoding: body, as: UTF8.self)
         let signature = DYABogus.sign(
             query: query,
-            form: formBody,
+            form: bodyString,
             userAgent: DouyinQueryBuilder.userAgent
         )
         let url = URL(
@@ -1023,13 +2155,13 @@ final class DouyinClient: ObservableObject {
                 + "&a_bogus=" + DouyinQueryBuilder.enc(signature)
         )!
         var headers = ticketHeaders
-        headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
+        headers["Content-Type"] = contentType
         headers["x-secsdk-csrf-token"] = "DOWNGRADE"
         let (data, response) = try await request(
             url,
             referer: referer,
             method: "POST",
-            body: Data(formBody.utf8),
+            body: body,
             headers: headers,
             argus: true
         )
@@ -1232,6 +2364,18 @@ final class DouyinCookieStore {
 
     var isLoggedIn: Bool {
         value("sessionid") != nil || value("sessionid_ss") != nil
+    }
+
+    /// A stable, non-reversible cache namespace. Raw session cookies never enter
+    /// cache keys or diagnostics.
+    var accountCacheScope: String {
+        let identity = ["sessionid", "sessionid_ss", "uid_tt"]
+            .compactMap { name in value(name).map { "\(name)=\($0)" } }
+            .sorted()
+            .joined(separator: "|")
+        guard !identity.isEmpty else { return "guest" }
+        let digest = SHA256.hash(data: Data(identity.utf8))
+        return digest.prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
     var header: String {
@@ -1597,6 +2741,98 @@ struct DouyinSearchPage: Decodable {
     }
 }
 
+private struct DouyinHotSearchPage: Decodable {
+    let status: Int
+    let items: [DouyinHotSearchWord]
+    let message: String?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case items
+        case message = "msg"
+    }
+}
+
+private struct DouyinSuggestionPage: Decodable {
+    let status: Int
+    let items: [String]
+    let message: String?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case items
+        case message = "msg"
+    }
+}
+
+private struct DouyinCommentEmojiPage: Decodable {
+    let status: Int
+    let items: [DouyinCommentEmoji]
+    let message: String?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case items
+        case message = "msg"
+    }
+}
+
+private struct DouyinTranslationPage: Decodable {
+    let status: Int
+    let code: Int?
+    let text: String?
+    let message: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case status
+        case code
+        case text
+        case message = "msg"
+    }
+}
+
+private struct DouyinVideoDetailPage: Decodable {
+    let status: Int
+    let item: FeedItem?
+    let message: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case status
+        case item
+        case message = "msg"
+    }
+}
+
+private struct DouyinDanmakuPage: Decodable {
+    let status: Int
+    let items: [DouyinDanmakuItem]
+    let message: String?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case items
+        case message = "msg"
+    }
+}
+
+private struct RawDanmakuPublishPage: Decodable {
+    let danmaku: RawDanmaku?
+    let danmakuID: FlexID?
+
+    enum CodingKeys: String, CodingKey {
+        case danmaku
+        case danmakuID = "danmaku_id"
+    }
+}
+
+private struct RawDanmaku: Decodable {
+    let danmakuID: FlexID?
+
+    enum CodingKeys: String, CodingKey {
+        case danmakuID = "danmaku_id"
+    }
+}
+
 struct DouyinFollowingPage: Decodable {
     let status: Int
     let items: [FeedItem]
@@ -1609,6 +2845,20 @@ struct DouyinFollowingPage: Decodable {
         case items
         case cursor
         case hasMore
+        case message = "msg"
+    }
+}
+
+private struct DouyinSelfSecUidPage: Decodable {
+    let status: Int
+    let code: Int?
+    let secUid: String
+    let message: String?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case code
+        case secUid
         case message = "msg"
     }
 }
@@ -1701,6 +2951,7 @@ struct DouyinLiveRoom: Identifiable, Decodable, Hashable {
     let avatar: String?
     let cover: String?
     let viewers: String
+    let likes: String?
     let hls: [String: String]
 
     var bestHLS: URL? {
@@ -1721,6 +2972,7 @@ struct DouyinLiveRoom: Identifiable, Decodable, Hashable {
             avatar: avatar,
             cover: cover,
             viewers: viewers,
+            likes: likes,
             hls: streams
         )
     }
@@ -2148,6 +3400,7 @@ private struct RawComment: Decodable {
     let replyCount: Int?
     let ip: String?
     let replyToName: String?
+    let images: [RawCommentImage]?
 
     enum CodingKeys: String, CodingKey {
         case id = "cid"
@@ -2158,6 +3411,7 @@ private struct RawComment: Decodable {
         case replyCount = "reply_comment_total"
         case ip = "ip_label"
         case replyToName = "reply_to_username"
+        case images = "image_list"
     }
 
     var commentItem: CommentItem? {
@@ -2171,8 +3425,30 @@ private struct RawComment: Decodable {
             time: createTime ?? 0,
             replies: replyCount ?? 0,
             ip: ip,
-            replyToName: replyToName
+            replyToName: replyToName,
+            images: images?.compactMap(\.bestURL).filter { !$0.isEmpty }
         )
+    }
+}
+
+private struct RawCommentImage: Decodable {
+    let medium: RawURLList?
+    let thumb: RawURLList?
+    let crop: RawURLList?
+    let origin: RawURLList?
+
+    enum CodingKeys: String, CodingKey {
+        case medium = "medium_url"
+        case thumb = "thumb_url"
+        case crop = "crop_url"
+        case origin = "origin_url"
+    }
+
+    var bestURL: String? {
+        medium?.firstURL
+            ?? thumb?.firstURL
+            ?? crop?.firstURL
+            ?? origin?.firstURL
     }
 }
 

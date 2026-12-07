@@ -25,20 +25,29 @@ struct TVRootView: View {
     @State private var selection: TVRootSection = .recommended
     @State private var navigationVisible = false
     @State private var suppressNavigationReopen = false
-    @State private var lastNavigationFocus: TVRootSection?
-    @FocusState private var navigationFocus: TVRootSection?
+    @State private var showPlaybackSettings = false
+    @State private var showAbout = false
+    @State private var lastNavigationFocus: TVNavigationFocus?
+    @FocusState private var navigationFocus: TVNavigationFocus?
+
+    private enum TVNavigationFocus: Hashable {
+        case profile
+        case section(TVRootSection)
+        case settings
+        case about
+    }
 
     private let navigationItems = [
         TVNavigationItem(section: .following, title: "关注", symbol: "person.2.fill"),
         TVNavigationItem(section: .recommended, title: "推荐", symbol: "play.rectangle.on.rectangle"),
         TVNavigationItem(section: .live, title: "直播", symbol: "dot.radiowaves.left.and.right"),
-        TVNavigationItem(section: .search, title: "搜索", symbol: "magnifyingglass"),
-        TVNavigationItem(section: .profile, title: "我的", symbol: "person.crop.circle")
+        TVNavigationItem(section: .search, title: "搜索", symbol: "magnifyingglass")
     ]
 
     var body: some View {
         ZStack {
             rootContent
+                .ignoresSafeArea(.container, edges: .horizontal)
                 .disabled(navigationVisible)
                 .allowsHitTesting(!navigationVisible)
                 .accessibilityHidden(navigationVisible)
@@ -64,6 +73,12 @@ struct TVRootView: View {
                 model.pauseForInactivity()
             }
         }
+        .sheet(isPresented: $showPlaybackSettings) {
+            TVMorePanel(model: model, isPresented: $showPlaybackSettings)
+        }
+        .sheet(isPresented: $showAbout) {
+            TVAboutPanel(isPresented: $showAbout)
+        }
     }
 
     @ViewBuilder
@@ -74,14 +89,16 @@ struct TVRootView: View {
                 model: model,
                 preferredFocusNamespace: rootFocusScope,
                 prefersDefaultFocus: true,
-                onShowNavigation: showNavigation
+                onShowNavigation: showNavigation,
+                onOpenRecommendations: { select(.recommended) }
             )
         case .recommended:
             TVFeedScreen(
                 model: model,
                 preferredFocusNamespace: rootFocusScope,
                 prefersDefaultFocus: true,
-                onShowNavigation: showNavigation
+                onShowNavigation: showNavigation,
+                onOpenRecommendations: { select(.recommended) }
             )
         case .live:
             TVLiveBrowserScreen(model: model, onShowNavigation: showNavigation)
@@ -92,67 +109,71 @@ struct TVRootView: View {
                 onShowNavigation: showNavigation
             )
         case .profile:
-            TVProfileScreen(model: model, onShowNavigation: showNavigation)
+            TVProfileScreen(
+                model: model,
+                onShowNavigation: showNavigation,
+                onOpenCurrentVideo: { select(.recommended) }
+            )
         }
     }
 
     private var navigationOverlay: some View {
         ZStack(alignment: .leading) {
-            Color.black.opacity(0.38)
+            Color.black.opacity(0.06)
                 .ignoresSafeArea()
 
             HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("DouTV")
-                            .font(.system(size: 36, weight: .bold, design: .rounded))
-                        Text("抖音短视频")
-                            .font(.system(size: 25, weight: .medium, design: .rounded))
-                            .foregroundStyle(TVDesign.secondaryText)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 26)
+                VStack(alignment: .leading, spacing: 0) {
+                    profileNavigationButton
 
-                    ForEach(navigationItems) { item in
-                        Button {
-                            select(item.section)
-                        } label: {
-                            HStack(spacing: 18) {
-                                Image(systemName: item.symbol)
-                                    .font(.system(size: 28, weight: .semibold))
-                                    .frame(width: 34)
-                                Text(item.title)
-                                    .font(.system(size: 29, weight: .semibold, design: .rounded))
-                                Spacer()
-                                if selection == item.section {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 21, weight: .bold))
-                                }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+                    Color.clear.frame(height: 24)
+
+                    VStack(spacing: 10) {
+                        ForEach(navigationItems) { item in
+                            sidebarNavigationButton(item)
                         }
-                        .buttonStyle(TVSidebarButtonStyle(isSelected: selection == item.section))
-                        .focusEffectDisabled()
-                        .focused($navigationFocus, equals: item.section)
-                        .accessibilityIdentifier("doutv.navigation.\(item.title)")
                     }
 
-                    Spacer(minLength: 40)
-                }
-                .padding(.horizontal, 38)
-                .padding(.top, 60)
-                .padding(.bottom, 54)
-                .frame(width: 430)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .background(.ultraThinMaterial)
-                .background(Color.black.opacity(0.58))
-                .overlay(alignment: .trailing) {
+                    Color.clear.frame(height: 24)
+
                     Rectangle()
-                        .fill(Color.white.opacity(0.12))
-                        .frame(width: 1)
+                        .fill(Color.white.opacity(0.14))
+                        .frame(height: 1)
+                        .accessibilityHidden(true)
+
+                    Color.clear.frame(height: 18)
+
+                    Text("工具")
+                        .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                        .foregroundStyle(TVDesign.secondaryText)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("doutv.sidebar.tools")
+
+                    Color.clear.frame(height: 8)
+
+                    settingsNavigationButton
+
+                    Color.clear.frame(height: 10)
+
+                    aboutNavigationButton
+
+                    Spacer(minLength: 44)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 28)
+                .padding(.bottom, 24)
+                .frame(width: TVDesign.sidebarWidth)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
+                .overlay {
+                    TVDesign.floatingPageShape
+                        .stroke(Color.clear, lineWidth: 0)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("主导航")
+                        .accessibilityIdentifier("doutv.sidebar.panel")
                 }
                 .focusSection()
-                .defaultFocus($navigationFocus, selection)
+                .defaultFocus($navigationFocus, navigationFocusTarget(for: selection))
                 .onChange(of: navigationFocus) { _, target in
                     if let target {
                         lastNavigationFocus = target
@@ -160,12 +181,145 @@ struct TVRootView: View {
                 }
                 .onExitCommand(perform: closeNavigation)
                 .transition(.move(edge: .leading).combined(with: .opacity))
+                .padding(.leading, TVDesign.sidebarOuterInset)
+                .padding(.vertical, TVDesign.sidebarOuterInset)
 
                 Spacer()
             }
+            .ignoresSafeArea()
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("doutv.sidebar")
+    }
+
+    private func sidebarNavigationButton(_ item: TVNavigationItem) -> some View {
+        Button {
+            select(item.section)
+        } label: {
+            HStack(spacing: 16) {
+                sidebarIcon(item.symbol)
+                Text(item.title)
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                Spacer(minLength: 0)
+            }
+            .frame(
+                maxWidth: .infinity,
+                minHeight: TVDesign.sidebarRowHeight,
+                alignment: .leading
+            )
+        }
+        .buttonStyle(TVSidebarButtonStyle(isSelected: selection == item.section))
+        .focusEffectDisabled()
+        .focused($navigationFocus, equals: .section(item.section))
+        .accessibilityIdentifier("doutv.navigation.\(item.title)")
+    }
+
+    private var profileNavigationButton: some View {
+        Button {
+            select(.profile)
+        } label: {
+            HStack(spacing: 14) {
+                TVRemoteImage(
+                    url: model.accountProfile?.avatar.flatMap(URL.init(string:))
+                ) {
+                    ZStack {
+                        LinearGradient(
+                            colors: [
+                                Color(red: 1.0, green: 0.46, blue: 0.68),
+                                Color(red: 1.0, green: 0.72, blue: 0.50)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        Image(systemName: model.isLoggedIn ? "person.fill" : "person")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(Color.black.opacity(0.78))
+                    }
+                }
+                .frame(width: 48, height: 48)
+                .clipShape(Circle())
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(model.isLoggedIn ? "我的抖音" : "登录抖音")
+                        .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                        .lineLimit(1)
+                    Text(model.isLoggedIn ? "已登录" : "未登录")
+                        .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                        .foregroundStyle(TVDesign.secondaryText)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .frame(
+                maxWidth: .infinity,
+                minHeight: TVDesign.sidebarProfileHeight,
+                alignment: .leading
+            )
+        }
+        .buttonStyle(TVSidebarButtonStyle(isSelected: selection == .profile))
+        .focusEffectDisabled()
+        .focused($navigationFocus, equals: .profile)
+        .accessibilityLabel(
+            model.isLoggedIn ? "我的抖音，已登录" : "登录抖音，未登录"
+        )
+        .accessibilityIdentifier("doutv.sidebar.profile")
+    }
+
+    private var settingsNavigationButton: some View {
+        Button(action: openPlaybackSettings) {
+            HStack(spacing: 16) {
+                sidebarIcon("gearshape.fill")
+                Text("设置")
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                Spacer(minLength: 0)
+            }
+            .frame(
+                maxWidth: .infinity,
+                minHeight: TVDesign.sidebarRowHeight,
+                alignment: .leading
+            )
+        }
+        .buttonStyle(TVSidebarButtonStyle(isSelected: false))
+        .focusEffectDisabled()
+        .focused($navigationFocus, equals: .settings)
+        .accessibilityHint("打开播放与观看设置")
+        .accessibilityIdentifier("doutv.sidebar.settings")
+    }
+
+    private var aboutNavigationButton: some View {
+        Button(action: openAbout) {
+            HStack(spacing: 16) {
+                sidebarIcon("info.circle.fill")
+                Text("关于")
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                Spacer(minLength: 0)
+            }
+            .frame(
+                maxWidth: .infinity,
+                minHeight: TVDesign.sidebarRowHeight,
+                alignment: .leading
+            )
+        }
+        .buttonStyle(TVSidebarButtonStyle(isSelected: false))
+        .focusEffectDisabled()
+        .focused($navigationFocus, equals: .about)
+        .accessibilityHint("查看版本与项目说明")
+        .accessibilityIdentifier("doutv.sidebar.about")
+    }
+
+    private func sidebarIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(
+                width: TVDesign.sidebarIconSize,
+                height: TVDesign.sidebarIconSize
+            )
+            .background(Color.black.opacity(0.58), in: Circle())
+            .overlay {
+                Circle()
+                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
+            }
     }
 
     private func showNavigation() {
@@ -175,8 +329,28 @@ struct TVRootView: View {
         }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(80))
-            navigationFocus = lastNavigationFocus ?? selection
+            navigationFocus = lastNavigationFocus ?? navigationFocusTarget(for: selection)
             resetFocus(in: rootFocusScope)
+        }
+    }
+
+    private func navigationFocusTarget(for section: TVRootSection) -> TVNavigationFocus {
+        section == .profile ? .profile : .section(section)
+    }
+
+    private func openPlaybackSettings() {
+        closeNavigation()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(260))
+            showPlaybackSettings = true
+        }
+    }
+
+    private func openAbout() {
+        closeNavigation()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(260))
+            showAbout = true
         }
     }
 
@@ -222,14 +396,15 @@ private struct TVSidebarButtonBody: View {
     var body: some View {
         configuration.label
             .foregroundStyle(isFocused ? Color.black : Color.white.opacity(isSelected ? 0.95 : 0.72))
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 16)
+            .frame(minHeight: TVDesign.sidebarRowHeight, alignment: .leading)
             .background(
                 isFocused
                     ? Color.white.opacity(0.94)
                     : Color.white.opacity(isSelected ? 0.11 : 0.001),
-                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                in: Capsule()
             )
-            .scaleEffect(isFocused ? 1.025 : 1)
+            .scaleEffect(isFocused ? 1.02 : 1)
             .shadow(color: isFocused ? .white.opacity(0.22) : .clear, radius: 14)
             .animation(.easeInOut(duration: 0.15), value: isFocused)
             .opacity(configuration.isPressed ? 0.82 : 1)

@@ -54,14 +54,13 @@ struct TVLivePlayerScreen: View {
                         room: activeRoom,
                         onClose: closeChat
                     )
-                    .frame(width: 560)
-                    .padding(.vertical, 40)
-                    .padding(.trailing, 42)
+                    .frame(width: TVDesign.liveChatPanelWidth)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                     .zIndex(3)
                 }
             }
         }
+        .ignoresSafeArea()
         .background(Color.black.ignoresSafeArea())
         .focusScope(liveFocusScope)
         .animation(.easeInOut(duration: 0.22), value: footerVisible)
@@ -113,7 +112,9 @@ struct TVLivePlayerScreen: View {
 
     private var playerCanvas: some View {
         ZStack {
-            Color.black
+            TVAmbientBackdrop(
+                coverURL: activeRoom.cover.flatMap(URL.init(string:))
+            )
 
             TVPlayerSurface(player: model.playback.player)
                 .ignoresSafeArea()
@@ -165,29 +166,39 @@ struct TVLivePlayerScreen: View {
     }
 
     private var playerFocusSurface: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .focusable(interactions: .activate)
-            .focusEffectDisabled()
-            .focused($focused, equals: .player)
-            .onTapGesture(perform: revealControls)
-            .onMoveCommand { direction in
-                switch direction {
-                case .up:
-                    openFooter()
-                case .left:
-                    seekLive(by: -LivePlayerRemoteRouter.seekInterval)
-                case .right:
-                    seekLive(by: LivePlayerRemoteRouter.seekInterval)
-                default:
-                    break
-                }
+        Button(action: revealControls) {
+            Color.clear
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(TVLivePlayerFocusButtonStyle())
+        .focused($focused, equals: .player)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
+        .onMoveCommand { direction in
+            switch direction {
+            case .up:
+                openFooter()
+            case .left:
+                seekLive(by: -LivePlayerRemoteRouter.seekInterval)
+            case .right:
+                seekLive(by: LivePlayerRemoteRouter.seekInterval)
+            default:
+                break
             }
-            .accessibilityAddTraits(.isButton)
-            .accessibilityLabel("直播播放器")
-            .accessibilityHint("向上浏览频道，左右在支持时移时快退快进，按选择键显示播放控件")
-            .accessibilityValue(livePlaybackAccessibilityValue)
-            .accessibilityIdentifier("doutv.live.player.surface")
+        }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("直播播放器")
+        .accessibilityHint("向上浏览频道，左右在支持时移时快退快进，按选择键显示播放控件")
+        .accessibilityValue(livePlaybackAccessibilityValue)
+        .accessibilityIdentifier("doutv.live.player.surface")
+    }
+
+    private struct TVLivePlayerFocusButtonStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .focusEffectDisabled()
+                .opacity(configuration.isPressed ? 0.98 : 1)
+        }
     }
 
     private var livePlaybackAccessibilityValue: String {
@@ -217,7 +228,7 @@ struct TVLivePlayerScreen: View {
                         .fill(.white)
                         .frame(width: 9, height: 9)
                     Text("LIVE")
-                        .font(.system(size: 25, weight: .heavy, design: .rounded))
+                        .font(.system(size: 25, weight: .heavy))
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16)
@@ -227,96 +238,97 @@ struct TVLivePlayerScreen: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(activeRoom.title.isEmpty ? "\(activeRoom.owner) 正在直播" : activeRoom.title)
-                        .font(.system(size: 31, weight: .semibold, design: .rounded))
+                        .font(.system(size: TVDesign.itemTitleSize, weight: .semibold))
                         .lineLimit(2)
                         .accessibilityIdentifier("doutv.live.player.title")
                     HStack(spacing: 12) {
                         Text(activeRoom.owner)
                         Label(activeRoom.viewers, systemImage: "person.2.fill")
+                        if let likes = activeRoom.likes, !likes.isEmpty {
+                            Label(likes, systemImage: "heart.fill")
+                        }
                     }
-                    .font(.system(size: 25, weight: .medium, design: .rounded))
+                    .font(.system(size: 25, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
                 }
                 .shadow(color: .black.opacity(0.8), radius: 8, y: 3)
 
                 Spacer()
             }
-            .padding(.horizontal, 64)
-            .padding(.top, 44)
+            .padding(.horizontal, TVDesign.contentInset)
+            .padding(.top, 60)
             Spacer()
         }
         .allowsHitTesting(false)
     }
 
     private var playerControls: some View {
-        ZStack {
-            VStack {
-                Spacer()
-                HStack(alignment: .bottom) {
-                    Spacer()
-
-                    VStack(spacing: 16) {
-                        liveActionButton(
-                            "聊天",
-                            symbol: "text.bubble.fill",
-                            focus: .chat,
-                            identifier: "doutv.live.chat.open"
-                        ) {
-                            openChat()
-                        }
-
-                        liveActionButton(
-                            "浏览频道",
-                            symbol: "rectangle.stack.fill",
-                            focus: .browse,
-                            identifier: "doutv.live.footer.open"
-                        ) {
-                            openFooter()
-                        }
-
-                        if model.playback.isBehindLive {
-                            liveActionButton(
-                                "回到直播",
-                                symbol: "dot.radiowaves.left.and.right",
-                                focus: .returnLive,
-                                identifier: "doutv.live.return"
-                            ) {
-                                model.seekToLiveEdge()
-                                model.showToast("已回到直播")
+        VStack {
+            Spacer()
+            HStack(alignment: .bottom, spacing: 32) {
+                if model.playback.playbackError == nil {
+                    Button {
+                        model.togglePlayback()
+                    } label: {
+                        Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 30, weight: .bold))
+                            .frame(width: 76, height: 76)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay {
+                                Circle().stroke(Color.white.opacity(0.5), lineWidth: 2)
                             }
+                    }
+                    .buttonStyle(TVLiveControlButtonStyle())
+                    .focused($focused, equals: .playPause)
+                    .onMoveCommand { direction in
+                        if direction == .up {
+                            openFooter()
+                        } else if direction == .right {
+                            focused = .chat
+                        } else if direction == .down {
+                            focused = .browse
                         }
                     }
+                    .accessibilityLabel(model.isPlaying ? "暂停直播" : "继续播放直播")
+                    .accessibilityIdentifier("doutv.live.playpause")
                 }
-                .padding(.horizontal, 64)
-                .padding(.bottom, 52)
-            }
 
-            if model.playback.playbackError == nil {
-                Button {
-                    model.togglePlayback()
-                } label: {
-                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 40, weight: .bold))
-                        .frame(width: 92, height: 92)
-                        .background(.ultraThinMaterial, in: Circle())
-                        .overlay {
-                            Circle().stroke(Color.white.opacity(0.5), lineWidth: 2)
-                        }
-                }
-                .buttonStyle(TVLiveControlButtonStyle())
-                .focused($focused, equals: .playPause)
-                .onMoveCommand { direction in
-                    if direction == .up {
+                Spacer()
+
+                VStack(spacing: 16) {
+                    liveActionButton(
+                        "聊天",
+                        symbol: "text.bubble.fill",
+                        focus: .chat,
+                        identifier: "doutv.live.chat.open"
+                    ) {
+                        openChat()
+                    }
+
+                    liveActionButton(
+                        "浏览频道",
+                        symbol: "rectangle.stack.fill",
+                        focus: .browse,
+                        identifier: "doutv.live.footer.open"
+                    ) {
                         openFooter()
-                    } else if direction == .right {
-                        focused = .chat
-                    } else if direction == .down {
-                        focused = .browse
+                    }
+
+                    if model.playback.isBehindLive {
+                        liveActionButton(
+                            "回到直播",
+                            symbol: "dot.radiowaves.left.and.right",
+                            focus: .returnLive,
+                            identifier: "doutv.live.return"
+                        ) {
+                            model.seekToLiveEdge()
+                            model.showToast("已回到直播")
+                        }
                     }
                 }
-                .accessibilityLabel(model.isPlaying ? "暂停直播" : "继续播放直播")
-                .accessibilityIdentifier("doutv.live.playpause")
             }
+            .padding(.horizontal, TVDesign.contentInset)
+            .padding(.bottom, 60)
         }
     }
 
@@ -329,9 +341,9 @@ struct TVLivePlayerScreen: View {
     ) -> some View {
         Button(action: action) {
             Label(title, systemImage: symbol)
-                .font(.system(size: 25, weight: .semibold, design: .rounded))
+                .font(.system(size: TVDesign.bodySize, weight: .semibold))
                 .padding(.horizontal, 24)
-                .frame(minWidth: 250, minHeight: 68)
+                .frame(minWidth: 220, minHeight: 64)
                 .background(.ultraThinMaterial, in: Capsule())
         }
         .buttonStyle(TVLiveControlButtonStyle())
@@ -339,6 +351,8 @@ struct TVLivePlayerScreen: View {
         .onMoveCommand { direction in
             if direction == .up {
                 openFooter()
+            } else if direction == .left {
+                focused = .playPause
             }
         }
         .accessibilityIdentifier(identifier)
@@ -350,9 +364,9 @@ struct TVLivePlayerScreen: View {
                 .font(.system(size: 48, weight: .semibold))
                 .foregroundStyle(.orange)
             Text("直播加载失败")
-                .font(.system(size: 38, weight: .bold, design: .rounded))
+                .font(.system(size: TVDesign.titleSize, weight: .bold))
             Text(message)
-                .font(.system(size: 25, weight: .medium, design: .rounded))
+                .font(.system(size: 25, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 720)
@@ -400,7 +414,7 @@ struct TVLivePlayerScreen: View {
                 }
                 Spacer()
             }
-            .padding(.horizontal, 64)
+            .padding(.horizontal, TVDesign.contentInset)
             .padding(.top, 20)
 
             ScrollViewReader { proxy in
@@ -433,7 +447,7 @@ struct TVLivePlayerScreen: View {
                             .accessibilityIdentifier("doutv.live.footer.room.\(channel.id)")
                         }
                     }
-                    .padding(.horizontal, 64)
+                    .padding(.horizontal, TVDesign.contentInset)
                     .padding(.vertical, 12)
                 }
                 .scrollIndicators(.hidden)
@@ -446,7 +460,8 @@ struct TVLivePlayerScreen: View {
                 }
             }
         }
-        .background(.black.opacity(0.84))
+        .background(.ultraThinMaterial)
+        .background(.black.opacity(0.58))
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(Color.white.opacity(0.12))
@@ -460,7 +475,7 @@ struct TVLivePlayerScreen: View {
             Image(systemName: text.hasPrefix("快退") ? "gobackward.10" : "goforward.10")
                 .font(.system(size: 40, weight: .semibold))
             Text(text)
-                .font(.system(size: 25, weight: .semibold, design: .rounded))
+                .font(.system(size: 25, weight: .semibold))
         }
         .padding(.horizontal, 32)
         .padding(.vertical, 20)
@@ -616,12 +631,21 @@ private struct TVLiveFooterCard: View {
             }
 
             Text(room.title.isEmpty ? room.owner : room.title)
-                .font(.system(size: 25, weight: .semibold, design: .rounded))
+                .font(.system(size: TVDesign.bodySize, weight: .semibold))
                 .lineLimit(1)
                 .frame(width: 287, alignment: .leading)
 
-            Text("\(room.owner) · \(room.viewers)")
-                .font(.system(size: 25, weight: .medium, design: .rounded))
+            Text(
+                [
+                    room.owner,
+                    room.viewers,
+                    room.likes.map { "\($0) 赞" }
+                ]
+                .compactMap { $0 }
+                .filter { !$0.isEmpty }
+                .joined(separator: " · ")
+            )
+                .font(.system(size: 25, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
                 .lineLimit(1)
         }
@@ -640,7 +664,6 @@ struct TVLiveChatPanel: View {
     @State private var showLogin = false
 
     private enum ChatFocus: Hashable {
-        case close
         case input
         case reaction(String)
         case message(String)
@@ -657,14 +680,10 @@ struct TVLiveChatPanel: View {
             quickReactions
             composerTrigger
         }
-        .background(.ultraThinMaterial)
-        .background(Color.black.opacity(0.62))
-        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .stroke(Color.white.opacity(0.14), lineWidth: 1)
-        }
+        .tvFrostedPanel(shape: TVDesign.sidePanelShape, elevated: false)
         .focusSection()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("doutv.live.chat.panel")
         .onExitCommand(perform: onClose)
         .defaultFocus($focused, .input)
         .sheet(isPresented: $showComposer) {
@@ -684,26 +703,15 @@ struct TVLiveChatPanel: View {
                     .font(.system(size: TVDesign.titleSize, weight: .bold))
                     .accessibilityIdentifier("doutv.live.chat.title")
                 Text(room.title.isEmpty ? room.owner : room.title)
-                    .font(.system(size: 25, weight: .medium, design: .rounded))
+                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
                     .lineLimit(1)
             }
             Spacer()
-            Button {
-                onClose()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 22, weight: .bold))
-                    .frame(width: 58, height: 58)
-                    .background(.white.opacity(0.1), in: Circle())
-            }
-            .buttonStyle(TVLiveControlButtonStyle())
-            .focused($focused, equals: .close)
-            .accessibilityLabel("关闭直播聊天")
-            .accessibilityIdentifier("doutv.live.chat.close")
         }
-        .padding(.horizontal, 30)
-        .padding(.vertical, 24)
+        .padding(.horizontal, TVDesign.panelHeaderInset)
+        .padding(.top, TVDesign.panelTopInset)
+        .padding(.bottom, TVDesign.panelSectionSpacing)
     }
 
     private var messageList: some View {
@@ -713,9 +721,9 @@ struct TVLiveChatPanel: View {
                     Image(systemName: "text.bubble")
                         .font(.system(size: 44, weight: .light))
                     Text("聊天会显示在这里")
-                        .font(.system(size: 29, weight: .medium, design: .rounded))
+                        .font(.system(size: TVDesign.bodySize, weight: .medium))
                     Text("可以先发一条快捷互动")
-                        .font(.system(size: 25, weight: .medium, design: .rounded))
+                        .font(.system(size: TVDesign.secondarySize, weight: .medium))
                         .foregroundStyle(TVDesign.secondaryText)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -723,30 +731,16 @@ struct TVLiveChatPanel: View {
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         ForEach(model.liveChatMessages) { message in
-                            Button {} label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack {
-                                        Text(message.author)
-                                            .font(.system(size: 25, weight: .semibold, design: .rounded))
-                                            .foregroundStyle(message.isOwn ? TVDesign.accent : Color.white.opacity(0.66))
-                                        Spacer()
-                                    }
-                                    Text(message.text)
-                                        .font(.system(size: 25, weight: .medium, design: .rounded))
-                                        .multilineTextAlignment(.leading)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 14)
-                                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))
-                            }
-                            .buttonStyle(TVLiveChatRowStyle())
+                            chatMessageRow(message)
+                            .focusable()
+                            .focusEffectDisabled()
                             .focused($focused, equals: .message(message.id))
                             .accessibilityLabel("\(message.author)：\(message.text)")
+                            .accessibilityAddTraits(.isStaticText)
                             .accessibilityIdentifier("doutv.live.chat.message")
                         }
                     }
-                    .padding(.horizontal, 22)
+                    .padding(.horizontal, TVDesign.panelContentInset)
                     .padding(.vertical, 18)
                 }
                 .focusSection()
@@ -754,12 +748,44 @@ struct TVLiveChatPanel: View {
         }
     }
 
+    private func chatMessageRow(_ message: LiveChatMessage) -> some View {
+        let isFocused = focused == .message(message.id)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(message.author)
+                .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                .foregroundStyle(
+                    message.isOwn
+                        ? TVDesign.accent
+                        : Color.white.opacity(0.72)
+                )
+            Text(message.text)
+                .font(.system(size: TVDesign.bodySize, weight: .medium))
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .background(
+            isFocused ? Color.white.opacity(0.14) : Color.white.opacity(0.05),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(
+                    isFocused ? Color.white : Color.white.opacity(0.06),
+                    lineWidth: isFocused ? 2 : 1
+                )
+        }
+        .scaleEffect(isFocused ? 1.015 : 1)
+        .animation(.easeOut(duration: 0.14), value: isFocused)
+    }
+
     private var quickReactions: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("快捷互动")
-                .font(.system(size: 25, weight: .semibold, design: .rounded))
+                .font(.system(size: TVDesign.secondarySize, weight: .semibold))
                 .foregroundStyle(TVDesign.secondaryText)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, TVDesign.panelContentInset)
 
             LazyVGrid(
                 columns: [GridItem(.flexible()), GridItem(.flexible())],
@@ -770,15 +796,15 @@ struct TVLiveChatPanel: View {
                         send(reaction)
                     } label: {
                         Text(reaction)
-                            .font(.system(size: 25, weight: .semibold, design: .rounded))
-                            .frame(maxWidth: .infinity, minHeight: 62)
+                            .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 68)
                     }
                     .buttonStyle(TVLiveChatReactionStyle())
                     .focused($focused, equals: .reaction(reaction))
                     .accessibilityIdentifier("doutv.live.chat.reaction")
                 }
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, TVDesign.panelContentInset)
         }
         .padding(.vertical, 14)
     }
@@ -787,7 +813,7 @@ struct TVLiveChatPanel: View {
         VStack(spacing: 10) {
             if let error = model.liveChatError, !error.isEmpty {
                 Text(error)
-                    .font(.system(size: 25, weight: .medium, design: .rounded))
+                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
                     .foregroundStyle(.orange)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -806,7 +832,7 @@ struct TVLiveChatPanel: View {
                         ProgressView().controlSize(.small)
                     }
                 }
-                .font(.system(size: 25, weight: .medium, design: .rounded))
+                .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity, minHeight: 72)
                 .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
@@ -815,7 +841,7 @@ struct TVLiveChatPanel: View {
             .focused($focused, equals: .input)
             .accessibilityIdentifier("doutv.live.chat.compose")
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, TVDesign.panelContentInset)
         .padding(.vertical, 20)
     }
 
@@ -841,7 +867,6 @@ private struct TVLiveChatComposer: View {
     private enum Field: Hashable {
         case draft
         case send
-        case close
     }
 
     var body: some View {
@@ -853,27 +878,16 @@ private struct TVLiveChatComposer: View {
                         Text("发送直播评论")
                             .font(.system(size: TVDesign.titleSize, weight: .bold))
                         Text(room.title.isEmpty ? room.owner : room.title)
-                            .font(.system(size: 25, weight: .medium, design: .rounded))
+                            .font(.system(size: TVDesign.secondarySize, weight: .medium))
                             .foregroundStyle(TVDesign.secondaryText)
                     }
                     Spacer()
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 22, weight: .bold))
-                            .frame(width: 58, height: 58)
-                            .background(.white.opacity(0.1), in: Circle())
-                    }
-                    .buttonStyle(TVLiveControlButtonStyle())
-                    .focused($focused, equals: .close)
-                    .accessibilityLabel("关闭直播评论输入")
                 }
 
                 TextField("写点什么…", text: $draft, axis: .vertical)
                     .lineLimit(2...5)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 29, weight: .medium, design: .rounded))
+                    .font(.system(size: TVDesign.bodySize, weight: .medium))
                     .padding(22)
                     .frame(minHeight: 130, alignment: .topLeading)
                     .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 22))
@@ -882,13 +896,13 @@ private struct TVLiveChatComposer: View {
 
                 if let error = model.liveChatError, !error.isEmpty {
                     Text(error)
-                        .font(.system(size: 25, weight: .medium, design: .rounded))
+                        .font(.system(size: TVDesign.secondarySize, weight: .medium))
                         .foregroundStyle(.orange)
                 }
 
                 HStack {
                     Text("登录状态与推荐流共用")
-                        .font(.system(size: 25, weight: .medium, design: .rounded))
+                        .font(.system(size: TVDesign.secondarySize, weight: .medium))
                         .foregroundStyle(TVDesign.secondaryText)
                     Spacer()
                     Button {
@@ -914,11 +928,14 @@ private struct TVLiveChatComposer: View {
                     .accessibilityIdentifier("doutv.live.chat.send")
                 }
             }
-            .padding(46)
-            .frame(maxWidth: 1_080)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+            .padding(32)
+            .frame(width: 900)
+            .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
         }
         .defaultFocus($focused, .draft)
+        .onExitCommand {
+            dismiss()
+        }
         .task {
             try? await Task.sleep(for: .milliseconds(260))
             focused = .draft

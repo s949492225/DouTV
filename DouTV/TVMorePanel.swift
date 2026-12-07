@@ -15,13 +15,12 @@ struct TVMorePanel: View {
         case mute
         case autoplay
         case refresh
-        case close
     }
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.94).ignoresSafeArea()
-            VStack(spacing: 34) {
+            Color.black.opacity(0.9).ignoresSafeArea()
+            VStack(spacing: 28) {
                 Text("播放设置")
                     .font(.system(size: TVDesign.titleSize, weight: .bold))
 
@@ -32,12 +31,12 @@ struct TVMorePanel: View {
                         } label: {
                             VStack(spacing: 6) {
                                 Text(rate == 1 ? "正常" : String(format: "%g×", rate))
-                                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
                                 if model.playbackRate == rate {
                                     Circle().fill(TVDesign.accent).frame(width: 7, height: 7)
                                 }
                             }
-                            .frame(width: 150, height: 100)
+                            .frame(width: 132, height: 84)
                             .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 20))
                         }
                         .buttonStyle(TVFocusedButtonStyle())
@@ -68,7 +67,7 @@ struct TVMorePanel: View {
                         .focused($focused, equals: .seekForward)
                         .accessibilityIdentifier("doutv.seek.forward")
                     }
-                    .frame(width: 654)
+                    .frame(width: 600)
 
                     HStack(spacing: 14) {
                         Button {
@@ -95,7 +94,7 @@ struct TVMorePanel: View {
                         .focused($focused, equals: .next)
                         .accessibilityIdentifier("doutv.short.next")
                     }
-                    .frame(width: 654)
+                    .frame(width: 600)
 
                     HStack(spacing: 14) {
                         Button {
@@ -124,39 +123,112 @@ struct TVMorePanel: View {
                         .focused($focused, equals: .autoplay)
                         .accessibilityIdentifier("doutv.autoplay")
                     }
-                    .frame(width: 654)
+                    .frame(width: 600)
 
                     Button {
                         dismiss()
                         Task { await model.refresh() }
                     } label: {
                         Label("刷新推荐", systemImage: "arrow.clockwise")
-                            .frame(width: 320)
+                            .frame(width: 280)
                     }
                     .buttonStyle(TVMoreActionButtonStyle())
                     .focused($focused, equals: .refresh)
                     .accessibilityIdentifier("doutv.more.refresh")
-
-                    Button {
-                        isPresented = false
-                        dismiss()
-                    } label: {
-                        Label("关闭", systemImage: "xmark")
-                            .frame(width: 320)
-                    }
-                    .buttonStyle(TVMoreActionButtonStyle())
-                    .focused($focused, equals: .close)
-                    .accessibilityIdentifier("doutv.more.close")
                 }
             }
-            .padding(54)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 34, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 34, style: .continuous)
-                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
-            }
+            .padding(32)
+            .frame(width: 920)
+            .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
+            .padding(TVDesign.floatingPageInset)
         }
         .defaultFocus($focused, .speed(1))
+        .onExitCommand {
+            isPresented = false
+            dismiss()
+        }
+        .overlay {
+            Color.clear
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("播放设置")
+                .accessibilityIdentifier("doutv.more.panel")
+        }
+    }
+}
+
+struct TVAboutPanel: View {
+    @Binding var isPresented: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.82).ignoresSafeArea()
+
+            VStack(alignment: .leading, spacing: 28) {
+                HStack(spacing: 24) {
+                    Image(systemName: "play.rectangle.on.rectangle.fill")
+                        .font(.system(size: 54, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 112, height: 112)
+                        .background(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.16, green: 0.56, blue: 0.70),
+                                    Color(red: 0.92, green: 0.18, blue: 0.48)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        )
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("DouTV")
+                            .font(.system(size: TVDesign.heroSize, weight: .bold))
+                        Text("版本 \(appVersion)")
+                            .font(.system(size: TVDesign.bodySize, weight: .medium))
+                            .foregroundStyle(TVDesign.secondaryText)
+                    }
+                }
+
+                Text("DouDuo 默认体验的独立 tvOS 客户端")
+                    .font(.system(size: TVDesign.itemTitleSize, weight: .semibold))
+
+                Text("关注 · 推荐 · 直播 · 我的")
+                    .font(.system(size: TVDesign.bodySize, weight: .medium))
+                    .foregroundStyle(TVDesign.secondaryText)
+
+                Rectangle()
+                    .fill(Color.white.opacity(0.12))
+                    .frame(height: 1)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("非官方客户端，仅供 Apple TV 侧载。内容与接口归原服务方所有。")
+                    Text("作者页爬取运行时：AppleTVWebViewKit（MIT License）。")
+                }
+                .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                .foregroundStyle(TVDesign.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+
+            }
+            .padding(32)
+            .frame(width: 960, alignment: .leading)
+            .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
+            .padding(TVDesign.floatingPageInset)
+        }
+        .onExitCommand {
+            isPresented = false
+            dismiss()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("doutv.about.panel")
+    }
+
+    private var appVersion: String {
+        Bundle.main.object(
+            forInfoDictionaryKey: "CFBundleShortVersionString"
+        ) as? String ?? "0.2.3"
     }
 }
 
@@ -172,8 +244,8 @@ private struct TVMoreActionButtonBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
-            .frame(minHeight: 72)
+            .font(.system(size: TVDesign.bodySize, weight: .semibold))
+            .frame(minHeight: 64)
             .background(
                 isFocused ? Color.white.opacity(0.2) : Color.white.opacity(0.08),
                 in: RoundedRectangle(cornerRadius: 18)

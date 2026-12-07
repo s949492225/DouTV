@@ -45,18 +45,28 @@ struct TVLiveBrowserScreen: View {
 
     private var browser: some View {
         ZStack {
+            TVAmbientBackdrop(
+                coverURL: (model.currentLiveRoom ?? model.liveRooms.first)?
+                    .cover
+                    .flatMap(URL.init(string:))
+            )
+
+            Color.black.opacity(0.42)
+                .ignoresSafeArea()
+
             LinearGradient(
                 colors: [
-                    Color(red: 0.07, green: 0.08, blue: 0.11),
-                    Color(red: 0.025, green: 0.03, blue: 0.045)
+                    Color.black.opacity(0.10),
+                    Color.black.opacity(0.32),
+                    Color.black.opacity(0.76)
                 ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+                startPoint: .top,
+                endPoint: .bottom
             )
             .ignoresSafeArea()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 42) {
+                VStack(alignment: .leading, spacing: TVDesign.pageSectionSpacing) {
                     browserHeader
 
                     if model.liveRoomsLoading, model.liveRooms.isEmpty {
@@ -70,10 +80,8 @@ struct TVLiveBrowserScreen: View {
                         allRoomsGrid
                     }
                 }
-                .padding(.horizontal, 72)
-                .padding(.top, 54)
-                .padding(.bottom, 80)
-                .frame(maxWidth: 1_680, alignment: .leading)
+                .tvPagePadding()
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.hidden)
         }
@@ -89,7 +97,7 @@ struct TVLiveBrowserScreen: View {
         HStack(alignment: .bottom, spacing: 28) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("正在直播")
-                    .font(.system(size: 58, weight: .bold, design: .rounded))
+                    .font(.system(size: TVDesign.heroSize, weight: .bold))
                     .accessibilityIdentifier("doutv.live.browser.title")
             }
             Spacer()
@@ -110,7 +118,7 @@ struct TVLiveBrowserScreen: View {
     private var featuredShelf: some View {
         VStack(alignment: .leading, spacing: 22) {
             Text("热门推荐")
-                .font(.system(size: 48, weight: .bold, design: .rounded))
+                .font(.system(size: TVDesign.sectionTitleSize, weight: .bold))
 
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 24) {
@@ -120,8 +128,8 @@ struct TVLiveBrowserScreen: View {
                         } label: {
                             TVLiveRoomCard(
                                 room: room,
-                                width: 430,
-                                imageHeight: 242,
+                                width: 390,
+                                imageHeight: 220,
                                 isCurrent: model.currentLiveRoom?.id == room.id
                             )
                         }
@@ -142,7 +150,7 @@ struct TVLiveBrowserScreen: View {
     private var allRoomsGrid: some View {
         VStack(alignment: .leading, spacing: 22) {
             Text("全部直播")
-                .font(.system(size: 48, weight: .bold, design: .rounded))
+                .font(.system(size: TVDesign.sectionTitleSize, weight: .bold))
 
             LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 30) {
                 ForEach(model.liveRooms) { room in
@@ -152,7 +160,7 @@ struct TVLiveBrowserScreen: View {
                         TVLiveRoomCard(
                             room: room,
                             width: nil,
-                            imageHeight: 252,
+                            imageHeight: 226,
                             isCurrent: model.currentLiveRoom?.id == room.id
                         )
                     }
@@ -173,7 +181,7 @@ struct TVLiveBrowserScreen: View {
                 .controlSize(.large)
                 .tint(.white)
             Text("正在发现直播频道")
-                .font(.system(size: 29, weight: .medium, design: .rounded))
+                .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
         }
         .frame(maxWidth: .infinity, minHeight: 640)
@@ -185,9 +193,9 @@ struct TVLiveBrowserScreen: View {
             Image(systemName: "wifi.exclamationmark")
                 .font(.system(size: 56, weight: .light))
             Text("暂时无法加载直播")
-                .font(.system(size: 38, weight: .bold, design: .rounded))
+                .font(.system(size: TVDesign.titleSize, weight: .bold))
             Text(message)
-                .font(.system(size: 29, weight: .medium, design: .rounded))
+                .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 780)
@@ -273,7 +281,7 @@ private struct TVLiveRoomCard: View {
                         Spacer()
                         if isCurrent {
                             Label("正在观看", systemImage: "play.fill")
-                                .font(.system(size: 25, weight: .semibold, design: .rounded))
+                                .font(.system(size: 25, weight: .semibold))
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 9)
                                 .background(.black.opacity(0.72), in: Capsule())
@@ -284,7 +292,7 @@ private struct TVLiveRoomCard: View {
                     HStack {
                         Spacer()
                         Label(room.viewers, systemImage: "person.2.fill")
-                            .font(.system(size: 25, weight: .semibold, design: .rounded))
+                            .font(.system(size: 25, weight: .semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
                             .background(.black.opacity(0.64), in: Capsule())
@@ -301,21 +309,16 @@ private struct TVLiveRoomCard: View {
             }
 
             Text(room.title.isEmpty ? "\(room.owner) 正在直播" : room.title)
-                .font(.system(size: 31, weight: .semibold, design: .rounded))
+                .font(.system(size: TVDesign.itemTitleSize, weight: .semibold))
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(room.owner)
-                .font(.system(size: 25, weight: .medium, design: .rounded))
+                .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
                 .lineLimit(1)
         }
-        .padding(14)
         .frame(width: width, alignment: .leading)
-        .background(
-            Color.white.opacity(isCurrent ? 0.1 : 0.05),
-            in: RoundedRectangle(cornerRadius: 30, style: .continuous)
-        )
     }
 
     @ViewBuilder
@@ -391,12 +394,13 @@ struct TVLiveSecondaryButtonStyle: ButtonStyle {
 private struct TVLiveSecondaryButtonBody: View {
     let configuration: ButtonStyleConfiguration
     @Environment(\.isFocused) private var isFocused
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         configuration.label
-            .font(.system(size: 25, weight: .semibold, design: .rounded))
+            .font(.system(size: TVDesign.bodySize, weight: .semibold))
             .padding(.horizontal, 28)
-            .frame(minHeight: 68)
+            .frame(minHeight: 72)
             .background(
                 isFocused ? Color.white.opacity(0.25) : Color.white.opacity(0.09),
                 in: Capsule()
@@ -409,6 +413,10 @@ private struct TVLiveSecondaryButtonBody: View {
             }
             .scaleEffect(isFocused ? 1.05 : 1)
             .animation(.easeInOut(duration: 0.15), value: isFocused)
-            .opacity(configuration.isPressed ? 0.8 : 1)
+            .opacity(
+                isEnabled
+                    ? (configuration.isPressed ? 0.8 : 1)
+                    : 0.42
+            )
     }
 }

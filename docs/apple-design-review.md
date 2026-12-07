@@ -10,15 +10,15 @@
 
 ## Summary
 
-The interface is content-first and now has a coherent two-state remote model: video focus pages and seeks, while button focus only navigates controls. The review found no remaining critical accessibility issue after removing invisible focus targets and isolating live playback. Several larger type styles and hit areas were raised to TV viewing distances. The design's signature is the portrait video floating in a color-derived ambient field, with a quiet action rail and no permanent comment overlay.
+The interface is content-first and now has a coherent two-state remote model: video focus pages and seeks, while button focus only navigates controls. The review found no remaining critical accessibility issue after removing invisible focus targets and isolating live playback. Several larger type styles and hit areas were raised to TV viewing distances. The direct visual reference is Apple's TV app: smoked-glass navigation, monochrome utility controls, a white-capsule focused row, editorial headings, and cinematic shelves. The design's signature is the portrait video floating in a color-derived ambient field, with a quiet action rail and no permanent comment overlay.
 
 ## Improvements applied
 
-### High: text was below the 10-foot reading floor
+### High: text was below the Apple TV reading floor
 
-Several utility labels were 13-22 pt, including action counts, comment metadata, search hints, and progress labels. `accessibility.md > Vision` calls for legible type and sufficient contrast, while the canonical tvOS contract requires 25 pt secondary labels and 29 pt body text.
+Several utility labels were 13-22 pt, including action counts, comment metadata, search hints, and progress labels. `accessibility.md > Vision` calls for legible type and sufficient contrast, while the canonical tvOS contract now uses a restrained Apple TV scale that avoids oversized phone-style type.
 
-**Applied:** introduced shared 25/29/48 pt tvOS tokens and raised feed actions, comments, search, login, playback settings, live cards, and input labels to those tiers. SF system type now carries controls and utility copy instead of a second rounded display voice.
+**Applied:** introduced shared 21/25/36/44 pt tvOS tokens and raised feed actions, comments, search, login, playback settings, live cards, and input labels to those tiers. SF system type now carries controls and utility copy instead of a second rounded display voice.
 
 ### High: focus geometry could escape to the system sidebar
 
@@ -30,7 +30,7 @@ On a full-screen video surface, an upward move could select the TabView sidebar 
 
 The action rail used approximately 71 x 99 pt focus targets. `accessibility.md > Mobility` emphasizes sufficiently sized controls and spacing, and the canonical tvOS spec recommends 250 x 150 pt for important focus targets.
 
-**Applied:** the media action rail uses compact 180 x 112 pt targets with 10 pt separation and a 180 pt rail width. This stays well above the general Apple control minimum while preventing the controls from overpowering full-screen video.
+**Applied:** the media action rail uses compact 160 x 96 pt targets with 10 pt separation and a 160 pt rail width. This stays well above the general Apple control minimum while preventing the controls from overpowering full-screen video.
 
 Source videos can contain their own white caption cards or embedded phone UI. The action rail therefore sits on a dedicated dark control scrim with a subtle border, so app-owned controls never visually merge with arbitrary content layers.
 
@@ -40,7 +40,7 @@ Source videos can contain their own white caption cards or embedded phone UI. Th
 
 **Applied:** metadata is grouped in a bottom information band and capped at 60% of screen width with explicit line spacing and directional text shadow, without a rectangular title card. The action rail is anchored to the 60 pt trailing safe margin, and the progress line spans the full screen with the same 60 pt leading/trailing inset.
 
-Search has moved to top-level sidebar navigation, and the former vague “More” entry is now “Settings” inside Profile. The video action rail is ordered as Author, Like, Collect, and Comment; the rail avatar has no visible name, and selecting it opens an author detail panel.
+Search has moved to top-level sidebar navigation. Playback settings now sit in a dedicated first-level utility entry after the content modes because rate, seeking, mute, loop, and refresh are used during viewing; they are separated from content navigation and never appear in the video action rail. The video action rail is ordered as Author, Like, Collect, and Comment; the rail avatar has no visible name, and selecting it opens an author detail panel.
 
 The active playback composition now follows the Douyin web page: a bottom information band, an unframed lightweight vertical interaction rail at the trailing edge, and a bottom transport/progress strip. The title block has no rectangular background; directional shadow preserves legibility over changing video frames. The transparent playback Button uses a custom no-background `ButtonStyle` with the focus effect disabled on its content, verified against tvOS 27 screenshots. Landscape media uses aspect-fill for edge-to-edge presentation; portrait media keeps its aspect ratio with an ambient background.
 
@@ -60,23 +60,45 @@ Measured against the canonical tvOS contract and `playing-video.md > Best practi
 
 `liquid-glass.md > Review checklist` limits glass to the floating functional layer. The video, metadata, and cards remain standard content surfaces; material is restricted to controls and side panels. No manual `glassEffect` is used.
 
+Search follows the same layer split. Its magnifying-glass icon, field, and submit action now form one leading-aligned rounded smoky-glass control instead of a full-width solid white field beside a detached button. The field itself is a dark shadow-input trigger; the live keyboard appears in an isolated input sheet. Recent-search controls sit in a matching rounded functional panel, with solid translucent button fills instead of nested glass; result cards remain standard content cards. The search field focus state uses a white outline, scale, and shadow rather than brightness alone.
+
+### Medium: utility and profile surfaces were redundant
+
+`layout.md > Visual hierarchy` calls for grouping related controls and progressive disclosure, while `buttons.md > Style` asks for one or two prominent actions rather than duplicate entry points.
+
+**Applied:** the profile identity header is fixed above its scrolling shelves and no longer repeats a trailing login button. When signed out, the account-bound library cards remain focusable and open the QR login flow. Sidebar tools now contain Settings and About after one separator; About uses the same 34 pt glass panel and dark scrim, but has no visible return control so Menu is the sole dismiss action. Cover and avatar artwork is fetched only over HTTP(S); the app stores no local media copies. Images are size-constrained before the three-column grid so focus scaling cannot overlap adjacent cards.
+
+Profile quick actions for messages, collected topics, and watch later sit at the start of the shelf content so they remain reachable without turning the fixed identity header into a dense toolbar. Comments retain the flush-right split pane used by the iPad reference. Relations, notices, and music/mix/series use centered standalone glass cards with 60 pt outer clearance; their rows are solid translucent content surfaces rather than nested glass.
+
+The author page follows the iPad reference's hierarchy without taking over half the display. It is an 860 pt-wide floating glass card with 60 pt margins on all sides, full 34 pt corners, an internal cover backdrop, a compact identity header, one row of text metrics, and a three-column work grid. Following and followers are activated from their own statistics, so no duplicate relation button repeats the same counts. Opening the page does not pause or replace the player.
+
+Library data is a network product with an account-scoped stale-while-revalidate cache. The cache key is derived from a SHA-256 hash of session identity rather than a raw Cookie, is restored before the refresh, and is purged on account change or logout. This preserves fast return visits without exposing one profile's account library to another.
+
+### Medium: sidebar groups were too dense
+
+`layout.md > Visual hierarchy` says related items should be grouped and separated with deliberate negative space. The leading navigation previously stacked the profile, section labels, and four content rows with only 6 pt between controls, making the TV app reference read as one compressed block.
+
+**Applied:** a runtime comparison against Apple's current TV app artwork removed the redundant “观看” heading and restored the TV app's direct profile-to-navigation flow. The navigation panel is 320 pt wide with 60 pt outer spacing; its internal horizontal, top, and bottom insets are 18/28/24 pt. The 80 pt profile entry is followed by a 24 pt break; the four 64 pt rows use 10 pt spacing. Navigation symbols sit in 34 pt dark circular badges, and the focus surface is a complete capsule rather than a small-radius rounded rectangle. Content and utility groups are separated by 24 pt, a divider, and another 18 pt gap. The panel samples the video directly through `ultraThinMaterial`; the previous independent black fill was removed because it suppressed the blur and made the panel read as opaque. A weak diagonal highlight and a 6% outside scrim preserve legibility without flattening the glass. Focus capsules grow inward at a smaller 1.02 scale so the added spacing remains stable.
+
 ### Medium: spacing and type scale were normalized
 
-The playback overlay now uses one 30 pt horizontal baseline for the leading Menu button, bottom metadata, progress strip, and trailing action rail. Comments and author details are full-height side panels that reach the top, bottom, and trailing screen edges; only the video-facing edge is rounded. Internal content keeps 20 pt header, 16 pt action-list, and 14 pt row insets. Focus scaling is anchored to the leading edge for the Menu button and to the trailing edge for the action rail, so focus growth moves inward instead of colliding with the screen edge.
+The playback overlay now uses one 30 pt horizontal baseline for the leading Menu button, bottom metadata, progress strip, and trailing action rail. Comments remain full-height split panes. Author detail is a free-floating page rather than an edge-attached panel, while relations, notices, and collected topics use compact centered cards with explicit outer margins. Focus scaling is anchored toward the screen interior so growth never collides with the floating borders.
 
-The author panel now follows the Douyin web profile hierarchy: a real author cover backdrop, avatar, name and IP location, bio, four text-only metrics, follow action, and a two-column work grid. The metrics use equal-width columns instead of icons so the numbers remain scannable at television distance. Selecting a work switches the existing remote-driven short-video player in place while the author panel remains open; there is no second full-screen player. Menu closes the panel and restores the prior feed item and playback state. The panel deliberately has no top-right close control because Menu is the single back affordance on tvOS.
+The author page now follows the Douyin web profile hierarchy: a real author cover backdrop, avatar, name and IP location, bio, four text metrics, monochrome follow action, and a three-column work grid. The metrics use equal-width columns instead of icons so the numbers remain scannable at television distance. Selecting a work switches the existing remote-driven short-video player in place while the author page remains open; there is no second full-screen player. Menu closes the page and restores the prior feed item and playback state. It deliberately has no top-right close control because Menu is the single back affordance on tvOS.
+
+All standalone pages now use one functional-layer treatment: 60 pt outer clearance, 34 pt continuous corners, `ultraThinMaterial`, a 13% one-pixel border, matching elevation, and a Reduce Transparency fallback. Search functional groups, login, playback settings, About, notices, relations, collections, and author detail share that surface. Comments and live chat remain flush split panes with only their video-facing corners rounded. Content cards stay in the content layer and do not stack additional material. Visible close and cancel controls were removed from app panels; Menu is the single dismissal path.
 
 Persistent instructional copy was removed from the sidebar, search, playback settings, live browser, and live player overlays. The same guidance remains in accessibility hints or appears only when an error requires an action, keeping immersive surfaces focused on content.
 
 Live verification found that the signed public-profile endpoint can return an empty HTTP 200 body. Author detail therefore falls back to the public legacy profile endpoint, which supplies avatar, bio, follow state, and text metrics. Author works retain the native challenge/`a_bogus`/SecSDK fast path; if Douyin rejects it, a hidden WebKit crawler loads the real page so the platform's own security runtime can supply the dynamic session state. The WebView is never shown and never owns focus, so the TV panel hierarchy is unchanged. After a real scanned login, page 1 returned 21 works and page 2 returned 18 works with a forward cursor and no duplicate IDs. Signed-out pagination can still terminate with an empty second page; paging state and local deduplication remain covered by `AuthorWorksPagerTests`.
 
-All user-readable TV text is at least 25 pt for secondary copy, 29 pt for body copy, and 31–58 pt for content headings, with 48 pt section titles. Remaining 20–24 pt values are glyph-only close/check icons, not labels. The feed's temporary `1/4` position ornament was removed because it no longer serves a focus-boundary purpose.
+All user-readable TV text is at least 21 pt for secondary copy, 25 pt for body copy, 36 pt for section and panel titles, and 44 pt for page hero titles. Larger numeric values are glyph-only icons or the author-page initial fallback rather than body labels. The feed's temporary `1/4` position ornament was removed because it no longer serves a focus-boundary purpose.
 
 ## Craft notes
 
 - **Signature:** the immersive video field is framed only by content and a compact leading Menu affordance; there is no persistent navigation bar or feed-position ornament.
 - **Color:** LIVE red remains exclusive to live status. The pink accent is reserved for likes and selected emphasis.
-- **Restraint:** persistent information is kept to title, action counts, and a compact Menu affordance. Comments, author details, and chat live in side panels.
+- **Restraint:** persistent information is kept to title, action counts, and a compact Menu affordance. The navigation borrows the TV app's dark glass and white-capsule focus language without copying its brand rows or editorial artwork. Comments and live chat use split panes; author detail and secondary destinations use floating pages.
 - **Trade-off:** the canonical spec requires controls to auto-hide after five seconds. Because timed disappearance can disadvantage slower interaction, the video remains a large stable focus target and Play/Pause always restores playback control semantics.
 
 ## What works

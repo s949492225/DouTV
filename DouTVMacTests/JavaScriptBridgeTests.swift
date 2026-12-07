@@ -138,6 +138,567 @@ final class JavaScriptBridgeTests: XCTestCase {
         XCTAssertTrue(page.items.isEmpty)
     }
 
+    func testLibraryScriptsMapLikesCollectionsAndHistory() async throws {
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "has_more": true,
+          "max_cursor": 777,
+          "aweme_list": [{
+            "aweme_id": "7000000000000000099",
+            "desc": "账号列表测试",
+            "video": {
+              "width": 1080,
+              "height": 1920,
+              "duration": 16000,
+              "play_addr": {"url_list": ["https://cdn.example/library.mp4"]},
+              "cover": {"url_list": ["https://cdn.example/library.jpg"]}
+            },
+            "author": {
+              "nickname": "library-author",
+              "sec_uid": "library-sec",
+              "avatar_thumb": {"url_list": ["https://cdn.example/library-avatar.jpg"]}
+            },
+            "statistics": {"digg_count": 18}
+          }]
+        }
+        """#
+
+        for kind in DouyinLibraryKind.allCases {
+            let engine = DouyinJavaScriptEngine()
+            let data = try await engine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.library,
+                arguments: [
+                    "kind": kind.rawValue,
+                    "cursor": "0",
+                    "secUid": "self-sec"
+                ],
+                requestHandler: { request in
+                    if kind == .collections {
+                        XCTAssertEqual(request.method, "POST")
+                        XCTAssertTrue(
+                            request.path.hasPrefix(
+                                "/aweme/v1/web/aweme/listcollection/?"
+                            )
+                        )
+                        XCTAssertEqual(request.body, "count=18&cursor=0")
+                    } else {
+                        XCTAssertEqual(request.method, "GET")
+                    }
+                    if kind == .likes {
+                        XCTAssertTrue(
+                            request.path.contains(
+                                "/aweme/v1/web/aweme/favorite/?"
+                            )
+                        )
+                        XCTAssertTrue(request.path.contains("sec_user_id=self-sec"))
+                    } else if kind == .history {
+                        XCTAssertTrue(
+                            request.path.contains(
+                                "/aweme/v1/web/history/read/?"
+                            )
+                        )
+                    } else if kind == .watchLater {
+                        XCTAssertTrue(
+                            request.path.contains(
+                                "/aweme/v1/web/watchlater/list/?"
+                            )
+                        )
+                    }
+                    return DouyinJSResponse(
+                        status: 200,
+                        body: fixture,
+                        url: "https://www.douyin.com" + request.path,
+                        headers: ""
+                    )
+                }
+            )
+            let page = try JSONDecoder().decode(FeedPage.self, from: data)
+            XCTAssertEqual(page.status, 200)
+            XCTAssertEqual(page.cursor, "777")
+            XCTAssertTrue(page.hasMore)
+            XCTAssertEqual(page.items.first?.id, "7000000000000000099")
+        }
+    }
+
+    func testRelationsScriptMapsUsersAndCursor() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "followings": [{
+            "uid": "123",
+            "sec_uid": "sec-123",
+            "nickname": "关注用户",
+            "signature": "一条简介",
+            "avatar_thumb": {"url_list": ["https://cdn.example/following.jpg"]}
+          }],
+          "max_time": 88,
+          "min_time": 77,
+          "total": 1,
+          "has_more": false
+        }
+        """#
+
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.relations,
+            arguments: [
+                "kind": FeedRelationKind.following.rawValue,
+                "uid": "self-uid",
+                "secUid": "self-sec",
+                "offset": "0",
+                "maxTime": "0",
+                "minTime": "0"
+            ],
+            requestHandler: { request in
+                XCTAssertEqual(request.method, "GET")
+                XCTAssertTrue(
+                    request.path.hasPrefix(
+                        "/aweme/v1/web/user/following/list/?"
+                    )
+                )
+                XCTAssertTrue(request.path.contains("user_id=self-uid"))
+                XCTAssertTrue(request.path.contains("source_type=4"))
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let page = try JSONDecoder().decode(FeedRelationPage.self, from: data)
+
+        XCTAssertEqual(page.items.first?.name, "关注用户")
+        XCTAssertEqual(page.items.first?.signature, "一条简介")
+        XCTAssertEqual(page.cursor, FeedRelationCursor(offset: 1, maxTime: 88, minTime: 77))
+        XCTAssertFalse(page.hasMore)
+    }
+
+    func testRelatedVideosScriptMapsPlayableFeed() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "aweme_list": [{
+            "aweme_id": "7000000000000000777",
+            "desc": "相关推荐作品",
+            "video": {
+              "width": 1080,
+              "height": 1920,
+              "duration": 12000,
+              "play_addr": {"url_list": ["https://cdn.example/related.mp4"]},
+              "cover": {"url_list": ["https://cdn.example/related.jpg"]}
+            },
+            "author": {"nickname": "相关作者", "sec_uid": "related-sec"},
+            "statistics": {"digg_count": 8}
+          }]
+        }
+        """#
+
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.relatedVideos,
+            arguments: ["id": "7000000000000000000"],
+            requestHandler: { request in
+                XCTAssertTrue(
+                    request.path.hasPrefix("/aweme/v1/web/aweme/related/?")
+                )
+                XCTAssertTrue(
+                    request.path.contains("aweme_id=7000000000000000000")
+                )
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let page = try JSONDecoder().decode(FeedPage.self, from: data)
+
+        XCTAssertEqual(page.items.first?.id, "7000000000000000777")
+        XCTAssertEqual(page.items.first?.author.name, "相关作者")
+        XCTAssertEqual(page.items.first?.playbackURL?.absoluteString, "https://cdn.example/related.mp4")
+    }
+
+    func testCollectionTopicScriptMapsSeriesAndMusic() async throws {
+        let fixtures: [DouyinCollectionKind: String] = [
+            .series: #"""
+            {
+              "status_code": 0,
+              "series_infos": [{
+                "series_id": "series-1",
+                "series_name": "收藏短剧",
+                "cover_url": {"url_list": ["https://cdn.example/series.jpg"]},
+                "stats": {"updated_to_episode": 12},
+                "author": {"nickname": "短剧作者"}
+              }],
+              "cursor": 20,
+              "has_more": false
+            }
+            """#,
+            .music: #"""
+            {
+              "status_code": 0,
+              "mc_list": [{
+                "id_str": "music-1",
+                "title": "收藏音乐",
+                "author": "音乐作者",
+                "cover_medium": {"url_list": ["https://cdn.example/music.jpg"]},
+                "duration": 42000
+              }],
+              "cursor": 20,
+              "has_more": true
+            }
+            """#
+        ]
+
+        for (kind, fixture) in fixtures {
+            let engine = DouyinJavaScriptEngine()
+            let data = try await engine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.collectionTopics,
+                arguments: ["kind": kind.rawValue, "cursor": "0"],
+                requestHandler: { request in
+                    XCTAssertEqual(request.method, "GET")
+                    return DouyinJSResponse(
+                        status: 200,
+                        body: fixture,
+                        url: "https://www.douyin.com" + request.path,
+                        headers: ""
+                    )
+                }
+            )
+            let page = try JSONDecoder().decode(
+                DouyinCollectionTopicPage.self,
+                from: data
+            )
+
+            XCTAssertEqual(page.items.count, 1)
+            XCTAssertFalse(page.items[0].name.isEmpty)
+            XCTAssertNotNil(page.items[0].cover)
+            XCTAssertEqual(page.cursor, "20")
+        }
+    }
+
+    func testCollectionVideoScriptMapsSeriesEpisodes() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "aweme_list": [{
+            "aweme_id": "7000000000000000888",
+            "desc": "短剧第 1 集",
+            "video": {
+              "width": 1080,
+              "height": 1920,
+              "duration": 30000,
+              "play_addr": {"url_list": ["https://cdn.example/series.mp4"]},
+              "cover": {"url_list": ["https://cdn.example/series.jpg"]}
+            },
+            "author": {"nickname": "短剧作者", "sec_uid": "series-sec"},
+            "statistics": {"digg_count": 18}
+          }],
+          "cursor": 20,
+          "has_more": true
+        }
+        """#
+
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.collectionVideos,
+            arguments: [
+                "kind": DouyinCollectionKind.series.rawValue,
+                "topicID": "series-1",
+                "cursor": "0"
+            ],
+            requestHandler: { request in
+                XCTAssertTrue(
+                    request.path.hasPrefix("/aweme/v1/web/series/aweme/?")
+                )
+                XCTAssertTrue(request.path.contains("series_id=series-1"))
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let page = try JSONDecoder().decode(FeedPage.self, from: data)
+
+        XCTAssertEqual(page.items.first?.id, "7000000000000000888")
+        XCTAssertEqual(page.items.first?.desc, "短剧第 1 集")
+        XCTAssertEqual(page.cursor, "20")
+        XCTAssertTrue(page.hasMore)
+    }
+
+    func testNoticesScriptMapsInteractionAndRelatedWork() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "notice_list_v2": [{
+            "nid_str": "notice-1",
+            "type": 31,
+            "create_time": 1765000000,
+            "comment": {
+              "comment": {
+                "cid": "comment-1",
+                "text": "评论了你的作品",
+                "aweme_id": "7000000000000000999",
+                "image_list": [{
+                  "thumb_url": {"url_list": ["https://cdn.example/notice-image.jpg"]}
+                }],
+                "user": {
+                  "nickname": "消息用户",
+                  "avatar_thumb": {"url_list": ["https://cdn.example/notice-avatar.jpg"]}
+                }
+              },
+              "aweme": {
+                "aweme_id": "7000000000000000999",
+                "video": {
+                  "cover": {"url_list": ["https://cdn.example/notice-cover.jpg"]}
+                }
+              }
+            }
+          }],
+          "max_time": 1765000000,
+          "has_more": true
+        }
+        """#
+
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.notices,
+            arguments: ["group": "700", "maxTime": "0"],
+            requestHandler: { request in
+                XCTAssertTrue(request.path.hasPrefix("/aweme/v1/web/notice/?"))
+                XCTAssertTrue(request.path.contains("notice_group=700"))
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let page = try JSONDecoder().decode(DouyinNoticePage.self, from: data)
+
+        XCTAssertEqual(page.items.first?.name, "消息用户")
+        XCTAssertEqual(page.items.first?.awemeID, "7000000000000000999")
+        XCTAssertEqual(page.items.first?.images, ["https://cdn.example/notice-image.jpg"])
+        XCTAssertEqual(page.items.first?.cover, "https://cdn.example/notice-cover.jpg")
+        XCTAssertTrue(page.hasMore)
+    }
+
+    func testCommentRepliesScriptMapsNestedReplies() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "comments": [{
+            "cid": "reply-1",
+            "text": "大屏看确实更清楚",
+            "create_time": 1765000100,
+            "digg_count": 12,
+            "reply_to_username": "晚风收藏家",
+            "user": {
+              "nickname": "海边散步",
+              "avatar_thumb": {"url_list": ["https://cdn.example/reply-avatar.jpg"]}
+            },
+            "image_list": [{
+              "thumb_url": {"url_list": ["https://cdn.example/reply-image.jpg"]}
+            }]
+          }],
+          "cursor": 10,
+          "has_more": true,
+          "total": 18
+        }
+        """#
+
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.commentReplies,
+            arguments: [
+                "id": "7000000000000000001",
+                "commentID": "comment-1",
+                "cursor": "0"
+            ],
+            requestHandler: { request in
+                XCTAssertTrue(
+                    request.path.hasPrefix("/aweme/v2/web/comment/list/reply/?")
+                )
+                XCTAssertTrue(request.path.contains("comment_id=comment-1"))
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let page = try JSONDecoder().decode(CommentPage.self, from: data)
+
+        XCTAssertEqual(page.items.first?.id, "reply-1")
+        XCTAssertEqual(page.items.first?.replyToName, "晚风收藏家")
+        XCTAssertEqual(page.items.first?.images, ["https://cdn.example/reply-image.jpg"])
+        XCTAssertEqual(page.cursor, 10)
+        XCTAssertEqual(page.total, 18)
+        XCTAssertTrue(page.hasMore)
+    }
+
+    func testVideoDetailScriptMapsNotifiedWork() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "aweme_detail": {
+            "aweme_id": "7000000000000000999",
+            "desc": "消息关联作品",
+            "video": {
+              "width": 1080,
+              "height": 1920,
+              "duration": 16000,
+              "play_addr": {"url_list": ["https://cdn.example/notice.mp4"]},
+              "cover": {"url_list": ["https://cdn.example/notice.jpg"]}
+            },
+            "author": {"nickname": "消息作者", "sec_uid": "notice-sec"},
+            "statistics": {"digg_count": 9}
+          }
+        }
+        """#
+
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.videoDetail,
+            arguments: ["id": "7000000000000000999"],
+            requestHandler: { request in
+                XCTAssertTrue(
+                    request.path.hasPrefix("/aweme/v1/web/aweme/detail/?")
+                )
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        let item = try XCTUnwrap(object["item"] as? [String: Any])
+
+        XCTAssertEqual(item["id"] as? String, "7000000000000000999")
+        XCTAssertEqual(item["desc"] as? String, "消息关联作品")
+    }
+
+    func testSelfProfileScriptExposesSecUID() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "user": {"sec_uid": "self-sec", "nickname": "self"}
+        }
+        """#
+
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.selfSecUid,
+            arguments: [:],
+            requestHandler: { request in
+                XCTAssertEqual(request.method, "GET")
+                XCTAssertTrue(
+                    request.path.hasPrefix(
+                        "/aweme/v1/web/user/profile/self/?"
+                    )
+                )
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+
+        XCTAssertEqual(object["status"] as? Int, 200)
+        XCTAssertEqual(object["secUid"] as? String, "self-sec")
+    }
+
+    func testSelfProfileScriptMapsAccountIdentity() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "user": {
+            "nickname": "我的账号",
+            "sec_uid": "self-sec",
+            "uid": "12345",
+            "signature": "账号简介",
+            "avatar_thumb": {"url_list": ["https://cdn.example/self-avatar.jpg"]},
+            "cover_url": [{"url_list": ["https://cdn.example/self-cover.jpg"]}],
+            "following_count": 12,
+            "follower_count": 34,
+            "total_favorited": 56,
+            "aweme_count": 7,
+            "ip_location": "上海"
+          }
+        }
+        """#
+
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.selfProfile,
+            arguments: [:],
+            requestHandler: { request in
+                XCTAssertTrue(
+                    request.path.hasPrefix(
+                        "/aweme/v1/web/user/profile/self/?"
+                    )
+                )
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        let user = try XCTUnwrap(object["user"] as? [String: Any])
+
+        XCTAssertEqual(user["name"] as? String, "我的账号")
+        XCTAssertEqual(user["avatar"] as? String, "https://cdn.example/self-avatar.jpg")
+        XCTAssertEqual(user["followers"] as? Int, 34)
+        XCTAssertEqual(user["works"] as? Int, 7)
+    }
+
+    func testLiveAccountLibrariesWhenAuthenticated() async throws {
+        guard ProcessInfo.processInfo.environment["DOUTV_LIVE_TEST"] == "1" else {
+            throw XCTSkip("Set DOUTV_LIVE_TEST=1 to run the live Douyin integration test")
+        }
+        let client = DouyinClient()
+        guard client.sessionCookies.isLoggedIn else {
+            throw XCTSkip("Account library integration requires a local authenticated Douyin session")
+        }
+
+        for kind in DouyinLibraryKind.allCases {
+            let page = try await client.fetchLibraryPage(kind)
+            XCTAssertEqual(page.status, 200)
+            XCTAssertNotNil(page.cursor)
+        }
+    }
+
     func testAuthorProfileMapsBannerBioAndMetrics() async throws {
         let engine = DouyinJavaScriptEngine()
         let fixture = #"""
@@ -245,6 +806,9 @@ final class JavaScriptBridgeTests: XCTestCase {
             "create_time": 1765000000,
             "reply_comment_total": 0,
             "reply_to_username": "原评论作者",
+            "image_list": [{
+              "medium_url": {"url_list": ["https://cdn.example/comment-image.jpg"]}
+            }],
             "user": {
               "nickname": "回复者",
               "avatar_thumb": {"url_list": ["https://cdn.example/replier.jpg"]}
@@ -274,6 +838,131 @@ final class JavaScriptBridgeTests: XCTestCase {
 
         XCTAssertEqual(page.items.first?.name, "回复者")
         XCTAssertEqual(page.items.first?.replyToName, "原评论作者")
+        XCTAssertEqual(
+            page.items.first?.images,
+            ["https://cdn.example/comment-image.jpg"]
+        )
+    }
+
+    func testCommentTranslationScriptMapsText() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "traslate_comment": "这是翻译后的评论"
+        }
+        """#
+
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.commentTranslation,
+            arguments: [
+                "commentID": "comment-1",
+                "text": "translated comment",
+                "targetLanguage": "zh"
+            ],
+            requestHandler: { request in
+                XCTAssertEqual(request.method, "POST")
+                XCTAssertTrue(
+                    request.path.hasPrefix(
+                        "/aweme/v1/web/comment/translate/?"
+                    )
+                )
+                XCTAssertTrue(request.path.contains("comment_id=comment-1"))
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+
+        XCTAssertEqual(object["text"] as? String, "这是翻译后的评论")
+    }
+
+    func testCommentEmojiScriptMapsOfficialNames() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "emoji_list": [
+            {
+              "display_name": "[微笑]",
+              "hide": false,
+              "emoji_url": {"url_list": ["https://cdn.example/smile.png"]}
+            },
+            {
+              "display_name": "[隐藏]",
+              "hide": true,
+              "emoji_url": {"url_list": ["https://cdn.example/hidden.png"]}
+            }
+          ]
+        }
+        """#
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.commentEmoji,
+            arguments: [:],
+            requestHandler: { request in
+                XCTAssertTrue(request.path.hasPrefix("/aweme/v1/web/emoji/list/?"))
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        let items = try XCTUnwrap(object["items"] as? [[String: Any]])
+
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items.first?["displayName"] as? String, "[微笑]")
+    }
+
+    func testDanmakuScriptMapsTimedItems() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "danmaku_list": [
+            {"danmaku_id": "88", "text": "这里的镜头很好", "offset_time": 12500},
+            {"danmaku_id": "89", "text": "电视上看很舒服", "offset_time": 24000}
+          ]
+        }
+        """#
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.danmaku,
+            arguments: ["id": "7000000000000000001", "duration": "72000"],
+            requestHandler: { request in
+                XCTAssertTrue(
+                    request.path.hasPrefix(
+                        "/aweme/v1/web/danmaku/get_v2/?"
+                    )
+                )
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        let items = try XCTUnwrap(object["items"] as? [[String: Any]])
+
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.first?["text"] as? String, "这里的镜头很好")
+        XCTAssertEqual(items.first?["offset"] as? Double, 12.5)
     }
 
     func testJavaScriptExceptionIsSurfaced() async {
@@ -340,6 +1029,83 @@ final class JavaScriptBridgeTests: XCTestCase {
         XCTAssertEqual(page.items.first?.id, "7000000000000000002")
         XCTAssertEqual(page.cursor, "20|search-fixture")
         XCTAssertTrue(page.hasMore)
+    }
+
+    func testHotSearchScriptMapsWords() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "data": {
+            "word_list": [
+              {"word": "城市夜景", "hot_value": 11003000, "position": 1},
+              {"word": "海边日落", "hot_value": 10098000, "position": 2}
+            ]
+          }
+        }
+        """#
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.hotSearch,
+            arguments: [:],
+            requestHandler: { request in
+                XCTAssertTrue(
+                    request.path.hasPrefix(
+                        "/aweme/v1/web/hot/search/list/?"
+                    )
+                )
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        let items = try XCTUnwrap(object["items"] as? [[String: Any]])
+
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.first?["word"] as? String, "城市夜景")
+        XCTAssertEqual(items.first?["hot"] as? Int, 11_003_000)
+    }
+
+    func testSearchSuggestionScriptMapsWords() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "sug_list": [
+            {"content": "城市夜景"},
+            {"content": "城市夜景 航拍"}
+          ]
+        }
+        """#
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.searchSuggestions,
+            arguments: ["keyword": "城市"],
+            requestHandler: { request in
+                XCTAssertTrue(request.path.hasPrefix("/aweme/v1/web/search/sug/?"))
+                XCTAssertTrue(request.path.contains("keyword=%E5%9F%8E%E5%B8%82"))
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+
+        XCTAssertEqual(
+            object["items"] as? [String],
+            ["城市夜景", "城市夜景 航拍"]
+        )
     }
 
     func testCookieStoreCapturesAnonymousIdentity() throws {

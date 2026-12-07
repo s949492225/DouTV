@@ -8,9 +8,10 @@ struct TVFeedScreen: View {
     let preferredFocusNamespace: Namespace.ID
     let prefersDefaultFocus: Bool
     let onShowNavigation: () -> Void
+    let onOpenRecommendations: () -> Void
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: TVFocusTarget?
-    @FocusState private var channelLoginFocused: Bool
+    @FocusState private var channelActionFocused: Bool
     @FocusState private var navigationMenuFocused: Bool
     @State private var showComments = false
     @State private var showAuthor = false
@@ -27,7 +28,7 @@ struct TVFeedScreen: View {
     @State private var horizontalReleaseTask: Task<Void, Never>?
     @State private var lastHorizontalDirection: FeedDirection?
     @State private var lastHorizontalMoveAt: TimeInterval = 0
-    private let sidePanelWidth: CGFloat = 620
+    private let sidePanelWidth = TVDesign.sidePanelWidth
 
     var body: some View {
         sidePanelLifecycle
@@ -54,7 +55,7 @@ struct TVFeedScreen: View {
             playbackScrim
             transientFeedContent
         }
-        .padding(.trailing, sidePanelVisible ? sidePanelWidth : 0)
+        .padding(.trailing, sidePanelVisible ? activePanelWidth : 0)
         .focusSection()
         .disabled(sidePanelVisible)
         .accessibilityHidden(sidePanelVisible)
@@ -63,7 +64,7 @@ struct TVFeedScreen: View {
 
     private var playbackLayer: some View {
         ZStack {
-            if model.current != nil {
+            if model.isFeedContentVisible {
                 TVPlayerSurface(
                     player: model.playback.player,
                     videoGravity: videoGravity
@@ -92,7 +93,7 @@ struct TVFeedScreen: View {
 
     @ViewBuilder
     private var transientFeedContent: some View {
-        if model.initialLoadFinished, let item = model.current {
+        if model.initialLoadFinished, model.isFeedContentVisible, let item = model.current {
             feedChrome(item)
                 .id(item.id)
                 .transition(.opacity)
@@ -128,14 +129,31 @@ struct TVFeedScreen: View {
             .transition(.move(edge: .trailing).combined(with: .opacity))
             .zIndex(2)
         } else if showAuthor, let item = model.current {
-            HStack(spacing: 0) {
-                Spacer(minLength: 0)
-                TVAuthorPanel(
-                    model: model,
-                    item: item,
-                    onClose: closeAuthorPanel
-                )
-                .frame(width: sidePanelWidth)
+            ZStack(alignment: .trailing) {
+                Color.black.opacity(0.2)
+                    .ignoresSafeArea()
+
+                GeometryReader { proxy in
+                    TVAuthorPanel(
+                        model: model,
+                        item: item,
+                        onClose: closeAuthorPanel
+                    )
+                    .frame(
+                        width: TVDesign.authorPageWidth,
+                        height: max(
+                            0,
+                            proxy.size.height
+                                - TVDesign.floatingPageInset * 2
+                        )
+                    )
+                    .padding(.trailing, TVDesign.floatingPageInset)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .trailing
+                    )
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
             .ignoresSafeArea()
@@ -200,6 +218,7 @@ struct TVFeedScreen: View {
             } else {
                 actionRailActive = false
             }
+            guard target != .playback else { return }
             model.userInteracted()
         }
         .onChange(of: navigationMenuFocused) { _, isFocused in
@@ -223,16 +242,17 @@ struct TVFeedScreen: View {
     private var feedPresentationLifecycle: some View {
         feedInteractionLifecycle
         .onChange(of: model.current?.id) { _, _ in
-            guard !showAuthor else { return }
+            guard !showAuthor, model.isFeedContentVisible else { return }
             DispatchQueue.main.async {
-                focused = .playback
+                requestFeedFocus()
             }
         }
-        .onChange(of: model.channelMessage) { _, message in
-            if message != nil {
-                DispatchQueue.main.async {
-                    channelLoginFocused = !model.isLoggedIn && model.selectedChannel == .following
-                }
+        .onChange(of: model.channelMessage) { _, _ in
+            requestFeedFocus()
+        }
+        .onChange(of: model.channelLoading) { _, loading in
+            if !loading {
+                requestFeedFocus()
             }
         }
         .onChange(of: showLogin) { _, shown in
@@ -246,8 +266,10 @@ struct TVFeedScreen: View {
             isPresented: $showLogin,
             onDismiss: {
                 model.endCover()
-                focused = .playback
-                Task { await model.reloadAfterLoginIfNeeded() }
+                Task {
+                    await model.reloadAfterLoginIfNeeded()
+                    requestFeedFocus()
+                }
             }
         ) {
             TVLoginView(login: model.login)
@@ -276,6 +298,7 @@ struct TVFeedScreen: View {
         if model.selectedChannel == .live {
             return model.currentLiveRoom?.cover.flatMap(URL.init(string:))
         }
+        guard model.isFeedContentVisible else { return nil }
         return model.current?.coverURL
     }
 
@@ -304,7 +327,7 @@ struct TVFeedScreen: View {
                         }
 
                         actionRail(item)
-                            .frame(width: 180)
+                            .frame(width: TVDesign.actionRailWidth)
                             .padding(.trailing, TVDesign.videoOverlayInset)
                             .padding(.bottom, 178)
                             .frame(
@@ -315,7 +338,7 @@ struct TVFeedScreen: View {
 
                         playbackNavigationButton
                             .padding(.leading, TVDesign.videoOverlayInset)
-                            .padding(.top, 40)
+                            .padding(.top, TVDesign.topInset)
                             .frame(
                                 maxWidth: .infinity,
                                 maxHeight: .infinity,
@@ -357,7 +380,7 @@ struct TVFeedScreen: View {
                 .foregroundStyle(.white)
 
             Text(item.desc)
-                .font(.system(size: 34, weight: .semibold, design: .rounded))
+                .font(.system(size: TVDesign.itemTitleSize, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(3)
                 .lineSpacing(5)
@@ -440,26 +463,25 @@ struct TVFeedScreen: View {
         Button {
             showAuthor = true
         } label: {
-            AsyncImage(url: item.author.avatar.flatMap(URL.init(string:))) { phase in
-                if let image = phase.image {
-                    image.resizable().scaledToFill()
-                } else {
-                    Circle()
-                        .fill(.white.opacity(0.16))
-                        .overlay {
-                            Text(String(item.author.name.prefix(1)))
-                                .font(.system(size: 30, weight: .bold, design: .rounded))
-                        }
-                }
+            TVRemoteImage(
+                url: item.author.avatar.flatMap(URL.init(string:)),
+                loadedAccessibilityIdentifier: "doutv.action.author.image"
+            ) {
+                Circle()
+                    .fill(.white.opacity(0.16))
+                    .overlay {
+                        Text(String(item.author.name.prefix(1)))
+                            .font(.system(size: 26, weight: .bold))
+                    }
             }
-            .frame(width: 76, height: 76)
+            .frame(width: 64, height: 64)
             .clipShape(Circle())
             .overlay {
                 Circle().stroke(Color.white.opacity(0.72), lineWidth: 2)
             }
             .foregroundStyle(.white)
-            .frame(width: 180, alignment: .trailing)
-            .frame(minHeight: 112)
+            .frame(width: TVDesign.actionRailWidth, alignment: .trailing)
+            .frame(minHeight: TVDesign.actionRailTargetHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(TVRemoteLikeButtonStyle())
@@ -473,10 +495,16 @@ struct TVFeedScreen: View {
     private var playbackNavigationButton: some View {
         Button(action: onShowNavigation) {
             Label("菜单", systemImage: "line.3.horizontal")
-                .font(.system(size: TVDesign.secondarySize, weight: .semibold))
-                .padding(.horizontal, 20)
-                .frame(minHeight: 58)
-                .background(.black.opacity(0.42), in: Capsule())
+                .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                .padding(.horizontal, 24)
+                    .frame(minWidth: 170, minHeight: 60)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay {
+                        Capsule().stroke(
+                            Color.white.opacity(TVDesign.glassBorderOpacity),
+                            lineWidth: 1
+                        )
+                    }
         }
         .buttonStyle(
             TVFocusedButtonStyle(
@@ -495,18 +523,18 @@ struct TVFeedScreen: View {
         tint: Color,
         identifier: String,
         accessibilityLabel: String,
-        buttonWidth: CGFloat = 180,
-        minHeight: CGFloat = 112,
+        buttonWidth: CGFloat = TVDesign.actionRailWidth,
+        minHeight: CGFloat = TVDesign.actionRailTargetHeight,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             VStack(spacing: 7) {
                 Image(systemName: symbol)
-                    .font(.system(size: 30, weight: .semibold))
-                        .frame(width: 64, height: 64)
-                    .background(.ultraThinMaterial, in: Circle())
+                    .font(.system(size: 26, weight: .semibold))
+                    .frame(width: 56, height: 56)
+                    .background(Color.black.opacity(0.34), in: Circle())
                     .overlay {
-                        Circle().stroke(Color.white.opacity(0.12), lineWidth: 1)
+                        Circle().stroke(Color.white.opacity(0.16), lineWidth: 1)
                     }
                 Text(title)
                     .font(.system(size: TVDesign.secondarySize, weight: .semibold))
@@ -592,7 +620,7 @@ struct TVFeedScreen: View {
                 .font(.system(size: 54, weight: .light))
                 .foregroundStyle(TVDesign.secondaryText)
             Text("暂时无法加载推荐")
-                .font(.system(size: 36, weight: .bold, design: .rounded))
+                .font(.system(size: TVDesign.titleSize, weight: .bold))
             Text(message)
                 .font(.system(size: TVDesign.bodySize, weight: .regular))
                 .foregroundStyle(TVDesign.secondaryText)
@@ -607,7 +635,7 @@ struct TVFeedScreen: View {
             }
         }
         .padding(58)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 34, style: .continuous))
+        .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
     }
 
     private func channelMessageView(_ message: String) -> some View {
@@ -620,22 +648,33 @@ struct TVFeedScreen: View {
                 .foregroundStyle(TVDesign.secondaryText)
                 .frame(maxWidth: 700)
             HStack(spacing: 16) {
-                if !model.isLoggedIn, model.selectedChannel == .following {
+                if model.requiresFollowingLogin {
                     Button("登录抖音") {
                         showLogin = true
                     }
                     .buttonStyle(TVFocusableCapsuleStyle())
-                    .focused($channelLoginFocused)
+                    .focused($channelActionFocused)
                     .accessibilityIdentifier("doutv.channel.login")
+                } else if model.selectedChannel == .following {
+                    Button("重试") {
+                        Task { await model.retryFollowing() }
+                    }
+                    .buttonStyle(TVFocusableCapsuleStyle())
+                    .focused($channelActionFocused)
+                    .accessibilityIdentifier("doutv.channel.retry")
+                }
+
+                if model.selectedChannel == .following {
+                    Button("返回推荐") {
+                        onOpenRecommendations()
+                    }
+                    .buttonStyle(TVFocusableCapsuleStyle())
+                    .accessibilityIdentifier("doutv.channel.recommended")
                 }
             }
         }
         .padding(52)
-        .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 34, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 34, style: .continuous)
-                .stroke(Color.white.opacity(0.12), lineWidth: 1)
-        }
+        .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
     }
 
     private func toastView(_ text: String) -> some View {
@@ -657,7 +696,7 @@ struct TVFeedScreen: View {
             Image(systemName: text.hasPrefix("快退") ? "gobackward.10" : "goforward.10")
                 .font(.system(size: 42, weight: .semibold))
             Text(text)
-                .font(.system(size: 25, weight: .semibold, design: .rounded))
+                .font(.system(size: 25, weight: .semibold))
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 34)
@@ -703,6 +742,13 @@ struct TVFeedScreen: View {
         showComments || showAuthor
     }
 
+    private var activePanelWidth: CGFloat {
+        if showAuthor {
+            return TVDesign.authorPageWidth + TVDesign.floatingPageInset
+        }
+        return sidePanelWidth
+    }
+
     private var playbackAccessibilityHint: String {
         "上下切换视频，左右轻按快退快进 10 秒，长按倍速快退快进；按选择键打开右侧操作栏"
     }
@@ -717,7 +763,13 @@ struct TVFeedScreen: View {
         actionRailActive = false
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(180))
-            focused = .playback
+            if model.isFeedContentVisible {
+                focused = .playback
+                channelActionFocused = false
+            } else if model.channelMessage != nil {
+                focused = nil
+                channelActionFocused = true
+            }
             resetFocus(in: preferredFocusNamespace)
         }
     }
@@ -985,10 +1037,10 @@ private struct TVFocusableCapsuleBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+            .font(.system(size: TVDesign.bodySize, weight: .semibold))
             .foregroundStyle(.white)
-            .padding(.horizontal, 30)
-            .frame(height: 58)
+            .padding(.horizontal, 32)
+            .frame(minWidth: 210, minHeight: 72)
             .background(
                 isFocused ? Color.white.opacity(0.24) : Color.white.opacity(0.1),
                 in: Capsule()

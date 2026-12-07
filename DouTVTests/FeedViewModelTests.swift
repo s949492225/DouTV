@@ -10,6 +10,80 @@ final class FeedViewModelTests: XCTestCase {
         }
     }
 
+    func testLibraryCacheRecordRoundTripsNetworkSnapshot() throws {
+        let item = TVDemoData.items[0]
+        let record = CachedLibraryRecord(
+            version: 1,
+            items: [item],
+            cursor: "next-page",
+            hasMore: true,
+            cachedAt: Date(timeIntervalSince1970: 1_765_000_000)
+        )
+
+        let decoded = try JSONDecoder().decode(
+            CachedLibraryRecord.self,
+            from: JSONEncoder().encode(record)
+        )
+
+        XCTAssertEqual(decoded, record)
+        XCTAssertTrue(decoded.hasMore)
+        XCTAssertEqual(decoded.cursor, "next-page")
+    }
+
+    func testAccountProfileCacheRoundTripsNetworkProfile() throws {
+        let profile = FeedUserProfile(
+            name: "我的账号",
+            avatar: "https://cdn.example/self-avatar.jpg",
+            signature: "账号简介",
+            secUid: "self-sec",
+            uid: "12345",
+            followers: 34,
+            following: 12,
+            likes: 56,
+            works: 7,
+            ip: "上海",
+            cover: "https://cdn.example/self-cover.jpg"
+        )
+
+        let decoded = try JSONDecoder().decode(
+            FeedUserProfile.self,
+            from: JSONEncoder().encode(profile)
+        )
+
+        XCTAssertEqual(decoded, profile)
+    }
+
+    func testNoticeGroupsFilterInteractiveTypes() {
+        XCTAssertEqual(DouyinNoticeGroup.all.rawValue, 700)
+        XCTAssertTrue(DouyinNoticeGroup.comments.includes(31))
+        XCTAssertTrue(DouyinNoticeGroup.likes.includes(41))
+        XCTAssertTrue(DouyinNoticeGroup.mentions.includes(45))
+        XCTAssertTrue(DouyinNoticeGroup.fans.includes(33))
+        XCTAssertTrue(DouyinNoticeGroup.fans.includes(98))
+        XCTAssertTrue(DouyinNoticeGroup.system.includes(9009))
+        XCTAssertFalse(DouyinNoticeGroup.comments.includes(41))
+        XCTAssertTrue(DouyinNoticeGroup.all.includes(41))
+    }
+
+    func testAccountCacheScopeIsStableAndDoesNotExposeSessionValues() {
+        let suite = "FeedViewModelTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DouyinCookieStore(defaults: defaults)
+        store.set("sessionid", "secret-session-value")
+        store.set("uid_tt", "account-123")
+
+        let first = store.accountCacheScope
+
+        XCTAssertEqual(first, store.accountCacheScope)
+        XCTAssertFalse(first.contains("secret-session-value"))
+        XCTAssertFalse(first.contains("account-123"))
+        XCTAssertEqual(first.count, 24)
+
+        store.set("sessionid", "another-account")
+        XCTAssertNotEqual(first, store.accountCacheScope)
+    }
+
     @MainActor
     func testWebKitFallbackCoversReadEndpointsWhenEnabled() async throws {
         guard ProcessInfo.processInfo.environment["DOUTV_WEBKIT_TEST"] == "1" else {
@@ -131,14 +205,46 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testWatchLaterToggleUsesFixtureNetworkState() async {
+        let model = FeedViewModel(usesFixture: true)
+        model.client.sessionCookies.set("sessionid", "watchlater-test")
+        model.client.refreshAuthState()
+        defer {
+            model.client.sessionCookies.clear()
+            model.client.refreshAuthState()
+        }
+        await model.start()
+        let id = try! XCTUnwrap(model.current?.id)
+
+        await model.toggleCurrentWatchLater()
+
+        XCTAssertTrue(model.currentIsInWatchLater)
+        XCTAssertEqual(model.libraryItems(for: .watchLater).first?.id, id)
+
+        await model.toggleCurrentWatchLater()
+
+        XCTAssertFalse(model.currentIsInWatchLater)
+    }
+
+    @MainActor
     func testNonRecommendationChannelExplainsTVLimitation() async {
         let model = FeedViewModel(usesFixture: true)
         await model.start()
+        let recommendationID = model.current?.id
 
         model.selectChannel(.following)
 
         XCTAssertEqual(model.selectedChannel, .following)
         XCTAssertNotNil(model.channelMessage)
+        XCTAssertEqual(model.current?.id, recommendationID)
+        XCTAssertFalse(model.isFeedContentVisible)
+        XCTAssertTrue(model.requiresFollowingLogin)
+
+        model.selectChannel(.recommended)
+
+        XCTAssertTrue(model.isFeedContentVisible)
+        XCTAssertFalse(model.requiresFollowingLogin)
+        XCTAssertEqual(model.current?.id, recommendationID)
     }
 
     @MainActor
