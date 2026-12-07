@@ -3,6 +3,110 @@ import XCTest
 @testable import DouTV
 
 final class FeedViewModelTests: XCTestCase {
+    override func setUpWithError() throws {
+        if ProcessInfo.processInfo.environment["DOUTV_WEBKIT_TEST"] == "1",
+           !name.contains("WebKitFallbackCoversReadEndpoints") {
+            throw XCTSkip("The private WebKit integration runs in one process")
+        }
+    }
+
+    @MainActor
+    func testWebKitFallbackCoversReadEndpointsWhenEnabled() async throws {
+        guard ProcessInfo.processInfo.environment["DOUTV_WEBKIT_TEST"] == "1" else {
+            throw XCTSkip("Set DOUTV_WEBKIT_TEST=1 to run the tvOS WebKit test")
+        }
+        DouyinWebKitCrawler.shared.resetForTesting()
+        defer { DouyinWebKitCrawler.shared.resetForTesting() }
+
+        let client = DouyinClient()
+        let secUid = "MS4wLjABAAAAv2Jr7Ngl7lQMjp4fw0AxtXkaHOgI_UL8aBJGGDSaU1g"
+        let authorPosts = try await client.fetchAuthorPosts(
+            secUid: secUid
+        )
+        XCTAssertEqual(authorPosts.status, 200)
+        XCTAssertFalse(authorPosts.items.isEmpty)
+        print(
+            "WEBKIT_AUTHOR_PAGE_1 items=\(authorPosts.items.count) " +
+            "cursor=\(authorPosts.cursor ?? "nil") hasMore=\(authorPosts.hasMore)"
+        )
+
+        if client.sessionCookies.isLoggedIn,
+           let cursor = authorPosts.cursor,
+           authorPosts.hasMore {
+            let second = try await client.fetchAuthorPosts(
+                secUid: secUid,
+                cursor: cursor
+            )
+            XCTAssertEqual(second.status, 200)
+            XCTAssertFalse(second.items.isEmpty)
+            XCTAssertNotEqual(second.cursor, cursor)
+            XCTAssertTrue(
+                Set(authorPosts.items.map(\.id))
+                    .isDisjoint(with: Set(second.items.map { $0.id }))
+            )
+            print(
+                "WEBKIT_AUTHOR_PAGE_2 items=\(second.items.count) " +
+                "cursor=\(second.cursor ?? "nil") hasMore=\(second.hasMore)"
+            )
+        }
+
+        let cookies = client.sessionCookies
+        let feedData = try await DouyinWebKitCrawler.shared.runRead(
+            pageURL: DouyinQueryBuilder.host + "/jingxuan",
+            cookies: cookies,
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.feed,
+            arguments: ["refresh": "1", "pull": "0"]
+        )
+        let feed = try JSONDecoder().decode(FeedPage.self, from: feedData)
+        XCTAssertEqual(feed.status, 200)
+        XCTAssertFalse(feed.items.isEmpty)
+
+        let item = try XCTUnwrap(feed.items.first)
+        let commentsData = try await DouyinWebKitCrawler.shared.runRead(
+            pageURL: DouyinQueryBuilder.host + "/jingxuan",
+            cookies: cookies,
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.comments,
+            arguments: ["id": item.id, "cursor": "0"]
+        )
+        let comments = try JSONDecoder().decode(CommentPage.self, from: commentsData)
+        XCTAssertEqual(comments.status, 200)
+
+        let searchData = try await DouyinWebKitCrawler.shared.runRead(
+            pageURL: DouyinQueryBuilder.host + "/jingxuan",
+            cookies: cookies,
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.search,
+            arguments: ["keyword": "城市", "cursor": "0"]
+        )
+        let search = try JSONDecoder().decode(DouyinSearchPage.self, from: searchData)
+        XCTAssertEqual(search.status, 200)
+
+        let liveData = try await DouyinWebKitCrawler.shared.runRead(
+            pageURL: "https://live.douyin.com/",
+            cookies: cookies,
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.live,
+            arguments: ["maxtime": "0"]
+        )
+        let live = try JSONDecoder().decode(DouyinLivePage.self, from: liveData)
+        XCTAssertEqual(live.status, 200)
+        XCTAssertFalse(live.items.isEmpty)
+        print(
+            "WEBKIT_READS feed=\(feed.items.count) comments=\(comments.items.count) " +
+            "search=\(search.items.count) live=\(live.items.count) " +
+            "loggedIn=\(cookies.isLoggedIn)"
+        )
+
+        let probeBeforeRelease = await DouyinWebKitCrawler.shared.probePage()
+        XCTAssertFalse(probeBeforeRelease.isEmpty)
+        DouyinWebKitCrawler.shared.releaseCachedPage()
+        try await Task.sleep(for: .milliseconds(650))
+        let probeAfterRelease = await DouyinWebKitCrawler.shared.probePage()
+        XCTAssertTrue(probeAfterRelease.isEmpty)
+    }
+
     @MainActor
     func testFixtureProvidesPlayableDefaultFeed() async {
         let model = FeedViewModel(usesFixture: true)
@@ -124,6 +228,89 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertNil(model.liveChatError)
     }
 
+    @MainActor
+    func testFixtureAuthorWorksArePlayableAndUnique() async throws {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        let item = try XCTUnwrap(model.current)
+
+        let page = try await model.fetchAuthorWorks(for: item)
+
+        XCTAssertEqual(page.status, 200)
+        XCTAssertGreaterThan(page.items.count, 1)
+        XCTAssertEqual(Set(page.items.map(\.id)).count, page.items.count)
+        XCTAssertTrue(page.items.allSatisfy { $0.isPlayable })
+        XCTAssertTrue(page.items.allSatisfy { $0.author == item.author })
+    }
+
+    @MainActor
+    func testAuthorPlaybackRestoresUnderlyingFeed() async throws {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        let original = try XCTUnwrap(model.current)
+        let page = try await model.fetchAuthorWorks(for: original)
+        let start = try XCTUnwrap(page.items.dropFirst().first)
+
+        model.beginAuthorPlayback(
+            works: page.items,
+            startID: start.id,
+            authorName: original.author.name
+        )
+
+        XCTAssertEqual(model.current?.id, start.id)
+        XCTAssertNotNil(model.authorPlaybackContext)
+
+        model.advance(.next)
+        XCTAssertNotEqual(model.current?.id, original.id)
+
+        model.endAuthorPlayback()
+
+        XCTAssertNil(model.authorPlaybackContext)
+        XCTAssertEqual(model.current?.id, original.id)
+    }
+
+    func testLiveEnterStreamsSelectsHLSURLs() {
+        let data = Data(
+            #"""
+            {
+              "status_code": 0,
+              "data": {
+                "data": [{
+                  "status": 2,
+                  "stream_url": {
+                    "hls_pull_url_map": {
+                      "HD1": "https://cdn.example/hevc.m3u8"
+                    },
+                    "live_core_sdk_data": {
+                      "pull_data": {
+                        "stream_data": {
+                          "data": {
+                            "origin": {
+                              "hd": {
+                                "hls": "https://cdn.example/avc.m3u8",
+                                "sdk_params": "{\"VCodec\":\"h264\",\"vbitrate\":4000000}"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }]
+              }
+            }
+            """#.utf8
+        )
+
+        let streams = DouyinLiveEnterStreams.parse(data)
+
+        XCTAssertEqual(
+            streams?.hls["hd"],
+            "https://cdn.example/avc.m3u8"
+        )
+        XCTAssertFalse(streams?.hls.values.contains("https://cdn.example/hevc.m3u8") == true)
+    }
+
     func testQueryEncodingMatchesDouyinSignerContract() {
         let query = DouyinQueryBuilder.query([
             ("browser_language", "zh-CN"),
@@ -146,6 +333,35 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertEqual(
             digest,
             "66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0"
+        )
+    }
+
+    func testChallengeSignatureMatchesLiveCompatibleVector() {
+        let signature = DouyinChallengeSigner.sign(
+            site: "www.douyin.com",
+            nonce: "06b164275008f1d8e4789",
+            userAgent:
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            timestamp: 1_700_000_000
+        )
+
+        XCTAssertEqual(
+            signature,
+            "_02B4Z6wo00f01JS.JgAAAIDAHniUY.tua2CUnyKAAECA55"
+        )
+    }
+
+    func testRenderedSessionExtractsBrowserWebID() throws {
+        let html = #"""
+        <script id="RENDER_DATA" type="application/json">
+        %7B%22app%22%3A%7B%22odin%22%3A%7B%22user_id%22%3A%223779439756842088%22%2C%22user_unique_id%22%3A%227716428295622084159%22%7D%7D%7D
+        </script>
+        """#
+
+        XCTAssertEqual(
+            DouyinRenderedSession.webID(from: Data(html.utf8)),
+            "7716428295622084159"
         )
     }
 

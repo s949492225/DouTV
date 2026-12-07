@@ -4,6 +4,18 @@ enum DouyinScripts {
     static let prelude = #"""
     const parse = text => { try { return JSON.parse(text); } catch (e) { return null; } };
     const first = value => (value && value.url_list && value.url_list[0]) || null;
+    const imageURL = value => {
+      if (!value) return null;
+      if (typeof value === 'string') return value;
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          const candidate = imageURL(item);
+          if (candidate) return candidate;
+        }
+        return null;
+      }
+      return first(value) || (typeof value.url === 'string' ? value.url : null);
+    };
     const base = {
       device_platform: 'webapp', aid: '6383', channel: 'channel_pc_web', pc_client_type: '1',
       version_code: '190500', version_name: '19.5.0', cookie_enabled: 'true',
@@ -75,7 +87,14 @@ enum DouyinScripts {
           name: author.nickname || '',
           avatar: first(author.avatar_thumb),
           secUid: author.sec_uid || null,
-          uid: author.uid ? String(author.uid) : null
+          uid: author.uid ? String(author.uid) : null,
+          signature: author.signature || '',
+          cover: imageURL(author.cover_url) || imageURL(author.white_cover_url),
+          followers: author.follower_count || author.mplatform_followers_count || 0,
+          following: author.following_count || 0,
+          likes: author.total_favorited || 0,
+          works: author.aweme_count || 0,
+          ip: author.ip_location || null
         },
         stats: {
           digg: stats.digg_count || 0,
@@ -170,7 +189,8 @@ enum DouyinScripts {
         digg: comment.digg_count || 0,
         time: comment.create_time || 0,
         replies: comment.reply_comment_total || 0,
-        ip: comment.ip_label || null
+        ip: comment.ip_label || null,
+        replyToName: comment.reply_to_username || null
       };
     });
     return JSON.stringify({
@@ -265,6 +285,118 @@ enum DouyinScripts {
       status: response.s,
       items,
       cursor: String(decoded.cursor ?? 0),
+      hasMore: !!decoded.has_more,
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let authorProfile = #"""
+    const params = Object.assign({}, base, {
+      sec_user_id: secUid,
+      publish_video_strategy_type: '2',
+      personal_center_strategy: '1'
+    });
+    const response = await req(
+      'GET',
+      '/aweme/v1/web/user/profile/other/?' + new URLSearchParams(params).toString()
+    );
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.s,
+        user: null,
+        msg: '作者资料加载失败'
+      });
+    }
+    const user = decoded.user || null;
+    const cover = user
+      ? imageURL(user.cover_url) || imageURL(user.white_cover_url)
+      : null;
+    return JSON.stringify({
+      status: response.s,
+      user: user ? {
+        name: user.nickname || '',
+        avatar: imageURL(user.avatar_larger) || imageURL(user.avatar_thumb),
+        signature: user.signature || '',
+        secUid: user.sec_uid || '',
+        uid: user.uid ? String(user.uid) : '',
+        followers: user.follower_count || user.mplatform_followers_count || 0,
+        following: user.following_count || 0,
+        likes: user.total_favorited || 0,
+        works: user.aweme_count || 0,
+        ip: user.ip_location || null,
+        cover: cover,
+        followStatus: typeof user.follow_status === 'number' ? user.follow_status : 0,
+        blocked: !!user.is_block
+      } : null,
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let authorPosts = #"""
+    const params = {
+      device_platform: 'webapp',
+      aid: '6383',
+      channel: 'channel_pc_web',
+      sec_user_id: secUid,
+      max_cursor: cursor,
+      locate_query: 'false',
+      show_live_replay_strategy: '1',
+      need_time_list: cursor === '0' ? '1' : '0',
+      time_list_query: '0',
+      whale_cut_token: '',
+      cut_version: '1',
+      count: '18',
+      publish_video_strategy_type: '2',
+      from_user_page: '1',
+      update_version_code: '170400',
+      pc_client_type: '1',
+      pc_libra_divert: 'Windows',
+      support_h265: '1',
+      support_dash: '1',
+      cpu_core_num: '16',
+      version_code: '290100',
+      version_name: '29.1.0',
+      cookie_enabled: 'true',
+      screen_width: '1536',
+      screen_height: '864',
+      browser_language: 'zh-CN',
+      browser_platform: 'Win32',
+      browser_name: 'Chrome',
+      browser_version: '131.0.0.0',
+      browser_online: 'true',
+      engine_name: 'Blink',
+      engine_version: '131.0.0.0',
+      os_name: 'Windows',
+      os_version: '10',
+      device_memory: '8',
+      platform: 'PC',
+      downlink: '10',
+      effective_type: '4g',
+      round_trip_time: '50'
+    };
+    const response = await req(
+      'GET',
+      '/aweme/v1/web/aweme/post/?' + new URLSearchParams(params).toString()
+    );
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        items: [],
+        cursor: cursor,
+        hasMore: false,
+        msg: '作者作品加载失败'
+      });
+    }
+    const items = (decoded.aweme_list || [])
+      .filter(aweme => aweme && aweme.video && !aweme.is_ads)
+      .map(mapAweme)
+      .filter(item => item.play);
+    return JSON.stringify({
+      status: response.s,
+      items,
+      cursor: String(decoded.max_cursor ?? cursor),
       hasMore: !!decoded.has_more,
       msg: decoded.status_msg || null
     });

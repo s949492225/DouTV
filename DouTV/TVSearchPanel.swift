@@ -58,13 +58,8 @@ struct TVSearchPanel: View {
 
     private var header: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("搜索")
-                    .font(.system(size: TVDesign.titleSize, weight: .bold))
-                Text("用遥控器输入关键词，浏览作品并直接全屏播放")
-                    .font(.system(size: TVDesign.bodySize, weight: .medium))
-                    .foregroundStyle(TVDesign.secondaryText)
-            }
+            Text("搜索")
+                .font(.system(size: TVDesign.titleSize, weight: .bold))
             Spacer()
             Button {
                 close()

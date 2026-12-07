@@ -66,11 +66,6 @@ public struct FocusRouter: Sendable {
         case (.account, .down):
             return .playback
 
-        case (.playback, .left):
-            return .channel(.recommended)
-        case (.playback, .right):
-            return .author
-
         case (.author, .down):
             return .like
         case (.author, .left):

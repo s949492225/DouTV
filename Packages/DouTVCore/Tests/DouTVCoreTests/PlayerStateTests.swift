@@ -8,6 +8,7 @@ final class PlayerStateTests: XCTestCase {
         XCTAssertEqual(map.command(for: .down), .next)
         XCTAssertEqual(map.command(for: .left), .seekBackward(seconds: 10))
         XCTAssertEqual(map.command(for: .right), .seekForward(seconds: 10))
+        XCTAssertEqual(map.command(for: .select), .revealControls)
         XCTAssertEqual(map.command(for: .playPause), .togglePlayback)
     }
 

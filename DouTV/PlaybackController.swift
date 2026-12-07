@@ -124,14 +124,10 @@ final class PlaybackController: ObservableObject {
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
         }
+        let headers = DouyinLivePlaybackHeaders.values(webRID: room.webRID)
         let asset = AVURLAsset(
             url: url,
-            options: [
-                "AVURLAssetHTTPHeaderFieldsKey": [
-                    "User-Agent": DouyinQueryBuilder.userAgent,
-                    "Referer": "https://live.douyin.com/"
-                ]
-            ]
+            options: ["AVURLAssetHTTPHeaderFieldsKey": headers]
         )
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.preferredForwardBufferDuration = 8
@@ -203,7 +199,11 @@ final class PlaybackController: ObservableObject {
                 guard let self, self.player.currentItem === item else { return }
                 self.isBuffering = item.status == .unknown
                 if item.status == .failed {
-                    self.playbackError = item.error?.localizedDescription ?? "视频加载失败"
+                    if self.loadedLiveRoom != nil {
+                        self.playbackError = "直播线路暂时无法播放，请重试"
+                    } else {
+                        self.playbackError = item.error?.localizedDescription ?? "视频加载失败"
+                    }
                 } else if item.status == .readyToPlay {
                     self.playbackError = nil
                 }

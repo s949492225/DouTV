@@ -2,22 +2,23 @@
 
 ## 结论
 
-选择 **JavaScriptCore + URLSession + 原生签名**。
+选择 **JavaScriptCore + URLSession + 原生签名作为主路径，私有 WebKit 作为只读兜底**。
 
-这不是在 tvOS 上寻找另一个网页浏览器，而是把原 iOS 方案拆成三件事：
+本项目只侧载，不走 App Store，因此可以在原生签名失败时动态加载 tvOS 运行时内置的私有 WebKit。调用顺序固定：
 
-- JavaScriptCore 负责运行随 App 打包的请求组装和 JSON 裁剪脚本。
-- Swift 负责主机白名单、Cookie、`a_bogus` 签名、超时和重试。
-- URLSession 负责真正发送 HTTP 请求。
+- JavaScriptCore、Swift 和 URLSession 先组成正常 fast path，负责请求组装、白名单、Cookie、`a_bogus`/SecSDK、超时与解析。
+- 只有原生只读请求被平台拒绝时，才由 `AppleTVWebViewKit` 动态加载私有 WebKit，创建隐藏、不可聚焦的页面上下文。
+- WebKit 页面运行与 DouDuo 同源的请求脚本，让抖音自己的 Web SDK补齐会话态 `UIFID` 和签名，再把 JSON 映射回同一 Swift 模型。
+- 点赞、收藏、评论、关注等写操作继续走原生 Cookie + `bd-ticket-guard`，WebKit 不承担账号写入。
 
-它比单纯用 Swift 重写所有上游脚本更容易同步接口变化，也比依赖隐藏网页更符合 tvOS 的平台限制和功耗模型。
+这种组合保持 TV 界面完全不暴露浏览器 chrome，同时避免在每次请求时启动网页；WebKit 只在签名能力边界处按需启用。
 
 ## 平台事实
 
 | 能力 | tvOS | 结论 |
 | --- | --- | --- |
-| `WKWebView` / `WebKit.framework` | 不可用 | 不能移植 iOS 隐藏签名页 |
-| `UIWebView` | 明确标记 tvOS unavailable | 不能作为回退 |
+| `WKWebView` / `WebKit.framework` | SDK 不公开，但运行时私有框架存在 | 侧载版由 `AppleTVWebViewKit` 动态加载，仅作 readonly crawler 兜底 |
+| `UIWebView` | 类在运行时存在，但使用 legacy WebKit1 且 UA 不可靠 | 不作为本项目 WebKit 实现 |
 | `JavaScriptCore` | tvOS 9+ 可用 | 适合执行受控脚本 |
 | `ASWebAuthenticationSession` | tvOS 16+ 可用 | 仅适合回调式登录，不适合任意 API 签名 |
 | `URLSession` / `AVPlayer` | 可用 | 原生请求和播放的正确实现 |
@@ -34,6 +35,7 @@ Apple 文档：
 | --- | --- | --- | --- |
 | JavaScriptCore + URLSession + 原生签名 | 可 | 原生 Passport + Cookie + Ticket | 需维护签名算法与脚本契约 |
 | 纯 Swift 解析 + URLSession + 原生签名 | 可 | 可 | 上游字段变化时 Swift 映射容易漂移 |
+| 原生签名 + 私有 WebKit 兜底 | 可 | 原生写操作 + WebKit 只读会话 | 私有 API，仅允许侧载；需验证 tvOS 运行时 |
 | ASWebAuthenticationSession | 不可 | 仅标准 OAuth 回调 | 无法读取第三方域名 Cookie，不能替代签名页 |
 | 自建代理服务 | 可 | 可 | 把登录态移到第三方服务器，安全与合规风险高，拒绝 |
 | 依赖手机/伴侣 App 转发 | 可但离线脆弱 | 可 | 增加配对、连接与隐私暴露面，不采用 |
@@ -58,6 +60,28 @@ Apple 文档：
 
 推荐和评论脚本优先生成 `FeedPage` / `CommentPage` JSON。若 JavaScriptCore 或脚本失败，Swift 解析器会直接请求同一接口作为回退。
 
+作者作品接口是 WebKit 兜底的首个接入点：
+
+1. `DouyinClient.fetchAuthorPosts` 正常执行原生签名请求。
+2. 原生返回 403、空 body 或空首页时，调用 `DouyinWebKitCrawler`。
+3. crawler 加载对应作者页，等待 `XMLHttpRequest` 已被页面安全 SDK 接管。
+4. 在页面上下文执行现有 `DouyinScripts.authorPosts`，结果仍解码为 `FeedPage`。
+5. 页面 Cookie 回写到本地 Cookie store，后续请求仍优先尝试原生路径。
+
+同一个 `runRead` runner 现在也用于推荐、评论、搜索、关注、直播和作者资料的只读失败回退。写接口不进入 WebKit：点赞、收藏、评论发布和关注始终要求原生登录 Cookie 与 `bd-ticket-guard` 票据。
+
+WebKit 页面窗口只有 2×2 pt、页面视图隐藏且不可交互，不参与 tvOS focus/navigation。该方案是明确的非 App Store 偏差，依赖私有 API；运行时缺少 WebKit 时会安全回退到原生错误状态。
+
+## 内存边界
+
+- 全局只保留一个隐藏 WebView，通过页面内导航顺序复用；不同作者、推荐、评论、搜索和直播切换不会叠加多个 WebContent 进程。
+- 所有 WebKit 只读请求通过单租约队列串行执行，禁止并发覆盖页面 URL、Cookie 或 `window.__doutvWebKitResult`。
+- 空闲 20 秒后停止加载并释放 WebView；暂停销毁前额外保留 500 ms，避开私有 WebKit 的 navigation-transition 断言。
+- crawler 页面禁用图片资源；每次脚本执行完成后清空 `window.__doutvWebKitResult`，避免保留上一页完整 JSON。
+- `URLCache` 限制为 64 MB 内存 / 256 MB 磁盘；普通视频预缓冲 12 秒，直播预缓冲 8 秒。
+- 直播聊天只保留最近 200 条。作品、搜索和 feed 仅保留轻量元数据，封面由 `LazyVGrid`/`AsyncImage` 按可见区域加载。
+- tvOS 27.2 模拟器完整登录态链路（作者两页、推荐、评论、搜索、直播）采样峰值约 479 MB；测试同时验证 crawler 主动释放后不再持有页面。
+
 ## 登录
 
 登录不使用 `ASWebAuthenticationSession`，因为它无法把 `www.douyin.com` 的 Cookie 暴露给普通 URLSession。当前 tvOS 实现按上游 Android TV 客户端已验证的原生流程完成：
@@ -79,6 +103,8 @@ Apple 文档：
 ## 测试要求
 
 - JavaScriptCore 必须真实执行 bundled feed 脚本，并验证请求路径、字段裁剪和播放地址选择。
+- WebKit crawler 已在 tvOS 27.2 模拟器中真实加载作者页、执行页面安全 SDK、得到非空 `aweme_list`，并验证分页游标和跨页去重。
+- WebKit 集成测试必须继续验证单实例复用、空闲释放和完整登录态多接口链路。
 - 脚本异常必须显式返回错误，不能静默展示空列表。
 - Swift 回退路径必须与主路径解析同一响应结构。
 - 线上接口变化时，先更新脚本和固定响应测试，再改 UI。

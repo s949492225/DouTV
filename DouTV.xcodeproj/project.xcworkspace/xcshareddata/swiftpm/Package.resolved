@@ -1,0 +1,14 @@
+{
+  "originHash" : "73abd83e05c8263815e2592de9584374a422f35a69b22248e86e289cc9efbbde",
+  "pins" : [
+    {
+      "identity" : "appletvwebviewkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/leeguooooo/AppleTVWebViewKit.git",
+      "state" : {
+        "revision" : "a20561cd3a150d98f216fe5955d57c2499f7eab8"
+      }
+    }
+  ],
+  "version" : 3
+}

@@ -28,9 +28,9 @@ struct TVCommentsPanel: View {
         }
         .background(.ultraThinMaterial)
         .background(Color.black.opacity(0.52))
-        .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .clipShape(TVDesign.sidePanelShape)
         .overlay {
-            RoundedRectangle(cornerRadius: 32, style: .continuous)
+            TVDesign.sidePanelShape
                 .stroke(Color.white.opacity(0.12), lineWidth: 1)
         }
         .focusSection()
@@ -45,6 +45,11 @@ struct TVCommentsPanel: View {
         }
         .sheet(isPresented: $showComposer, onDismiss: {
             replyTarget = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(120))
+                focused = .compose
+                resetFocus(in: panelFocusScope)
+            }
         }) {
             TVCommentComposer(
                 model: model,
@@ -54,9 +59,16 @@ struct TVCommentsPanel: View {
         }
         .sheet(isPresented: $showLogin, onDismiss: {
             Task { await model.reloadAfterLoginIfNeeded() }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(120))
+                focused = .compose
+                resetFocus(in: panelFocusScope)
+            }
         }) {
             TVLoginView(login: model.login)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("doutv.comments.panel")
     }
 
     private var header: some View {
@@ -200,6 +212,15 @@ struct TVCommentsPanel: View {
                         .font(.system(size: TVDesign.secondarySize, weight: .semibold))
                         .foregroundStyle(TVDesign.secondaryText)
                         .lineLimit(1)
+                    if let replyToName = comment.replyToName, !replyToName.isEmpty {
+                        Image(systemName: "arrowtriangle.right.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.4))
+                        Text(replyToName)
+                            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                            .foregroundStyle(TVDesign.secondaryText)
+                            .lineLimit(1)
+                    }
                     if let ip = comment.ip, !ip.isEmpty {
                         Text(ip)
                             .font(.system(size: TVDesign.secondarySize, weight: .medium))

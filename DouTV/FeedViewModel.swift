@@ -2,6 +2,11 @@ import Combine
 import DouTVCore
 import Foundation
 
+struct AuthorPlaybackContext: Equatable {
+    let authorName: String
+    let originItemID: String
+}
+
 @MainActor
 final class FeedViewModel: ObservableObject {
     @Published private(set) var sequence = FeedSequencer()
@@ -31,6 +36,7 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var liveChatError: String?
     @Published private(set) var toast: String?
     @Published private(set) var isLoggedIn = false
+    @Published private(set) var authorPlaybackContext: AuthorPlaybackContext?
     @Published var selectedChannel: FeedChannel = .recommended
     @Published var channelMessage: String?
     @Published var playbackRate: Float = 1
@@ -52,6 +58,15 @@ final class FeedViewModel: ObservableObject {
     private var followHasMore = false
     private var liveRoomsLoaded = false
     private var preserveSearchResultOnNextRecommendationSelection = false
+    private var authorPlaybackSnapshot: AuthorPlaybackSnapshot?
+    private var liveUpgradeTask: Task<Void, Never>?
+
+    private struct AuthorPlaybackSnapshot {
+        let sequence: FeedSequencer
+        let selectedChannel: FeedChannel
+        let currentTime: Double
+        let wasPlaying: Bool
+    }
 
     init(usesFixture: Bool? = nil) {
         let environment = ProcessInfo.processInfo.environment
@@ -140,6 +155,7 @@ final class FeedViewModel: ObservableObject {
     func reloadAfterLoginIfNeeded() async {
         client.refreshAuthState()
         guard client.isLoggedIn else { return }
+        await client.reload()
         if selectedChannel == .following {
             await loadFollowing(reset: true)
         } else {
@@ -150,7 +166,10 @@ final class FeedViewModel: ObservableObject {
     func logout() {
         login.logout()
         showToast("已退出抖音")
-        Task { await refresh() }
+        Task {
+            await client.reload()
+            await refresh()
+        }
     }
 
     func selectChannel(_ channel: FeedChannel) {
@@ -210,6 +229,7 @@ final class FeedViewModel: ObservableObject {
         loadPlayback(item)
         persistLikeState()
         revealControls()
+        guard authorPlaybackContext == nil else { return }
         Task {
             await client.reportWatch(item)
             if sequence.needsMore {
@@ -227,6 +247,111 @@ final class FeedViewModel: ObservableObject {
         guard next.select(id: id), let item = next.current else { return }
         sequence = next
         loadPlayback(item)
+        revealControls()
+    }
+
+    func fetchAuthorWorks(
+        for item: FeedItem,
+        cursor: String = "0"
+    ) async throws -> FeedPage {
+        if usesFixture {
+            return FeedPage(
+                status: 200,
+                items: Self.fixtureAuthorWorks(startingWith: item),
+                hasMore: false
+            )
+        }
+        guard let secUid = item.author.secUid, !secUid.isEmpty else {
+            throw DouyinClientError.actionDenied("没有找到该作者的作品信息")
+        }
+        return try await client.fetchAuthorPosts(secUid: secUid, cursor: cursor)
+    }
+
+    func fetchAuthorProfile(for item: FeedItem) async throws -> FeedUserProfile {
+        if usesFixture {
+            return FeedUserProfile(
+                name: item.author.name,
+                avatar: item.author.avatar,
+                signature: "记录城市、海岸与日常光影。",
+                secUid: item.author.secUid ?? "fixture-author",
+                uid: item.author.uid ?? "fixture-author-uid",
+                followers: 186_000,
+                following: 128,
+                likes: max(item.stats.digg, 1_280_000),
+                works: 6,
+                ip: "上海",
+                cover: item.cover,
+                followStatus: 0
+            )
+        }
+        guard let secUid = item.author.secUid, !secUid.isEmpty else {
+            throw DouyinClientError.actionDenied("没有找到该作者的资料")
+        }
+        do {
+            let profile = try await client.fetchAuthorProfile(secUid: secUid)
+            return profile.mergingFallback(item.author)
+        } catch {
+            guard item.author.hasExtendedProfile else { throw error }
+            return item.author.profile()
+        }
+    }
+
+    func setAuthorFollowed(
+        _ user: FeedUserProfile,
+        followed: Bool
+    ) async throws {
+        guard !usesFixture else { return }
+        try await client.setFollowed(
+            uid: user.uid,
+            secUid: user.secUid,
+            followed: followed
+        )
+    }
+
+    func beginAuthorPlayback(works: [FeedItem], startID: String, authorName: String) {
+        let next = FeedSequencer(items: works, currentID: startID)
+        guard let item = next.current else { return }
+        if authorPlaybackSnapshot == nil {
+            authorPlaybackSnapshot = AuthorPlaybackSnapshot(
+                sequence: sequence,
+                selectedChannel: selectedChannel,
+                currentTime: playback.currentTime,
+                wasPlaying: playback.isPlaying
+            )
+        }
+        sequence = next
+        authorPlaybackContext = AuthorPlaybackContext(
+            authorName: authorName,
+            originItemID: authorPlaybackSnapshot?.sequence.current?.id ?? startID
+        )
+        liked.formUnion(next.items.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
+        collected.formUnion(next.items.filter { ($0.isCollect ?? 0) == 1 }.map(\.id))
+        loadPlayback(item)
+        revealControls()
+    }
+
+    func endAuthorPlayback() {
+        guard let snapshot = authorPlaybackSnapshot else {
+            authorPlaybackContext = nil
+            return
+        }
+        authorPlaybackContext = nil
+        authorPlaybackSnapshot = nil
+        selectedChannel = snapshot.selectedChannel
+        currentLiveRoom = nil
+        sequence = snapshot.sequence
+        guard let item = sequence.current else { return }
+        loadPlayback(item)
+        if snapshot.currentTime > 0 {
+            playback.seek(to: snapshot.currentTime)
+        }
+        if snapshot.wasPlaying {
+            playback.setRate(playbackRate)
+            playerState.playingDidChange(playbackRate > 0)
+        } else {
+            playback.pause()
+            playerState.playingDidChange(false)
+        }
         revealControls()
     }
 
@@ -454,11 +579,24 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
+    private func fetchLiveWithRecovery() async throws -> DouyinLivePage {
+        do {
+            return try await client.fetchLive()
+        } catch {
+            guard !Task.isCancelled else { throw error }
+            await client.reload()
+            return try await client.fetchLive()
+        }
+    }
+
     func loadLiveRooms(reset: Bool = false) async {
         guard !liveRoomsLoading else { return }
         if liveRoomsLoaded, !reset { return }
         liveRoomsLoading = true
         channelMessage = nil
+        if reset {
+            liveRoomsLoaded = false
+        }
         defer { liveRoomsLoading = false }
         if usesFixture {
             liveRooms = Self.fixtureLiveRooms
@@ -469,7 +607,7 @@ final class FeedViewModel: ObservableObject {
             return
         }
         do {
-            let page = try await client.fetchLive()
+            let page = try await fetchLiveWithRecovery()
             liveRooms = page.items
             liveRoomsLoaded = true
             if let currentLiveRoom, !liveRooms.contains(currentLiveRoom) {
@@ -493,9 +631,26 @@ final class FeedViewModel: ObservableObject {
         playback.setRate(1)
         playerState.playingDidChange(true)
         revealControls()
+        liveUpgradeTask?.cancel()
+        liveUpgradeTask = Task { [weak self] in
+            guard let self,
+                  let upgraded = await DouyinLiveStreamResolver.shared.resolve(room) else {
+                return
+            }
+            guard !Task.isCancelled, self.currentLiveRoom?.id == room.id else { return }
+            let shouldPlay = self.playback.isPlaying
+            self.currentLiveRoom = upgraded
+            self.playback.loadLive(upgraded, autoplay: shouldPlay)
+            self.playback.setMuted(self.isMuted)
+            self.playback.setRate(1)
+            self.playerState.playingDidChange(shouldPlay)
+            self.revealControls()
+        }
     }
 
     func stopLiveForBrowser() {
+        liveUpgradeTask?.cancel()
+        liveUpgradeTask = nil
         playback.pause()
         playerState.playingDidChange(false)
         hideControlsTask?.cancel()
@@ -553,6 +708,9 @@ final class FeedViewModel: ObservableObject {
                 isOwn: true
             )
         )
+        if liveChatMessages.count > 200 {
+            liveChatMessages.removeFirst(liveChatMessages.count - 200)
+        }
         showToast("已发送到直播间")
         return true
     }
@@ -767,6 +925,28 @@ final class FeedViewModel: ObservableObject {
         LiveChatMessage(id: "live-chat-2", author: "晚风收藏家", text: "在 Apple TV 上看细节很清楚。"),
         LiveChatMessage(id: "live-chat-3", author: "客厅观影派", text: "直播也能切换到别的频道吗？")
     ]
+
+    private static func fixtureAuthorWorks(startingWith item: FeedItem) -> [FeedItem] {
+        let source = [item] + TVDemoData.items.filter { $0.id != item.id }
+        return source.prefix(6).enumerated().map { index, work in
+            FeedItem(
+                id: index == 0 ? item.id : "\(item.id)-author-\(work.id)",
+                desc: work.desc,
+                width: work.width,
+                height: work.height,
+                duration: work.duration,
+                play: work.play ?? item.play,
+                cover: work.cover ?? item.cover,
+                author: item.author,
+                stats: work.stats,
+                music: work.music,
+                isAd: nil,
+                publishedAt: work.publishedAt,
+                userDigged: work.userDigged,
+                isCollect: work.isCollect
+            )
+        }
+    }
 }
 
 struct LiveChatMessage: Identifiable, Equatable {

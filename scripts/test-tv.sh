@@ -39,6 +39,16 @@ if [[ "${RUN_TVOS_SIMULATOR_TESTS:-0}" == "1" ]]; then
     test
 fi
 
+if [[ "${RUN_WEBKIT_TESTS:-0}" == "1" ]]; then
+  echo "== tvOS private WebKit crawler tests =="
+  xcodebuild \
+    -project DouTV.xcodeproj \
+    -scheme DouTVWebKitTests \
+    -destination 'platform=tvOS Simulator,name=Apple TV' \
+    CODE_SIGNING_ALLOWED=NO \
+    test
+fi
+
 if [[ "${RUN_LIVE_TESTS:-0}" == "1" ]]; then
   echo "== Live Douyin integration tests =="
   xcodebuild \

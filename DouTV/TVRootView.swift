@@ -25,6 +25,7 @@ struct TVRootView: View {
     @State private var selection: TVRootSection = .recommended
     @State private var navigationVisible = false
     @State private var suppressNavigationReopen = false
+    @State private var lastNavigationFocus: TVRootSection?
     @FocusState private var navigationFocus: TVRootSection?
 
     private let navigationItems = [
@@ -137,11 +138,6 @@ struct TVRootView: View {
                     }
 
                     Spacer(minLength: 40)
-
-                    Label("按 Menu 返回视频", systemImage: "menubar.arrow.up.rectangle")
-                        .font(.system(size: 25, weight: .medium, design: .rounded))
-                        .foregroundStyle(TVDesign.secondaryText)
-                        .padding(.horizontal, 18)
                 }
                 .padding(.horizontal, 38)
                 .padding(.top, 60)
@@ -157,6 +153,11 @@ struct TVRootView: View {
                 }
                 .focusSection()
                 .defaultFocus($navigationFocus, selection)
+                .onChange(of: navigationFocus) { _, target in
+                    if let target {
+                        lastNavigationFocus = target
+                    }
+                }
                 .onExitCommand(perform: closeNavigation)
                 .transition(.move(edge: .leading).combined(with: .opacity))
 
@@ -174,7 +175,7 @@ struct TVRootView: View {
         }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(80))
-            navigationFocus = selection
+            navigationFocus = lastNavigationFocus ?? selection
             resetFocus(in: rootFocusScope)
         }
     }

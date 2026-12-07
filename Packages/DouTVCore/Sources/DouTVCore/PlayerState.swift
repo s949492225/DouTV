@@ -68,7 +68,7 @@ public struct RemoteCommandMap: Sendable {
     public func command(for input: TVInput) -> PlayerCommand {
         switch input {
         case .select:
-            return .togglePlayback
+            return .revealControls
         case .playPause:
             return .togglePlayback
         case .up:

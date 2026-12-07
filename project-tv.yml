@@ -7,11 +7,14 @@ options:
 packages:
   DouTVCore:
     path: Packages/DouTVCore
+  AppleTVWebViewKit:
+    url: https://github.com/leeguooooo/AppleTVWebViewKit.git
+    revision: a20561cd3a150d98f216fe5955d57c2499f7eab8
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "2"
     DEVELOPMENT_TEAM: ""
     OTHER_SWIFT_FLAGS: "$(inherited) -file-prefix-map $(HOME)=~ -debug-prefix-map $(HOME)=~"
 targets:
@@ -22,16 +25,22 @@ targets:
       - path: DouTV
       - path: DouDuo/DYNativeSign.swift
       - path: DouDuo/DYDtrait.swift
+    info:
+      path: DouTV/Info.plist
+      properties:
+        CFBundleDisplayName: DouTV
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
     dependencies:
       - package: DouTVCore
+      - package: AppleTVWebViewKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.doutv.client
         PRODUCT_NAME: DouTV
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: DouTV
-        INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads: YES
-        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         TARGETED_DEVICE_FAMILY: "3"
         CODE_SIGN_STYLE: Automatic
   DouTVTests:
@@ -103,3 +112,12 @@ schemes:
         - DouTVJavaScriptTests
       environmentVariables:
         DOUTV_LIVE_TEST: "1"
+  DouTVWebKitTests:
+    build:
+      targets:
+        DouTVTests: [test]
+    test:
+      targets:
+        - DouTVTests
+      environmentVariables:
+        DOUTV_WEBKIT_TEST: "1"

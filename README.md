@@ -17,14 +17,17 @@ DouTV 是 [DouDuo](https://github.com/81199000/DouDuo) 的 Apple TV 移植版。
 - 遥控器交互遵循 Apple TV 版 YouTube Shorts 逻辑：视频焦点下上下单步切换、左右轻按快退/快进 10 秒、长按进入 2×–4× 倍速；按压视频区打开右栏按钮区并默认聚焦点赞；播放/暂停只由 Play/Pause 键和控件层按钮控制。
 - 大屏播放：短视频和直播播放页均全屏沉浸，不保留常驻侧边栏入口或顶栏；竖屏视频周围使用封面环境光，横屏视频铺满可用区域。默认单条循环，可在「我的 → 设置」改为播完自动下一条，并提供 ±10 秒跳转和进度显示。
 - 登录与互动：电视显示二维码，手机抖音扫码登录；支持短信二次验证输入、点赞、收藏、发表评论和评论读取。
+- 作者详情：显示作者封面背景、头像、昵称、IP 属地、简介、获赞 / 关注 / 粉丝 / 作品数据和两列作品网格；登录后加载完整作品，选择作品时在现有播放器内切换，不打开第二个全屏页面。
 - 推荐流不要求登录：未登录时直接加载匿名推荐数据；登录后继续使用同一推荐入口并同步可用互动状态。
 - 频道与搜索：侧边栏提供关注、推荐、直播、搜索和我的；搜索使用 tvOS 屏幕键盘并保留最近记录。
-- 网络链路：使用 `JavaScriptCore + URLSession + 原生 a_bogus 签名`，不依赖 tvOS 不提供的 WebKit。
+- 网络链路：原生 `JavaScriptCore + URLSession + a_bogus + SecSDK` 优先；被页面安全层拒绝时，通过 MIT 许可的 `AppleTVWebViewKit` 动态加载 tvOS 私有 WebKit，作为隐藏、只读的 crawler 兜底。本项目仅侧载，不面向 App Store。
 - 演示与 UI 测试模式：`DOUTV_UI_FIXTURE=1` 使用本地固定内容，可离线验证遥控器焦点和界面层级。
 
 本移植只保留默认界面，不包含原版的简洁、极简和 iPhone Duo 经典布局，也不包含折叠屏、手势快进、手机相册、私信输入等手机专属交互。
 
 抖音接口可能调整或触发平台风控；相关错误会以可恢复的电视端提示呈现，不会静默伪装成功。
+
+上游版本变化、已同步能力和仍缺失的数据能力见 [`docs/upstream-parity.md`](docs/upstream-parity.md)。
 
 ## 构建
 
@@ -86,6 +89,17 @@ xcodebuild \
   test
 ```
 
+tvOS 私有 WebKit 只读兜底测试（作者作品、推荐、评论、搜索和直播）：
+
+```bash
+xcodebuild \
+  -project DouTV.xcodeproj \
+  -scheme DouTVWebKitTests \
+  -destination 'platform=tvOS Simulator,name=Apple TV' \
+  CODE_SIGNING_ALLOWED=NO \
+  test
+```
+
 安装 tvOS 模拟器运行时后：
 
 ```bash
@@ -113,19 +127,25 @@ Apple 设计审查、10 英尺字号与命中区调整、Liquid Glass 分层和�
 - 行内文字控制在一到三行，详情进入独立可聚焦面板。
 - 新逻辑优先进入 `Packages/DouTVCore`，先写纯状态与导航测试，再接 SwiftUI。
 
-## WebKit 替代方案
+## WebKit 兜底
 
-tvOS SDK 不提供 `WebKit.framework`，`WKWebView` 和 `UIWebView` 都不可用。当前实现采用以下边界清晰的组合：
+tvOS SDK 不公开 WebKit，但侧载环境中可以由 [AppleTVWebViewKit](https://github.com/leeguooooo/AppleTVWebViewKit)（MIT）动态加载系统私有 WebKit。调用顺序固定为：
 
-1. `JavaScriptCore` 执行与上游同源的请求参数和 JSON 裁剪脚本。
-2. JavaScript 只能调用一个宽度很窄的 `req` 桥，不能访问 DOM、Cookie、`XMLHttpRequest` 或任意 URL。
-3. 脚本桥只放行白名单域名下的只读 GET；点赞、收藏和发表评论走独立的原生 POST 路径，必须同时具备登录 Cookie 与 `bd-ticket-guard` 票据签名。
-4. Swift 原生解析保留为脚本故障回退，两层不会并发写账号数据。
+1. `JavaScriptCore + URLSession` 原生签名请求优先，正常可用时不创建 WebView。
+2. 原生只读接口返回 403、空 body 或页面安全层拒绝时，创建一个不可见、不可聚焦的页面上下文。
+3. 页面中运行与 DouDuo 同源的请求脚本，由抖音自己的 Web SDK补齐 `UIFID`、`a_bogus`、SecSDK 和 Cookie，再映射回现有 Swift 数据模型。
+4. 点赞、收藏、评论和关注仍使用原生登录 Cookie 与 `bd-ticket-guard` 写链路；WebKit 只承担被拦截的只读请求。
 
-详细比较与登录方案见 [docs/tvos-request-engine.md](docs/tvos-request-engine.md)。
+真实扫码登录后已验证作者作品分页：第 1 页 21 条、第 2 页 18 条，游标前进且跨页 ID 无重复。
+
+私有 WebKit 不用于 App Store 分发。详细边界见 [docs/tvos-request-engine.md](docs/tvos-request-engine.md)。
 
 ## 来源与许可
 
 本项目源自 [DouDuo](https://github.com/81199000/DouDuo)，沿用其 GPL-3.0 许可与上游说明。原生 `a_bogus` 签名实现来自 DouDuo 移植的 [Amor5207/douyin-tv](https://github.com/Amor5207/douyin-tv)，详见 [NOTICE](NOTICE) 与 [LICENSE](LICENSE)。
 
 上游完整 iPhone / iPad 文档保存在 [UPSTREAM_README.md](UPSTREAM_README.md)。
+
+## 发布
+
+每个改动版本使用同名分支与 tag（例如 `v0.2.0`）。推送 tag 后，GitHub Actions 自动运行测试、构建 Release tvOS App、生成未签名侧载 IPA 和 SHA-256，并发布 GitHub Release。完整流程见 [docs/release-process.md](docs/release-process.md)。

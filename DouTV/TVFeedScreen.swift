@@ -14,6 +14,8 @@ struct TVFeedScreen: View {
     @State private var showComments = false
     @State private var showAuthor = false
     @State private var showLogin = false
+    @State private var actionRailActive = false
+    @State private var lastActionRailTarget: TVFocusTarget?
     @State private var pagingLocked = false
     @State private var seekFeedback: String?
     @State private var seekFeedbackTask: Task<Void, Never>?
@@ -44,22 +46,7 @@ struct TVFeedScreen: View {
                     )
                         .ignoresSafeArea()
 
-                    Button(action: revealActionRail) {
-                        Color.clear
-                            .contentShape(Rectangle())
-                    }
-                        .focusEffectDisabled()
-                        .buttonStyle(TVPlaybackFocusButtonStyle())
-                        .focusEffectDisabled()
-                        .focused($focused, equals: .playback)
-                        .prefersDefaultFocus(prefersDefaultFocus, in: preferredFocusNamespace)
-                        .onMoveCommand(perform: handleFallbackHorizontalMove)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .ignoresSafeArea()
-                        .accessibilityLabel("短视频画面")
-                        .accessibilityHint(playbackAccessibilityHint)
-                        .accessibilityIdentifier("doutv.playback")
-
+                    playbackFocusSurface
                 }
 
                 LinearGradient(
@@ -93,36 +80,38 @@ struct TVFeedScreen: View {
                     channelLoadingBadge
                 }
             }
-            .padding(.trailing, sidePanelVisible ? sidePanelWidth + TVDesign.sidePanelInset : 0)
+            .padding(.trailing, sidePanelVisible ? sidePanelWidth : 0)
             .focusSection()
+            .disabled(sidePanelVisible)
+            .accessibilityHidden(sidePanelVisible)
             .animation(.easeInOut(duration: 0.22), value: sidePanelVisible)
 
             if showComments {
-                HStack {
-                    Spacer()
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
                     TVCommentsPanel(model: model, onClose: {
                         withAnimation(.easeInOut(duration: 0.22)) {
                             showComments = false
                         }
                     })
                     .frame(width: sidePanelWidth)
-                    .padding(.vertical, 36)
-                    .padding(.trailing, TVDesign.sidePanelInset)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .ignoresSafeArea()
                 .transition(.move(edge: .trailing).combined(with: .opacity))
                 .zIndex(2)
             } else if showAuthor, let item = model.current {
-                HStack {
-                    Spacer()
-                    TVAuthorPanel(item: item, onClose: {
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            showAuthor = false
-                        }
-                    })
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    TVAuthorPanel(
+                        model: model,
+                        item: item,
+                        onClose: closeAuthorPanel
+                    )
                     .frame(width: sidePanelWidth)
-                    .padding(.vertical, 36)
-                    .padding(.trailing, TVDesign.sidePanelInset)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .ignoresSafeArea()
                 .transition(.move(edge: .trailing).combined(with: .opacity))
                 .zIndex(2)
             }
@@ -164,11 +153,23 @@ struct TVFeedScreen: View {
         .onPlayPauseCommand {
             model.togglePlayback()
         }
-        .onChange(of: focused) { _, _ in
+        .onChange(of: focused) { _, target in
+            if let target, isActionRailTarget(target) {
+                lastActionRailTarget = target
+                actionRailActive = true
+            } else {
+                actionRailActive = false
+            }
             model.userInteracted()
         }
+        .onChange(of: navigationMenuFocused) { _, isFocused in
+            if isFocused {
+                actionRailActive = true
+            }
+        }
         .onChange(of: model.controlsVisible) { _, visible in
-            if !visible {
+            if !visible, !showComments, !showAuthor {
+                actionRailActive = false
                 focused = .playback
             }
         }
@@ -178,6 +179,7 @@ struct TVFeedScreen: View {
             }
         }
         .onChange(of: model.current?.id) { _, _ in
+            guard !showAuthor else { return }
             DispatchQueue.main.async {
                 focused = .playback
             }
@@ -207,16 +209,20 @@ struct TVFeedScreen: View {
             TVLoginView(login: model.login)
         }
         .onChange(of: showComments) { _, shown in
-            if !shown {
+            if shown {
+                focused = nil
+            } else {
                 restorePlaybackFocus()
             }
         }
         .onChange(of: showAuthor) { _, shown in
-            if !shown {
+            if shown {
+                focused = nil
+            } else {
                 restorePlaybackFocus()
             }
         }
-        .onExitCommand(perform: onShowNavigation)
+        .onExitCommand(perform: handleMenuExit)
     }
 
     @ViewBuilder
@@ -267,6 +273,22 @@ struct TVFeedScreen: View {
                     .transition(.opacity)
             }
         }
+    }
+
+    private var playbackFocusSurface: some View {
+        Button(action: revealActionRail) {
+            Color.clear
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(TVPlaybackFocusButtonStyle())
+        .focused($focused, equals: .playback)
+        .prefersDefaultFocus(prefersDefaultFocus, in: preferredFocusNamespace)
+        .onMoveCommand(perform: handleFallbackHorizontalMove)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
+        .accessibilityLabel("短视频画面")
+        .accessibilityHint(playbackAccessibilityHint)
+        .accessibilityIdentifier("doutv.playback")
     }
 
     private func metadata(_ item: FeedItem) -> some View {
@@ -383,11 +405,7 @@ struct TVFeedScreen: View {
         }
         .buttonStyle(TVRemoteLikeButtonStyle())
         .focused($focused, equals: .author)
-        .onMoveCommand { direction in
-            if direction == .left {
-                leaveActionRail()
-            }
-        }
+        .onMoveCommand(perform: handleActionRailMove)
         .onExitCommand(perform: leaveActionRail)
         .accessibilityLabel("\(item.author.name) 的头像，按下查看作者详情")
         .accessibilityIdentifier("doutv.action.author")
@@ -441,11 +459,7 @@ struct TVFeedScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(TVRemoteLikeButtonStyle())
-        .onMoveCommand { direction in
-            if direction == .left {
-                leaveActionRail()
-            }
-        }
+        .onMoveCommand(perform: handleActionRailMove)
         .onExitCommand(perform: leaveActionRail)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityIdentifier(identifier)
@@ -636,10 +650,12 @@ struct TVFeedScreen: View {
 
     private func restorePlaybackFocus() {
         model.revealControls()
+        actionRailActive = false
         requestFeedFocus()
     }
 
     private func requestFeedFocus() {
+        actionRailActive = false
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(180))
             focused = .playback
@@ -649,12 +665,40 @@ struct TVFeedScreen: View {
 
     private func revealActionRail() {
         model.revealControls()
+        actionRailActive = true
+        lastActionRailTarget = .author
         focused = .author
     }
 
     private func leaveActionRail() {
         model.dismissControls()
+        actionRailActive = false
         focused = .playback
+    }
+
+    private func handleMenuExit() {
+        if showComments {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                showComments = false
+            }
+            return
+        }
+        if showAuthor {
+            closeAuthorPanel()
+            return
+        }
+        if actionRailActive || navigationMenuFocused {
+            leaveActionRail()
+            return
+        }
+        onShowNavigation()
+    }
+
+    private func closeAuthorPanel() {
+        model.endAuthorPlayback()
+        withAnimation(.easeInOut(duration: 0.22)) {
+            showAuthor = false
+        }
     }
 
     private func handleDirectionalPressBegan(_ type: UIPress.PressType) {
@@ -687,6 +731,50 @@ struct TVFeedScreen: View {
         if didHold {
             endHorizontalHold()
             return
+        }
+    }
+
+    private func handleActionRailMove(_ direction: MoveCommandDirection) {
+        let target: TVFocusTarget?
+        if let current = focused, isActionRailTarget(current) {
+            target = current
+        } else {
+            target = lastActionRailTarget
+        }
+        switch direction {
+        case .left:
+            leaveActionRail()
+        case .right:
+            pinActionRailFocus(target)
+        case .up where target == .author:
+            pinActionRailFocus(target)
+        case .down where target == .comments:
+            pinActionRailFocus(target)
+        default:
+            break
+        }
+    }
+
+    private func pinActionRailFocus(_ target: TVFocusTarget?) {
+        guard let target else { return }
+        actionRailActive = true
+        DispatchQueue.main.async {
+            guard model.controlsVisible, !showComments, !showAuthor else { return }
+            if let current = focused,
+               current != .playback,
+               current != target {
+                return
+            }
+            focused = target
+        }
+    }
+
+    private func isActionRailTarget(_ target: TVFocusTarget) -> Bool {
+        switch target {
+        case .author, .like, .collect, .comments:
+            return true
+        default:
+            return false
         }
     }
 
