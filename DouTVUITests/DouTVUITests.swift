@@ -13,12 +13,15 @@ final class DouTVUITests: XCTestCase {
     @MainActor
     func testDefaultFeedExposesSidebarContentAndActions() {
         XCTAssertTrue(app.buttons["doutv.playback"].waitForExistence(timeout: 8))
+        let menuButton = app.buttons["doutv.navigation.open"]
+        XCTAssertTrue(menuButton.exists)
+        XCTAssertLessThanOrEqual(menuButton.frame.width, 140)
+        XCTAssertGreaterThanOrEqual(menuButton.frame.height, 52)
         XCTAssertTrue(app.buttons["doutv.action.like"].exists)
         XCTAssertTrue(app.buttons["doutv.action.comments"].exists)
         XCTAssertTrue(app.buttons["doutv.action.collect"].exists)
         XCTAssertFalse(app.buttons["doutv.video.options"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["doutv.progress"].exists)
-        XCTAssertTrue(app.buttons["doutv.navigation.open"].exists)
         XCTAssertFalse(app.buttons["doutv.channel.0"].exists)
         openSidebar()
         XCTAssertTrue(app.buttons["doutv.sidebar.profile"].exists)
