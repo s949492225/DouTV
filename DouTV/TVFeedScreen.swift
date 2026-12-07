@@ -57,7 +57,7 @@ struct TVFeedScreen: View {
                 transientFeedContent
             }
         }
-        .padding(.trailing, sidePanelVisible ? activePanelWidth : 0)
+        .padding(.trailing, showComments ? sidePanelWidth : 0)
         .focusSection()
         .disabled(sidePanelVisible)
         .accessibilityHidden(sidePanelVisible)
@@ -303,6 +303,9 @@ struct TVFeedScreen: View {
 
     private var videoGravity: AVLayerVideoGravity {
         guard let current = model.current else { return .resizeAspect }
+        if showAuthor {
+            return .resizeAspectFill
+        }
         return current.width >= current.height ? .resizeAspectFill : .resizeAspect
     }
 
@@ -739,13 +742,6 @@ struct TVFeedScreen: View {
 
     private var sidePanelVisible: Bool {
         showComments || showAuthor
-    }
-
-    private var activePanelWidth: CGFloat {
-        if showAuthor {
-            return TVDesign.authorPageWidth + TVDesign.floatingPageInset
-        }
-        return sidePanelWidth
     }
 
     private var playbackAccessibilityHint: String {

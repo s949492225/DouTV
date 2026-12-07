@@ -53,8 +53,6 @@ struct TVAuthorPanel: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            authorBackdrop
-
             VStack(spacing: 0) {
                 profileSection
                 stats
@@ -68,7 +66,7 @@ struct TVAuthorPanel: View {
         .tvFrostedPanel(
             shape: TVDesign.floatingPageShape,
             elevated: true,
-            materialOpacity: 0.52
+            showsFill: false
         )
         .overlay {
             TVDesign.floatingPageShape
@@ -165,6 +163,7 @@ struct TVAuthorPanel: View {
                             .font(.system(size: TVDesign.heroSize, weight: .bold))
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
+                            .shadow(color: .black.opacity(0.9), radius: 4, y: 2)
                             .accessibilityIdentifier("doutv.author.name")
 
                         if let ip = profile?.ip, !ip.isEmpty {
@@ -172,6 +171,7 @@ struct TVAuthorPanel: View {
                                 .font(.system(size: TVDesign.secondarySize, weight: .medium))
                                 .foregroundStyle(TVDesign.secondaryText)
                                 .lineLimit(1)
+                                .shadow(color: .black.opacity(0.9), radius: 3, y: 1)
                         }
                     }
 
@@ -184,6 +184,7 @@ struct TVAuthorPanel: View {
                         .font(.system(size: TVDesign.secondarySize, weight: .medium))
                         .foregroundStyle(TVDesign.accent)
                         .lineLimit(1)
+                        .shadow(color: .black.opacity(0.9), radius: 3, y: 1)
                 }
             }
         }
@@ -208,6 +209,7 @@ struct TVAuthorPanel: View {
                 .lineLimit(4)
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
+                .shadow(color: .black.opacity(0.92), radius: 5, y: 2)
                 .accessibilityIdentifier("doutv.author.signature")
         } else if profileLoading {
             VStack(alignment: .leading, spacing: 9) {
@@ -297,78 +299,12 @@ struct TVAuthorPanel: View {
         .accessibilityIdentifier("doutv.author.follow")
     }
 
-    private var authorBackdrop: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .top) {
-                if let profileAvatarURL {
-                    TVRemoteImage(url: profileAvatarURL) {
-                        Color.clear
-                    }
-                    .frame(width: geometry.size.width, height: 300)
-                    .clipped()
-                    .scaleEffect(1.34)
-                    .blur(radius: 34)
-                    .opacity(0.14)
-                    .mask {
-                        LinearGradient(
-                            colors: [.white, .white.opacity(0.55), .clear],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    }
-                }
-
-                if let profileCoverURL {
-                    TVRemoteImage(url: profileCoverURL) {
-                        Color.clear
-                    }
-                    .frame(width: geometry.size.width, height: 300)
-                    .clipped()
-                    .opacity(0.40)
-                    .mask {
-                        LinearGradient(
-                            stops: [
-                                .init(color: .white, location: 0),
-                                .init(color: .white.opacity(0.74), location: 0.58),
-                                .init(color: .clear, location: 1)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    }
-                }
-
-                LinearGradient(
-                    colors: [
-                        .black.opacity(0.30),
-                        .black.opacity(0.10),
-                        .clear
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 330)
-            }
-            .frame(
-                width: geometry.size.width,
-                height: geometry.size.height,
-                alignment: .top
-            )
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
     private var profileName: String {
         profile?.name.isEmpty == false ? profile!.name : item.author.name
     }
 
     private var profileAvatarURL: URL? {
         validatedURL(profile?.avatar ?? item.author.avatar)
-    }
-
-    private var profileCoverURL: URL? {
-        validatedURL(profile?.cover)
     }
 
     private func validatedURL(_ raw: String?) -> URL? {
