@@ -108,3 +108,15 @@ public enum ShortCompletionPolicy {
         autoAdvanceEnabled ? .advanceToNext : .replayCurrent
     }
 }
+
+public struct HoldSeekSpeed: Equatable, Sendable {
+    public private(set) var value: Float
+
+    public init(start: Float = 2) {
+        value = start
+    }
+
+    public mutating func advance() {
+        value = value >= 4 ? 2 : value + 1
+    }
+}

@@ -11,6 +11,11 @@ enum TVDesign {
     static let bodySize: CGFloat = 29
     static let secondarySize: CGFloat = 25
     static let titleSize: CGFloat = 48
+    static let videoOverlayInset: CGFloat = 30
+    static let sidePanelInset: CGFloat = 30
+    static let panelHeaderInset: CGFloat = 20
+    static let panelContentInset: CGFloat = 16
+    static let controlSpacing: CGFloat = 12
 }
 
 struct TVGlassBackground: View {
@@ -26,20 +31,26 @@ struct TVGlassBackground: View {
 
 struct TVFocusedButtonStyle: ButtonStyle {
     var shape: AnyShape = AnyShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    var scaleAnchor: UnitPoint = .center
 
     func makeBody(configuration: Configuration) -> some View {
-        TVFocusedButtonBody(configuration: configuration, shape: shape)
+        TVFocusedButtonBody(
+            configuration: configuration,
+            shape: shape,
+            scaleAnchor: scaleAnchor
+        )
     }
 }
 
 private struct TVFocusedButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let shape: AnyShape
+    let scaleAnchor: UnitPoint
     @Environment(\.isFocused) private var isFocused
 
     var body: some View {
         configuration.label
-            .scaleEffect(isFocused ? 1.09 : 1)
+            .scaleEffect(isFocused ? 1.09 : 1, anchor: scaleAnchor)
             .shadow(
                 color: isFocused ? .white.opacity(0.42) : .black.opacity(0.42),
                 radius: isFocused ? 18 : 10,
@@ -67,7 +78,7 @@ private struct TVChannelButtonBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: 24, weight: isFocused ? .semibold : .medium, design: .rounded))
+            .font(.system(size: TVDesign.secondarySize, weight: isFocused ? .semibold : .medium, design: .rounded))
             .foregroundStyle(isFocused ? Color.white : Color.white.opacity(0.62))
             .padding(.horizontal, 24)
             .frame(height: 58)
@@ -100,7 +111,7 @@ private struct TVRemoteLikeButtonBody: View {
 
     var body: some View {
         configuration.label
-            .scaleEffect(isFocused ? 1.12 : 1)
+            .scaleEffect(isFocused ? 1.12 : 1, anchor: .trailing)
             .shadow(color: isFocused ? .white.opacity(0.45) : .black.opacity(0.55), radius: isFocused ? 20 : 8)
             .animation(.easeOut(duration: 0.15), value: isFocused)
             .opacity(configuration.isPressed ? 0.75 : 1)

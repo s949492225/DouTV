@@ -6,23 +6,25 @@ struct TVFeedScreen: View {
     @ObservedObject var model: FeedViewModel
     let preferredFocusNamespace: Namespace.ID
     let prefersDefaultFocus: Bool
-    let isActive: Bool
+    let onShowNavigation: () -> Void
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: TVFocusTarget?
     @FocusState private var channelLoginFocused: Bool
+    @FocusState private var navigationMenuFocused: Bool
     @State private var showComments = false
+    @State private var showAuthor = false
     @State private var showLogin = false
     @State private var pagingLocked = false
     @State private var seekFeedback: String?
     @State private var seekFeedbackTask: Task<Void, Never>?
     @State private var activeHoldDirection: FeedDirection?
-    @State private var holdSpeed: Float = 2
+    @State private var holdSpeed = HoldSeekSpeed()
     @State private var holdCycleTask: Task<Void, Never>?
     @State private var horizontalTapTask: Task<Void, Never>?
     @State private var horizontalReleaseTask: Task<Void, Never>?
     @State private var lastHorizontalDirection: FeedDirection?
     @State private var lastHorizontalMoveAt: TimeInterval = 0
-    private let commentsPanelWidth: CGFloat = 560
+    private let sidePanelWidth: CGFloat = 620
 
     var body: some View {
         ZStack {
@@ -42,46 +44,22 @@ struct TVFeedScreen: View {
                     )
                         .ignoresSafeArea()
 
-                    Button {
-                        revealActionRail()
-                    } label: {
+                    Button(action: revealActionRail) {
                         Color.clear
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .focused($focused, equals: .playback)
-                    .prefersDefaultFocus(prefersDefaultFocus, in: preferredFocusNamespace)
-                    .onMoveCommand(perform: handleFallbackHorizontalMove)
-                    .frame(width: 1_180, height: 760)
-                    .accessibilityLabel("短视频画面")
-                    .accessibilityHint(playbackAccessibilityHint)
-                    .accessibilityIdentifier("doutv.playback")
+                        .focusEffectDisabled()
+                        .buttonStyle(TVPlaybackFocusButtonStyle())
+                        .focusEffectDisabled()
+                        .focused($focused, equals: .playback)
+                        .prefersDefaultFocus(prefersDefaultFocus, in: preferredFocusNamespace)
+                        .onMoveCommand(perform: handleFallbackHorizontalMove)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea()
+                        .accessibilityLabel("短视频画面")
+                        .accessibilityHint(playbackAccessibilityHint)
+                        .accessibilityIdentifier("doutv.playback")
 
-                    Button {
-                        advanceShort(.previous)
-                    } label: {
-                        Label(videoPositionText, systemImage: "chevron.up")
-                            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
-                            .padding(.horizontal, 22)
-                            .frame(minWidth: 250, minHeight: 68)
-                    }
-                    .buttonStyle(TVVideoPositionStyle())
-                    .focused($focused, equals: .edgeGuard)
-                    .onMoveCommand { direction in
-                        switch direction {
-                        case .up:
-                            advanceShort(.previous)
-                        case .down:
-                            focused = .playback
-                        default:
-                            break
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 42)
-                    .accessibilityLabel("上一条视频，\(videoPositionText)")
-                    .accessibilityIdentifier("doutv.video.position")
                 }
 
                 LinearGradient(
@@ -115,9 +93,9 @@ struct TVFeedScreen: View {
                     channelLoadingBadge
                 }
             }
-            .padding(.trailing, showComments ? commentsPanelWidth : 0)
+            .padding(.trailing, sidePanelVisible ? sidePanelWidth + TVDesign.sidePanelInset : 0)
             .focusSection()
-            .animation(.easeInOut(duration: 0.22), value: showComments)
+            .animation(.easeInOut(duration: 0.22), value: sidePanelVisible)
 
             if showComments {
                 HStack {
@@ -127,8 +105,23 @@ struct TVFeedScreen: View {
                             showComments = false
                         }
                     })
-                    .frame(width: commentsPanelWidth)
-                    .padding(.vertical, 48)
+                    .frame(width: sidePanelWidth)
+                    .padding(.vertical, 36)
+                    .padding(.trailing, TVDesign.sidePanelInset)
+                }
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .zIndex(2)
+            } else if showAuthor, let item = model.current {
+                HStack {
+                    Spacer()
+                    TVAuthorPanel(item: item, onClose: {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            showAuthor = false
+                        }
+                    })
+                    .frame(width: sidePanelWidth)
+                    .padding(.vertical, 36)
+                    .padding(.trailing, TVDesign.sidePanelInset)
                 }
                 .transition(.move(edge: .trailing).combined(with: .opacity))
                 .zIndex(2)
@@ -151,10 +144,11 @@ struct TVFeedScreen: View {
         .defaultFocus($focused, .playback)
         .overlay {
             TVRemotePressObserver(
-                isActive: isActive,
+                isActive: true,
                 captureDirectionalPresses: {
                     focused == .playback
                         && !showComments
+                        && !showAuthor
                         && !showLogin
                 },
                 onDirectionBegan: handleDirectionalPressBegan,
@@ -170,15 +164,8 @@ struct TVFeedScreen: View {
         .onPlayPauseCommand {
             model.togglePlayback()
         }
-        .onChange(of: focused) { _, target in
+        .onChange(of: focused) { _, _ in
             model.userInteracted()
-            if target == .edgeGuard {
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(120))
-                    guard focused == .edgeGuard else { return }
-                    focused = .playback
-                }
-            }
         }
         .onChange(of: model.controlsVisible) { _, visible in
             if !visible {
@@ -224,6 +211,12 @@ struct TVFeedScreen: View {
                 restorePlaybackFocus()
             }
         }
+        .onChange(of: showAuthor) { _, shown in
+            if !shown {
+                restorePlaybackFocus()
+            }
+        }
+        .onExitCommand(perform: onShowNavigation)
     }
 
     @ViewBuilder
@@ -239,22 +232,29 @@ struct TVFeedScreen: View {
                                     .frame(maxWidth: min(920, proxy.size.width * 0.60), alignment: .leading)
                                 Spacer(minLength: 0)
                             }
-                            .padding(.horizontal, 60)
+                            .padding(.horizontal, TVDesign.videoOverlayInset)
                             .padding(.vertical, 26)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.black.opacity(0.48))
-                            .padding(.trailing, 240)
                             .padding(.bottom, 72)
                         }
 
                         actionRail(item)
                             .frame(width: 180)
-                            .padding(.trailing, 60)
+                            .padding(.trailing, TVDesign.videoOverlayInset)
                             .padding(.bottom, 178)
                             .frame(
                                 maxWidth: .infinity,
                                 maxHeight: .infinity,
                                 alignment: .bottomTrailing
+                            )
+
+                        playbackNavigationButton
+                            .padding(.leading, TVDesign.videoOverlayInset)
+                            .padding(.top, 40)
+                            .frame(
+                                maxWidth: .infinity,
+                                maxHeight: .infinity,
+                                alignment: .topLeading
                             )
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -271,27 +271,9 @@ struct TVFeedScreen: View {
 
     private func metadata(_ item: FeedItem) -> some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 14) {
-                AsyncImage(url: item.author.avatar.flatMap(URL.init(string:))) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        Circle()
-                            .fill(.white.opacity(0.16))
-                            .overlay {
-                                Text(String(item.author.name.prefix(1)))
-                                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                            }
-                    }
-                }
-                .frame(width: 48, height: 48)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(Color.white.opacity(0.72), lineWidth: 1.5))
-
-                Text("@\(item.author.name)")
-                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
+            Text("@\(item.author.name)")
+                .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                .foregroundStyle(.white)
 
             Text(item.desc)
                 .font(.system(size: 34, weight: .semibold, design: .rounded))
@@ -318,10 +300,13 @@ struct TVFeedScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, 2)
+        .shadow(color: .black.opacity(0.72), radius: 10, y: 4)
     }
 
     private func actionRail(_ item: FeedItem) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: TVDesign.controlSpacing) {
+            authorButton(item)
+
             actionButton(
                 title: FeedFormatting.compactCount(item.stats.digg + (isLiked ? 1 : 0)),
                 symbol: isLiked ? "heart.fill" : "heart",
@@ -370,6 +355,63 @@ struct TVFeedScreen: View {
         .focusSection()
     }
 
+    private func authorButton(_ item: FeedItem) -> some View {
+        Button {
+            showAuthor = true
+        } label: {
+            AsyncImage(url: item.author.avatar.flatMap(URL.init(string:))) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    Circle()
+                        .fill(.white.opacity(0.16))
+                        .overlay {
+                            Text(String(item.author.name.prefix(1)))
+                                .font(.system(size: 30, weight: .bold, design: .rounded))
+                        }
+                }
+            }
+            .frame(width: 76, height: 76)
+            .clipShape(Circle())
+            .overlay {
+                Circle().stroke(Color.white.opacity(0.72), lineWidth: 2)
+            }
+            .foregroundStyle(.white)
+            .frame(width: 180, alignment: .trailing)
+            .frame(minHeight: 112)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TVRemoteLikeButtonStyle())
+        .focused($focused, equals: .author)
+        .onMoveCommand { direction in
+            if direction == .left {
+                leaveActionRail()
+            }
+        }
+        .onExitCommand(perform: leaveActionRail)
+        .accessibilityLabel("\(item.author.name) 的头像，按下查看作者详情")
+        .accessibilityIdentifier("doutv.action.author")
+    }
+
+    private var playbackNavigationButton: some View {
+        Button(action: onShowNavigation) {
+            Label("菜单", systemImage: "line.3.horizontal")
+                .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                .padding(.horizontal, 20)
+                .frame(minHeight: 58)
+                .background(.black.opacity(0.42), in: Capsule())
+        }
+        .buttonStyle(
+            TVFocusedButtonStyle(
+                shape: AnyShape(Capsule()),
+                scaleAnchor: .topLeading
+            )
+        )
+        .focused($navigationMenuFocused)
+        .accessibilityLabel("打开导航菜单")
+        .accessibilityIdentifier("doutv.navigation.open")
+    }
+
     private func actionButton(
         title: String,
         symbol: String,
@@ -394,7 +436,7 @@ struct TVFeedScreen: View {
                     .lineLimit(1)
             }
             .foregroundStyle(tint)
-            .frame(width: buttonWidth)
+            .frame(width: buttonWidth, alignment: .trailing)
             .frame(minHeight: minHeight)
             .contentShape(Rectangle())
         }
@@ -442,7 +484,7 @@ struct TVFeedScreen: View {
                 .font(.system(size: TVDesign.secondarySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
             }
-            .padding(.horizontal, 60)
+            .padding(.horizontal, TVDesign.videoOverlayInset)
             .padding(.vertical, 18)
             .frame(maxWidth: .infinity)
             .background(
@@ -584,9 +626,8 @@ struct TVFeedScreen: View {
         model.current.map { model.collected.contains($0.id) } ?? false
     }
 
-    private var videoPositionText: String {
-        guard let index = model.currentIndex else { return "1 / 1" }
-        return "\(index + 1) / \(max(model.sequence.items.count, 1))"
+    private var sidePanelVisible: Bool {
+        showComments || showAuthor
     }
 
     private var playbackAccessibilityHint: String {
@@ -608,7 +649,7 @@ struct TVFeedScreen: View {
 
     private func revealActionRail() {
         model.revealControls()
-        focused = .like
+        focused = .author
     }
 
     private func leaveActionRail() {
@@ -654,17 +695,17 @@ struct TVFeedScreen: View {
         horizontalTapTask?.cancel()
         horizontalTapTask = nil
         activeHoldDirection = direction
-        holdSpeed = 2
-        model.beginSeekHold(direction, speed: holdSpeed)
-        showHoldFeedback(direction: direction, speed: holdSpeed)
+        holdSpeed = HoldSeekSpeed()
+        model.beginSeekHold(direction, speed: holdSpeed.value)
+        showHoldFeedback(direction: direction, speed: holdSpeed.value)
         holdCycleTask?.cancel()
         holdCycleTask = Task { @MainActor in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(650))
                 guard !Task.isCancelled, activeHoldDirection == direction else { return }
-                holdSpeed = holdSpeed >= 4 ? 2 : holdSpeed + 1
-                model.beginSeekHold(direction, speed: holdSpeed)
-                showHoldFeedback(direction: direction, speed: holdSpeed)
+                holdSpeed.advance()
+                model.beginSeekHold(direction, speed: holdSpeed.value)
+                showHoldFeedback(direction: direction, speed: holdSpeed.value)
             }
         }
     }
@@ -776,39 +817,18 @@ struct TVFeedScreen: View {
     }
 }
 
+private struct TVPlaybackFocusButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.clear)
+            .focusEffectDisabled()
+            .opacity(configuration.isPressed ? 0.999 : 1)
+    }
+}
+
 private struct TVFocusableCapsuleStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         TVFocusableCapsuleBody(configuration: configuration)
-    }
-}
-
-private struct TVVideoPositionStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        TVVideoPositionBody(configuration: configuration)
-    }
-}
-
-private struct TVVideoPositionBody: View {
-    let configuration: ButtonStyleConfiguration
-    @Environment(\.isFocused) private var isFocused
-
-    var body: some View {
-        configuration.label
-            .foregroundStyle(isFocused ? Color.black : Color.white.opacity(0.82))
-            .background(
-                isFocused ? Color.white : Color.black.opacity(0.36),
-                in: Capsule()
-            )
-            .overlay {
-                Capsule().stroke(
-                    Color.white.opacity(isFocused ? 0.9 : 0.14),
-                    lineWidth: isFocused ? 2 : 1
-                )
-            }
-            .scaleEffect(isFocused ? 1.04 : 1)
-            .shadow(color: isFocused ? .white.opacity(0.3) : .clear, radius: 12)
-            .animation(.easeInOut(duration: 0.15), value: isFocused)
-            .opacity(configuration.isPressed ? 0.8 : 0.9)
     }
 }
 

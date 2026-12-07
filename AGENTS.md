@@ -19,7 +19,7 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 - Preserve user-facing capabilities. Do not remove or bypass login, QR or SMS challenges, text input, comments, replies, search, interactions, live browsing, or playback recovery merely to make a tvOS layout simpler.
 - tvOS does not provide WebKit. Do not add `WKWebView` or `UIWebView`. Keep the existing native boundary: JavaScriptCore for approved bundled request scripts, strict Swift-side validation and signing, `URLSession` for transport, and native ticket handling for authenticated writes.
 - Use standard tvOS/SwiftUI focus and system components. Do not manually add `glassEffect`.
-- Disable the automatic system focus background on transparent full-screen video focus surfaces with `.focusEffectDisabled()`; show focus only on the actual controls.
+- Transparent full-screen video focus surfaces may use a transparent `Button` only with a custom `ButtonStyle` that applies `.focusEffectDisabled()` directly to the button content and no background. Verify on the target tvOS simulator that no white rounded focus card is drawn. Show focus only on actual controls.
 
 ## Non-negotiable interaction contract
 
@@ -28,16 +28,17 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 - Up/down switches exactly one previous/next short and keeps focus on the video.
 - Left/right seeks backward/forward by about 10 seconds and keeps focus on the video.
 - A horizontal short press seeks by 10 seconds. Holding left/right enters 2x, 3x, or 4x reverse/forward playback and restores the normal rate on release without moving focus.
-- Select on the video only reveals the lightweight controls and moves focus into the right action rail, defaulting to Like. It must not toggle playback.
+- Select on the video only reveals the lightweight controls and moves focus into the right action rail, defaulting to the author avatar. It must not toggle playback.
 - Play/Pause toggles playback globally, including when the action rail or a side panel owns focus.
 - In action-rail focus, Up/down/left/right navigate buttons only. Left at the boundary or Menu hides controls and restores video focus.
-- Menu closes the topmost panel first, then collapses/opens the sidebar according to the specification, and only yields to system behavior at the root.
+- Menu closes the topmost system/app panel first, then closes the sidebar when visible, and otherwise opens the sidebar at a content root. It must not leak to the system and exit the app.
 - Do not use long press except the specified horizontal hold-to-seek gesture. Do not infer paging from scroll inertia.
 - Controls must never steal the video's up/down paging semantics.
 - Shorts and live playback must be edge-to-edge, immersive surfaces. No persistent sidebar handle, top navigation bar, or browser chrome may remain over the player; controls are floating overlays only.
 - Mirror the Douyin web playback composition on shorts pages: a bottom information band, an unframed lightweight right-side interaction rail with no large container, and bottom playback transport/progress. Landscape video uses aspect-fill; portrait video keeps its aspect ratio over an ambient derived background.
 - Search is a top-level sidebar destination. Do not put search in the video action rail.
-- The video action rail contains only Like, Collect, and Comment. Playback, loop, mute, and refresh settings are reached through Profile > Settings.
+- The video action rail starts with the author avatar, followed by Like, Collect, and Comment. The avatar label appears only inside the author panel, not under the rail avatar. Selecting the avatar opens a focus-isolated right author panel. Playback, loop, mute, and refresh settings are reached through Profile > Settings.
+- While playback chrome is visible, show a compact Menu button in the leading safe area so navigation remains discoverable without a persistent TabView bar.
 
 ### Comments and input
 
@@ -57,9 +58,9 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 
 ### Global navigation
 
-- Use `TabView` with `.tabViewStyle(.sidebarAdaptable)` and only `Tab` elements.
-- Settings remain a secondary entry inside the profile experience, not a first-level sidebar destination.
-- Menu must always retain return/close semantics.
+- Render root sections directly and present a controlled, full-height leading navigation overlay. Do not use tvOS `TabView` for top-level navigation: `.sidebarAdaptable` can let Menu escape to the system, while `.tabBarOnly` can retain visible top navigation over immersive playback.
+- Settings remain a secondary entry inside the profile experience, not a first-level navigation destination.
+- Menu must close the topmost layer before the leading navigation closes, and must never escape to the system while an app layer is open.
 
 ## Visual baseline
 

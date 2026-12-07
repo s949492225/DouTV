@@ -21,7 +21,8 @@ struct TVCommentsPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            quickReactions
+            Divider().overlay(Color.white.opacity(0.1))
+            composerAndReactions
             Divider().overlay(Color.white.opacity(0.12))
             content
         }
@@ -59,8 +60,8 @@ struct TVCommentsPanel: View {
     }
 
     private var header: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text("评论")
                     .font(.system(size: TVDesign.titleSize, weight: .bold))
                 Text("\(max(model.comments.count, model.current?.stats.comment ?? 0)) 条讨论")
@@ -68,20 +69,6 @@ struct TVCommentsPanel: View {
                     .foregroundStyle(TVDesign.secondaryText)
             }
             Spacer()
-            Button {
-                replyTarget = nil
-                showComposer = true
-            } label: {
-                Label("写评论 · 可听写", systemImage: "keyboard")
-                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
-                    .padding(.horizontal, 22)
-                    .frame(minHeight: 68)
-                    .background(.white.opacity(0.1), in: Capsule())
-            }
-            .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
-            .focused($focused, equals: .compose)
-            .accessibilityIdentifier("doutv.comments.compose")
-
             Button {
                 onClose()
             } label: {
@@ -95,28 +82,51 @@ struct TVCommentsPanel: View {
             .accessibilityLabel("关闭评论")
             .accessibilityIdentifier("doutv.comments.close")
         }
-        .padding(.horizontal, 36)
-        .padding(.vertical, 28)
+        .padding(.horizontal, TVDesign.panelHeaderInset)
+        .padding(.vertical, 24)
     }
 
-    private var quickReactions: some View {
-        HStack(spacing: 14) {
-            ForEach(["👍", "😂", "哈哈哈"], id: \.self) { reaction in
-                Button {
-                    sendQuickReaction(reaction)
-                } label: {
-                    Text(reaction)
-                        .font(.system(size: TVDesign.bodySize, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 66)
+    private var composerAndReactions: some View {
+        VStack(spacing: TVDesign.controlSpacing) {
+            Button {
+                replyTarget = nil
+                showComposer = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "keyboard")
+                    Text("写评论")
+                    Spacer()
+                    Text("支持系统听写")
+                        .foregroundStyle(TVDesign.secondaryText)
                 }
-                .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
-                .focused($focused, equals: .reaction(reaction))
-                .accessibilityLabel("快捷评论：\(reaction)")
-                .accessibilityIdentifier("doutv.comments.reaction")
+                .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                .padding(.horizontal, TVDesign.panelContentInset)
+                .frame(maxWidth: .infinity, minHeight: 64)
+                .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 18))
+            }
+            .buttonStyle(TVPanelWideButtonStyle())
+            .focused($focused, equals: .compose)
+            .accessibilityIdentifier("doutv.comments.compose")
+
+            HStack(spacing: TVDesign.controlSpacing) {
+                ForEach(["👍", "😂", "哈哈哈"], id: \.self) { reaction in
+                    Button {
+                        sendQuickReaction(reaction)
+                    } label: {
+                        Text(reaction)
+                            .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .background(.white.opacity(0.055), in: Capsule())
+                    }
+                    .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
+                    .focused($focused, equals: .reaction(reaction))
+                    .accessibilityLabel("快捷评论：\(reaction)")
+                    .accessibilityIdentifier("doutv.comments.reaction")
+                }
             }
         }
-        .padding(.horizontal, 28)
-        .padding(.bottom, 20)
+        .padding(.horizontal, TVDesign.panelContentInset)
+        .padding(.vertical, 18)
     }
 
     private func sendQuickReaction(_ text: String) {
@@ -146,7 +156,7 @@ struct TVCommentsPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVStack(spacing: 12) {
+                LazyVStack(spacing: 10) {
                     ForEach(model.comments) { comment in
                         Button {
                             replyTarget = comment
@@ -160,14 +170,15 @@ struct TVCommentsPanel: View {
                         .accessibilityIdentifier("doutv.comment")
                     }
                 }
-                .padding(.horizontal, 28)
-                .padding(.vertical, 26)
+                .padding(.horizontal, TVDesign.panelContentInset)
+                .padding(.vertical, 18)
             }
+            .clipped()
         }
     }
 
     private func commentRow(_ comment: CommentItem) -> some View {
-        HStack(alignment: .top, spacing: 18) {
+        HStack(alignment: .top, spacing: 14) {
             AsyncImage(url: comment.avatar.flatMap(URL.init(string:))) { phase in
                 if let image = phase.image {
                     image.resizable().scaledToFill()
@@ -176,47 +187,79 @@ struct TVCommentsPanel: View {
                         .fill(.white.opacity(0.14))
                         .overlay {
                             Text(String(comment.name.prefix(1)))
-                                .font(.system(size: 18, weight: .bold, design: .rounded))
+                                .font(.system(size: TVDesign.secondarySize, weight: .bold, design: .rounded))
                         }
                 }
             }
-            .frame(width: 46, height: 46)
+            .frame(width: 44, height: 44)
             .clipShape(Circle())
 
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
                     Text(comment.name)
                         .font(.system(size: TVDesign.secondarySize, weight: .semibold))
                         .foregroundStyle(TVDesign.secondaryText)
+                        .lineLimit(1)
                     if let ip = comment.ip, !ip.isEmpty {
                         Text(ip)
                             .font(.system(size: TVDesign.secondarySize, weight: .medium))
                             .foregroundStyle(Color.white.opacity(0.42))
+                            .lineLimit(1)
                     }
+                    Spacer(minLength: 8)
+                    Label(
+                        FeedFormatting.compactCount(comment.digg),
+                        systemImage: "heart"
+                    )
+                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                    .foregroundStyle(TVDesign.secondaryText)
                 }
                 Text(comment.text)
                     .font(.system(size: TVDesign.bodySize, weight: .regular))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if comment.replies > 0 {
                     Text("\(comment.replies) 条回复")
                         .font(.system(size: TVDesign.secondarySize, weight: .medium))
                         .foregroundStyle(Color.white.opacity(0.5))
                 }
             }
-            Spacer(minLength: 28)
-            VStack(spacing: 4) {
-                Image(systemName: "heart")
-                    .font(.system(size: 22, weight: .medium))
-                Text(FeedFormatting.compactCount(comment.digg))
-                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
-            }
-            .foregroundStyle(TVDesign.secondaryText)
-            .frame(width: 70)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 20)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 16)
+    }
+}
+
+private struct TVPanelWideButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVPanelWideButtonBody(configuration: configuration)
+    }
+}
+
+private struct TVPanelWideButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(
+                        isFocused ? Color.white : Color.white.opacity(0.08),
+                        lineWidth: isFocused ? 3 : 1
+                    )
+            }
+            .brightness(isFocused ? 0.05 : 0)
+            .scaleEffect(isFocused ? 1.015 : 1)
+            .shadow(
+                color: isFocused ? .white.opacity(0.22) : .clear,
+                radius: 10
+            )
+            .animation(.easeOut(duration: 0.14), value: isFocused)
+            .opacity(configuration.isPressed ? 0.84 : 1)
     }
 }
 

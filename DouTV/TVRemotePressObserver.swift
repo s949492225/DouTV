@@ -28,11 +28,13 @@ struct TVRemotePressObserver: UIViewRepresentable {
         coordinator.detach()
     }
 
-    final class Coordinator {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         private weak var window: UIWindow?
         private let recognizer = DirectionalPressGestureRecognizer()
 
-        init() {
+        override init() {
+            super.init()
+            recognizer.delegate = self
             recognizer.onDirectionBegan = { [weak self] type in
                 self?.onDirectionBegan?(type)
             }
@@ -75,6 +77,13 @@ struct TVRemotePressObserver: UIViewRepresentable {
             window.removeGestureRecognizer(recognizer)
             self.window = nil
         }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
     }
 
     final class ObserverHostView: UIView {
@@ -101,6 +110,7 @@ private final class DirectionalPressGestureRecognizer: UIGestureRecognizer {
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
         cancelsTouchesInView = false
+        delaysTouchesBegan = false
         allowedPressTypes = [
             NSNumber(value: UIPress.PressType.upArrow.rawValue),
             NSNumber(value: UIPress.PressType.downArrow.rawValue),

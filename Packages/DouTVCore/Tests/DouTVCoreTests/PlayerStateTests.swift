@@ -46,4 +46,15 @@ final class PlayerStateTests: XCTestCase {
             .advanceToNext
         )
     }
+
+    func testHoldSeekSpeedCyclesTwoThreeFourThenTwo() {
+        var speed = HoldSeekSpeed()
+        XCTAssertEqual(speed.value, 2)
+        speed.advance()
+        XCTAssertEqual(speed.value, 3)
+        speed.advance()
+        XCTAssertEqual(speed.value, 4)
+        speed.advance()
+        XCTAssertEqual(speed.value, 2)
+    }
 }

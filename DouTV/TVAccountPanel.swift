@@ -22,7 +22,7 @@ struct TVAccountPanel: View {
                 Text("已登录抖音")
                     .font(.system(size: 38, weight: .bold, design: .rounded))
                 Text("推荐、点赞、收藏和评论会同步到你的账号")
-                    .font(.system(size: 20, weight: .medium, design: .rounded))
+                    .font(.system(size: TVDesign.bodySize, weight: .medium, design: .rounded))
                     .foregroundStyle(TVDesign.secondaryText)
 
                 VStack(spacing: 14) {
@@ -83,7 +83,7 @@ private struct TVAccountActionBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: 22, weight: .semibold, design: .rounded))
+            .font(.system(size: TVDesign.secondarySize, weight: .semibold, design: .rounded))
             .frame(height: 62)
             .background(
                 isFocused ? Color.white.opacity(0.2) : Color.white.opacity(0.08),

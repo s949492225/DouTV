@@ -20,10 +20,10 @@ public enum TVFocusTarget: Equatable, Hashable, Sendable {
     case search
     case account
     case playback
-    case edgeGuard
+    case author
     case like
-    case comments
     case collect
+    case comments
     case more
 }
 
@@ -69,27 +69,30 @@ public struct FocusRouter: Sendable {
         case (.playback, .left):
             return .channel(.recommended)
         case (.playback, .right):
+            return .author
+
+        case (.author, .down):
             return .like
+        case (.author, .left):
+            return .playback
 
         case (.like, .up):
-            return .playback
+            return .author
         case (.like, .down):
-            return .comments
+            return .collect
         case (.like, .left):
             return .playback
 
-        case (.comments, .up):
+        case (.collect, .up):
             return .like
-        case (.comments, .down):
-            return .collect
-        case (.comments, .left):
+        case (.collect, .down):
+            return .comments
+        case (.collect, .left):
             return .playback
 
-        case (.collect, .up):
-            return .comments
-        case (.collect, .down):
-            return .more
-        case (.collect, .left):
+        case (.comments, .up):
+            return .collect
+        case (.comments, .left):
             return .playback
 
         case (.more, .up):

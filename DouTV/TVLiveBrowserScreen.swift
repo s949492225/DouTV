@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TVLiveBrowserScreen: View {
     @ObservedObject var model: FeedViewModel
+    let onShowNavigation: () -> Void
     @Environment(\.resetFocus) private var resetFocus
     @State private var playingRoom: DouyinLiveRoom?
     @State private var didLoad = false
@@ -39,6 +40,7 @@ struct TVLiveBrowserScreen: View {
             restoreDefaultFocus()
         }
         .focusScope(browserFocusScope)
+        .onExitCommand(perform: onShowNavigation)
     }
 
     private var browser: some View {

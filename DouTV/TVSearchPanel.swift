@@ -4,6 +4,7 @@ import SwiftUI
 struct TVSearchPanel: View {
     @ObservedObject var model: FeedViewModel
     var onDismiss: (() -> Void)? = nil
+    let onShowNavigation: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var showLogin = false
@@ -52,6 +53,7 @@ struct TVSearchPanel: View {
         }) {
             TVLoginView(login: model.login)
         }
+        .onExitCommand(perform: onShowNavigation)
     }
 
     private var header: some View {

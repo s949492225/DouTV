@@ -24,7 +24,7 @@ Several utility labels were 13-22 pt, including action counts, comment metadata,
 
 On a full-screen video surface, an upward move could select the TabView sidebar before the previous-video command. `focus-and-selection.md > Best practices` says tvOS reliance on directional focus makes every on-screen target important and recommends predictable system focus.
 
-**Applied:** the feed adds a visible 250 pt video-position affordance at the top of the content focus section. It absorbs the geometric upward path, displays the current feed position, and immediately returns focus to the video after one-item paging. Live playback now presents in its own full-screen surface, so Up opens the content footer without exposing the underlying sidebar.
+**Applied:** top-level navigation no longer uses the native TabView sidebar, so the video-position focus guard is unnecessary and has been removed. Directional handling remains owned by the video focus surface; live playback uses its own full-screen surface, so Up opens the content footer without exposing navigation.
 
 ### High: right-rail targets were visually compact
 
@@ -38,17 +38,17 @@ Source videos can contain their own white caption cards or embedded phone UI. Th
 
 `layout.md > Visual hierarchy` asks related information to be grouped, and `playing-video.md > Best practices` says supplemental information should not obscure media. A full-width overlay made the title block and actions look disconnected on landscape videos, while a narrow title column forced crowded line wrapping.
 
-**Applied:** metadata uses up to 640 pt with explicit line spacing and a directional scrim. The action rail is anchored to the 60 pt trailing safe margin, and the progress line spans the full screen with the same 60 pt leading/trailing inset.
+**Applied:** metadata is grouped in a bottom information band and capped at 60% of screen width with explicit line spacing and directional text shadow, without a rectangular title card. The action rail is anchored to the 60 pt trailing safe margin, and the progress line spans the full screen with the same 60 pt leading/trailing inset.
 
-Search has moved to top-level sidebar navigation, and the former vague “More” entry is now “Settings” inside Profile. The video action rail contains only Like, Collect, and Comment.
+Search has moved to top-level sidebar navigation, and the former vague “More” entry is now “Settings” inside Profile. The video action rail is ordered as Author, Like, Collect, and Comment; the rail avatar has no visible name, and selecting it opens an author detail panel.
 
-The active playback composition now follows the Douyin web page: a bottom information band, an unframed lightweight vertical interaction rail at the trailing edge, and a bottom transport/progress strip. The transparent full-screen focus surface uses `.focusEffectDisabled()` so the system focus effect cannot appear as a large white rounded rectangle over a portrait video. Landscape media uses aspect-fill for edge-to-edge presentation; portrait media keeps its aspect ratio with an ambient background.
+The active playback composition now follows the Douyin web page: a bottom information band, an unframed lightweight vertical interaction rail at the trailing edge, and a bottom transport/progress strip. The title block has no rectangular background; directional shadow preserves legibility over changing video frames. The transparent playback Button uses a custom no-background `ButtonStyle` with the focus effect disabled on its content, verified against tvOS 27 screenshots. Landscape media uses aspect-fill for edge-to-edge presentation; portrait media keeps its aspect ratio with an ambient background.
 
 ### High: playback needed an immersive, full-screen context
 
 Measured against the canonical tvOS contract and `playing-video.md > Best practices`, playback should feel like media rather than a page embedded in navigation.
 
-**Applied:** the compact TabView chrome is hidden during playback, live playback uses an isolated full-screen surface, and only floating focus controls appear above the media. The feed remains edge-to-edge with the ambient/softened background required for portrait content.
+**Applied:** top-level navigation is a controlled leading overlay rendered outside the media surface, so no TabView chrome can remain over playback. Live playback uses an isolated full-screen surface, and only floating focus controls appear above the media. The feed remains edge-to-edge with the ambient/softened background required for portrait content.
 
 ### Medium: text input underused low-effort paths
 
@@ -60,11 +60,17 @@ Measured against the canonical tvOS contract and `playing-video.md > Best practi
 
 `liquid-glass.md > Review checklist` limits glass to the floating functional layer. The video, metadata, and cards remain standard content surfaces; material is restricted to controls and side panels. No manual `glassEffect` is used.
 
+### Medium: spacing and type scale were normalized
+
+The playback overlay now uses one 30 pt horizontal baseline for the leading Menu button, bottom metadata, progress strip, and trailing action rail. The right author/comment panel uses a 30 pt outer trailing inset, 20 pt header inset, 16 pt action-list inset, and 14 pt row inset. Combined with the tvOS safe area, the visible gutter remains adequate while the previous excess is halved. Focus scaling is anchored to the leading edge for the Menu button and to the trailing edge for the action rail, so focus growth moves inward instead of colliding with the screen edge.
+
+All user-readable TV text is at least 25 pt for secondary copy, 29 pt for body copy, and 31–58 pt for content headings, with 48 pt section titles. Remaining 20–24 pt values are glyph-only close/check icons, not labels. The feed's temporary `1/4` position ornament was removed because it no longer serves a focus-boundary purpose.
+
 ## Craft notes
 
-- **Signature:** the video position pill is a quiet navigational anchor and doubles as the geometric guard that prevents sidebar focus escape.
+- **Signature:** the immersive video field is framed only by content and a compact leading Menu affordance; there is no persistent navigation bar or feed-position ornament.
 - **Color:** LIVE red remains exclusive to live status. The pink accent is reserved for likes and selected emphasis.
-- **Restraint:** persistent information is kept to author/title, action counts, and one feed-position affordance. Comments and chat live in side panels.
+- **Restraint:** persistent information is kept to title, action counts, and a compact Menu affordance. Comments, author details, and chat live in side panels.
 - **Trade-off:** the canonical spec requires controls to auto-hide after five seconds. Because timed disappearance can disadvantage slower interaction, the video remains a large stable focus target and Play/Pause always restores playback control semantics.
 
 ## What works

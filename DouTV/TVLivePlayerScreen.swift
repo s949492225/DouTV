@@ -151,17 +151,16 @@ struct TVLivePlayerScreen: View {
     }
 
     private var playerFocusSurface: some View {
-        Button {
-            revealControls()
-        } label: {
-            Color.clear
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .focused($focused, equals: .player)
-        .accessibilityLabel("直播播放器")
-        .accessibilityHint("向上浏览频道，左右在支持时移时快退快进，按选择键显示播放控件")
-        .accessibilityIdentifier("doutv.live.player.surface")
+        Color.clear
+            .contentShape(Rectangle())
+            .focusable(interactions: .activate)
+            .focusEffectDisabled()
+            .focused($focused, equals: .player)
+            .onTapGesture(perform: revealControls)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("直播播放器")
+            .accessibilityHint("向上浏览频道，左右在支持时移时快退快进，按选择键显示播放控件")
+            .accessibilityIdentifier("doutv.live.player.surface")
     }
 
     private var persistentLiveHeader: some View {

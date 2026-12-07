@@ -10,11 +10,15 @@ final class FocusAndFormattingTests: XCTestCase {
         )
         XCTAssertEqual(
             router.move(from: .playback, direction: .right),
+            .author
+        )
+        XCTAssertEqual(
+            router.move(from: .author, direction: .down),
             .like
         )
         XCTAssertEqual(
-            router.move(from: .comments, direction: .down),
-            .collect
+            router.move(from: .collect, direction: .down),
+            .comments
         )
         XCTAssertEqual(
             router.move(from: .like, direction: .left),

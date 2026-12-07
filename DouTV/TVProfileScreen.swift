@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TVProfileScreen: View {
     @ObservedObject var model: FeedViewModel
+    let onShowNavigation: () -> Void
     @State private var showLogin = false
     @State private var showPlaybackSettings = false
     @State private var confirmLogout = false
@@ -52,6 +53,7 @@ struct TVProfileScreen: View {
         } message: {
             Text("退出后仍可匿名浏览推荐。")
         }
+        .onExitCommand(perform: onShowNavigation)
     }
 
     private var profileHeader: some View {
