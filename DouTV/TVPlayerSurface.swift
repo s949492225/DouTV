@@ -5,17 +5,19 @@ import UIKit
 
 struct TVPlayerSurface: UIViewRepresentable {
     let player: AVPlayer
+    var videoGravity: AVLayerVideoGravity = .resizeAspect
 
     func makeUIView(context: Context) -> PlayerLayerView {
         let view = PlayerLayerView()
         view.backgroundColor = .clear
         view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspect
+        view.playerLayer.videoGravity = videoGravity
         return view
     }
 
     func updateUIView(_ view: PlayerLayerView, context: Context) {
         view.playerLayer.player = player
+        view.playerLayer.videoGravity = videoGravity
     }
 }
 

@@ -34,7 +34,12 @@ struct TVFeedScreen: View {
 
             ZStack {
                 if model.current != nil {
-                    TVPlayerSurface(player: model.playback.player)
+                    TVPlayerSurface(
+                        player: model.playback.player,
+                        videoGravity: model.current.map {
+                            $0.width >= $0.height ? .resizeAspectFill : .resizeAspect
+                        } ?? .resizeAspect
+                    )
                         .ignoresSafeArea()
 
                     Button {
@@ -229,28 +234,27 @@ struct TVFeedScreen: View {
                     ZStack {
                         VStack {
                             Spacer()
-                            metadata(item)
-                                .frame(
-                                    width: min(640, proxy.size.width * 0.38),
-                                    alignment: .leading
-                                )
-                            Spacer()
-                                .frame(height: 92)
+                            HStack {
+                                metadata(item)
+                                    .frame(maxWidth: min(920, proxy.size.width * 0.60), alignment: .leading)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 60)
+                            .padding(.vertical, 26)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.black.opacity(0.48))
+                            .padding(.trailing, 240)
+                            .padding(.bottom, 72)
                         }
-                        .padding(.leading, 60)
-                        .frame(
-                            maxWidth: .infinity,
-                            maxHeight: .infinity,
-                            alignment: .leading
-                        )
 
                         actionRail(item)
                             .frame(width: 180)
                             .padding(.trailing, 60)
+                            .padding(.bottom, 178)
                             .frame(
                                 maxWidth: .infinity,
                                 maxHeight: .infinity,
-                                alignment: .trailing
+                                alignment: .bottomTrailing
                             )
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -259,8 +263,6 @@ struct TVFeedScreen: View {
             }
 
             if model.controlsVisible {
-                playbackChrome
-                    .transition(.scale(scale: 0.94).combined(with: .opacity))
                 progressChrome(item)
                     .transition(.opacity)
             }
@@ -315,20 +317,7 @@ struct TVFeedScreen: View {
             .foregroundStyle(TVDesign.secondaryText)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(24)
-        .background {
-            LinearGradient(
-                colors: [
-                    .black.opacity(0.62),
-                    .black.opacity(0.24),
-                    .clear
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .padding(.horizontal, -24)
-            .padding(.vertical, -18)
-        }
+        .padding(.leading, 2)
     }
 
     private func actionRail(_ item: FeedItem) -> some View {
@@ -377,15 +366,7 @@ struct TVFeedScreen: View {
             }
             .focused($focused, equals: .comments)
         }
-        .padding(.vertical, 14)
-        .background {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Color.black.opacity(0.30))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .stroke(Color.white.opacity(0.10), lineWidth: 1)
-                }
-        }
+        .padding(.vertical, 8)
         .focusSection()
     }
 
@@ -428,72 +409,14 @@ struct TVFeedScreen: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private var playbackChrome: some View {
-        VStack {
-            Spacer()
-            HStack {
-                Spacer()
-                VStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(.ultraThinMaterial)
-                            .frame(width: 88, height: 88)
-                            .overlay {
-                                Circle().stroke(
-                                    focused == .playback
-                                        ? Color.white
-                                        : Color.white.opacity(0.22),
-                                    lineWidth: focused == .playback ? 3 : 1
-                                )
-                            }
-                        Circle()
-                            .stroke(Color.white.opacity(0.25), lineWidth: 1)
-                            .frame(width: 98, height: 98)
-                            .scaleEffect(focused == .playback ? 1.08 : 1)
-                        if model.playback.playbackError != nil {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 34, weight: .semibold))
-                                .foregroundStyle(.orange)
-                        } else if model.playback.isBuffering {
-                            ProgressView()
-                                .controlSize(.large)
-                                .tint(.white)
-                        } else {
-                            Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 38, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-
-                    Text(
-                        model.playback.playbackError == nil
-                            ? playbackHint
-                            : "加载失败 · Select 重试 · ↓ 下一条"
-                    )
-                        .font(.system(size: TVDesign.secondarySize, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.72))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .accessibilityHidden(true)
-                }
-                Spacer()
-            }
-            Spacer()
-        }
-        .allowsHitTesting(true)
-    }
-
     private func progressChrome(_ item: FeedItem) -> some View {
         let total = model.playback.duration > 0 ? model.playback.duration : item.duration
         let progress = total > 0
             ? min(max(model.playback.currentTime / total, 0), 1)
             : model.progress
-        return VStack {
+        return VStack(spacing: 10) {
             Spacer()
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Capsule()
@@ -505,7 +428,13 @@ struct TVFeedScreen: View {
                 }
                 .frame(height: 4)
 
-                HStack {
+                HStack(spacing: 12) {
+                    Image(
+                        systemName: model.playback.playbackError != nil
+                            ? "exclamationmark.triangle.fill"
+                            : (model.isPlaying ? "pause.fill" : "play.fill")
+                    )
+                    .font(.system(size: 25, weight: .bold))
                     Text(FeedFormatting.duration(model.playback.currentTime))
                     Spacer()
                     Text(FeedFormatting.duration(total))
@@ -514,8 +443,15 @@ struct TVFeedScreen: View {
                 .foregroundStyle(TVDesign.secondaryText)
             }
             .padding(.horizontal, 60)
+            .padding(.vertical, 18)
             .frame(maxWidth: .infinity)
-            .padding(.bottom, 24)
+            .background(
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.44)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
         }
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
@@ -651,10 +587,6 @@ struct TVFeedScreen: View {
     private var videoPositionText: String {
         guard let index = model.currentIndex else { return "1 / 1" }
         return "\(index + 1) / \(max(model.sequence.items.count, 1))"
-    }
-
-    private var playbackHint: String {
-        "↑ ↓ 切换视频 · ← → 快退/快进 · Select 打开操作栏"
     }
 
     private var playbackAccessibilityHint: String {

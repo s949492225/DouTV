@@ -42,6 +42,8 @@ Source videos can contain their own white caption cards or embedded phone UI. Th
 
 Search has moved to top-level sidebar navigation, and the former vague “More” entry is now “Settings” inside Profile. The video action rail contains only Like, Collect, and Comment.
 
+The active playback composition now follows the Douyin web page: a bottom information band, an unframed lightweight vertical interaction rail at the trailing edge, and a bottom transport/progress strip. The transparent full-screen focus surface uses `.focusEffectDisabled()` so the system focus effect cannot appear as a large white rounded rectangle over a portrait video. Landscape media uses aspect-fill for edge-to-edge presentation; portrait media keeps its aspect ratio with an ambient background.
+
 ### High: playback needed an immersive, full-screen context
 
 Measured against the canonical tvOS contract and `playing-video.md > Best practices`, playback should feel like media rather than a page embedded in navigation.

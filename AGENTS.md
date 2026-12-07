@@ -19,6 +19,7 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 - Preserve user-facing capabilities. Do not remove or bypass login, QR or SMS challenges, text input, comments, replies, search, interactions, live browsing, or playback recovery merely to make a tvOS layout simpler.
 - tvOS does not provide WebKit. Do not add `WKWebView` or `UIWebView`. Keep the existing native boundary: JavaScriptCore for approved bundled request scripts, strict Swift-side validation and signing, `URLSession` for transport, and native ticket handling for authenticated writes.
 - Use standard tvOS/SwiftUI focus and system components. Do not manually add `glassEffect`.
+- Disable the automatic system focus background on transparent full-screen video focus surfaces with `.focusEffectDisabled()`; show focus only on the actual controls.
 
 ## Non-negotiable interaction contract
 
@@ -34,6 +35,7 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 - Do not use long press except the specified horizontal hold-to-seek gesture. Do not infer paging from scroll inertia.
 - Controls must never steal the video's up/down paging semantics.
 - Shorts and live playback must be edge-to-edge, immersive surfaces. No persistent sidebar handle, top navigation bar, or browser chrome may remain over the player; controls are floating overlays only.
+- Mirror the Douyin web playback composition on shorts pages: a bottom information band, an unframed lightweight right-side interaction rail with no large container, and bottom playback transport/progress. Landscape video uses aspect-fill; portrait video keeps its aspect ratio over an ambient derived background.
 - Search is a top-level sidebar destination. Do not put search in the video action rail.
 - The video action rail contains only Like, Collect, and Comment. Playback, loop, mute, and refresh settings are reached through Profile > Settings.
 
