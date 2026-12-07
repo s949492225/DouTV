@@ -65,7 +65,11 @@ struct TVAuthorPanel: View {
 
             relationOverlayLayer
         }
-        .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
+        .tvFrostedPanel(
+            shape: TVDesign.floatingPageShape,
+            elevated: true,
+            materialOpacity: 0.52
+        )
         .overlay {
             TVDesign.floatingPageShape
                 .stroke(Color.clear, lineWidth: 0)
@@ -191,7 +195,8 @@ struct TVAuthorPanel: View {
     private var profileBioSection: some View {
         profileBio
             .padding(.horizontal, TVDesign.panelContentInset)
-            .padding(.bottom, 16)
+            .padding(.top, 18)
+            .padding(.bottom, 18)
     }
 
     @ViewBuilder
@@ -232,12 +237,6 @@ struct TVAuthorPanel: View {
             )
             relationStat(.following)
             relationStat(.followers)
-            profileStat(
-                profile.map { FeedFormatting.compactCount($0.works) }
-                    ?? FeedFormatting.compactCount(works.count),
-                "作品",
-                identifier: "doutv.author.stat.works"
-            )
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 8)
@@ -309,7 +308,7 @@ struct TVAuthorPanel: View {
                     .clipped()
                     .scaleEffect(1.34)
                     .blur(radius: 34)
-                    .opacity(0.22)
+                    .opacity(0.14)
                     .mask {
                         LinearGradient(
                             colors: [.white, .white.opacity(0.55), .clear],
@@ -325,7 +324,7 @@ struct TVAuthorPanel: View {
                     }
                     .frame(width: geometry.size.width, height: 300)
                     .clipped()
-                    .opacity(0.62)
+                    .opacity(0.40)
                     .mask {
                         LinearGradient(
                             stops: [
@@ -341,8 +340,8 @@ struct TVAuthorPanel: View {
 
                 LinearGradient(
                     colors: [
-                        .black.opacity(0.38),
-                        .black.opacity(0.16),
+                        .black.opacity(0.30),
+                        .black.opacity(0.10),
                         .clear
                     ],
                     startPoint: .top,

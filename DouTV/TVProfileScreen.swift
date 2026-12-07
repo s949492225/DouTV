@@ -146,7 +146,10 @@ struct TVProfileScreen: View {
         }
 
         if let authorItem = relationAuthorItem {
-            floatingPage(width: TVDesign.authorPageWidth, height: 960) {
+            floatingPage(
+                width: TVDesign.authorPageWidth,
+                height: TVDesign.authorPageHeight
+            ) {
                 TVAuthorPanel(
                     model: model,
                     item: authorItem,

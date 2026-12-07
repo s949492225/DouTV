@@ -805,23 +805,30 @@ final class DouTVUITests: XCTestCase {
         )
         let authorPage = app.descendants(matching: .any)["doutv.author.page.frame"]
         XCTAssertTrue(authorPage.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
+        XCTAssertFalse(app.buttons["doutv.action.like"].exists)
+        XCTAssertFalse(app.staticTexts["doutv.title"].exists)
         XCTAssertGreaterThanOrEqual(authorPage.frame.minX, 52)
         XCTAssertGreaterThanOrEqual(authorPage.frame.minY, 52)
         XCTAssertLessThanOrEqual(authorPage.frame.maxX, app.frame.width - 52)
         XCTAssertLessThanOrEqual(authorPage.frame.maxY, app.frame.height - 52)
         XCTAssertLessThanOrEqual(authorPage.frame.width, 710)
         XCTAssertGreaterThanOrEqual(authorPage.frame.width, 650)
+        XCTAssertLessThanOrEqual(authorPage.frame.height, 930)
+        XCTAssertGreaterThanOrEqual(authorPage.frame.height, 860)
         XCTAssertFalse(app.buttons["doutv.author.close"].exists)
         XCTAssertFalse(app.buttons["doutv.author.dismiss"].exists)
-        XCTAssertTrue(
-            app.staticTexts["doutv.author.signature"]
-                .waitForExistence(timeout: 5)
-        )
+        let signature = app.staticTexts["doutv.author.signature"]
+        XCTAssertTrue(signature.waitForExistence(timeout: 5))
         let likes = app.descendants(matching: .any)["doutv.author.stat.likes"]
         let following = app.buttons["doutv.author.stat.following"]
         XCTAssertTrue(likes.waitForExistence(timeout: 5))
         XCTAssertTrue(following.exists)
         XCTAssertGreaterThan(following.frame.minX - likes.frame.maxX, 4)
+        XCTAssertGreaterThanOrEqual(signature.frame.minY - likes.frame.maxY, 12)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.author.stat.works"].exists
+        )
         let works = app.buttons.matching(identifier: "doutv.author.work")
         XCTAssertGreaterThanOrEqual(works.count, 3)
         XCTAssertTrue(works.firstMatch.waitForExistence(timeout: 5))
@@ -966,7 +973,6 @@ final class DouTVUITests: XCTestCase {
             app.descendants(matching: .any)["doutv.author.player"].exists
         )
         XCTAssertTrue(work.hasFocus)
-        XCTAssertNotEqual(app.staticTexts["doutv.title"].label, originalTitle)
         XCTAssertTrue(work.label.contains("正在播放"))
         attach("author-work-inline")
 

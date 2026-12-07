@@ -30,6 +30,8 @@ enum TVDesign {
     static let controlSpacing: CGFloat = 12
     static let floatingPageInset: CGFloat = 60
     static let authorPageWidth: CGFloat = 700
+    static let authorPageHeight: CGFloat = 920
+    static let authorPageVerticalInset: CGFloat = 80
     static let noticesPageWidth: CGFloat = 960
     static let noticesPageHeight: CGFloat = 680
     static let collectionsPageWidth: CGFloat = 1_120
@@ -116,6 +118,7 @@ struct TVGlassBackground: View {
 struct TVFrostedPanelModifier: ViewModifier {
     let shape: AnyShape
     let elevated: Bool
+    let materialOpacity: Double
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -127,6 +130,7 @@ struct TVFrostedPanelModifier: ViewModifier {
                 } else {
                     shape
                         .fill(.ultraThinMaterial)
+                        .opacity(materialOpacity)
                         .overlay {
                             shape.fill(
                                 LinearGradient(
@@ -164,9 +168,16 @@ struct TVFrostedPanelModifier: ViewModifier {
 extension View {
     func tvFrostedPanel(
         shape: AnyShape = TVDesign.floatingPageShape,
-        elevated: Bool = true
+        elevated: Bool = true,
+        materialOpacity: Double = 1
     ) -> some View {
-        modifier(TVFrostedPanelModifier(shape: shape, elevated: elevated))
+        modifier(
+            TVFrostedPanelModifier(
+                shape: shape,
+                elevated: elevated,
+                materialOpacity: materialOpacity
+            )
+        )
     }
 }
 

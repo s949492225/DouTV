@@ -52,8 +52,10 @@ struct TVFeedScreen: View {
     private var feedContentLayer: some View {
         ZStack {
             playbackLayer
-            playbackScrim
-            transientFeedContent
+            if !showAuthor {
+                playbackScrim
+                transientFeedContent
+            }
         }
         .padding(.trailing, sidePanelVisible ? activePanelWidth : 0)
         .focusSection()
@@ -130,9 +132,6 @@ struct TVFeedScreen: View {
             .zIndex(2)
         } else if showAuthor, let item = model.current {
             ZStack(alignment: .trailing) {
-                Color.black.opacity(0.2)
-                    .ignoresSafeArea()
-
                 GeometryReader { proxy in
                     TVAuthorPanel(
                         model: model,
@@ -144,7 +143,7 @@ struct TVFeedScreen: View {
                         height: max(
                             0,
                             proxy.size.height
-                                - TVDesign.floatingPageInset * 2
+                                - TVDesign.authorPageVerticalInset * 2
                         )
                     )
                     .padding(.trailing, TVDesign.floatingPageInset)
