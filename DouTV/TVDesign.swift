@@ -29,9 +29,9 @@ enum TVDesign {
     static let panelSectionSpacing: CGFloat = 20
     static let controlSpacing: CGFloat = 12
     static let floatingPageInset: CGFloat = 60
+    static let sidebarScreenInset: CGFloat = 40
     static let authorPageWidth: CGFloat = 700
-    static let authorPageHeight: CGFloat = 920
-    static let authorPageVerticalInset: CGFloat = 80
+    static let authorPageHeight: CGFloat = 1_000
     static let noticesPageWidth: CGFloat = 960
     static let noticesPageHeight: CGFloat = 680
     static let collectionsPageWidth: CGFloat = 1_120
@@ -41,7 +41,6 @@ enum TVDesign {
     static let sidePanelWidth: CGFloat = 620
     static let liveChatPanelWidth: CGFloat = 560
     static let sidebarWidth: CGFloat = 320
-    static let sidebarOuterInset: CGFloat = 60
     static let sidebarRowHeight: CGFloat = 64
     static let sidebarProfileHeight: CGFloat = 80
     static let sidebarIconSize: CGFloat = 34
@@ -49,18 +48,6 @@ enum TVDesign {
     static let actionRailTargetHeight: CGFloat = 96
     static let glassBorderOpacity: Double = 0.13
     static let glassHighlightOpacity: Double = 0.055
-
-    static var sidePanelShape: AnyShape {
-        AnyShape(
-            UnevenRoundedRectangle(
-                topLeadingRadius: panelCornerRadius,
-                bottomLeadingRadius: panelCornerRadius,
-                bottomTrailingRadius: 0,
-                topTrailingRadius: 0,
-                style: .continuous
-            )
-        )
-    }
 
     static var floatingPageShape: AnyShape {
         AnyShape(

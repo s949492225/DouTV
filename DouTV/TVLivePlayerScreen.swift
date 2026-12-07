@@ -54,7 +54,30 @@ struct TVLivePlayerScreen: View {
                         room: activeRoom,
                         onClose: closeChat
                     )
-                    .frame(width: TVDesign.liveChatPanelWidth)
+                    .frame(
+                        width: TVDesign.liveChatPanelWidth,
+                        height: max(
+                            0,
+                            geometry.size.height
+                                - TVDesign.sidebarScreenInset * 2
+                        )
+                    )
+                    .clipShape(TVDesign.floatingPageShape)
+                    .overlay {
+                        Color.clear
+                            .frame(
+                                width: TVDesign.liveChatPanelWidth,
+                                height: max(
+                                    0,
+                                    geometry.size.height
+                                        - TVDesign.sidebarScreenInset * 2
+                                )
+                            )
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("直播聊天边栏")
+                            .accessibilityIdentifier("doutv.live.chat.panel.frame")
+                    }
+                    .padding(TVDesign.sidebarScreenInset)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                     .zIndex(3)
                 }
@@ -680,7 +703,7 @@ struct TVLiveChatPanel: View {
             quickReactions
             composerTrigger
         }
-        .tvFrostedPanel(shape: TVDesign.sidePanelShape, elevated: false)
+        .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: false)
         .focusSection()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("doutv.live.chat.panel")

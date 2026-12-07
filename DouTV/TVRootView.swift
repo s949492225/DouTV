@@ -181,8 +181,7 @@ struct TVRootView: View {
                 }
                 .onExitCommand(perform: closeNavigation)
                 .transition(.move(edge: .leading).combined(with: .opacity))
-                .padding(.leading, TVDesign.sidebarOuterInset)
-                .padding(.vertical, TVDesign.sidebarOuterInset)
+                .padding(TVDesign.sidebarScreenInset)
 
                 Spacer()
             }

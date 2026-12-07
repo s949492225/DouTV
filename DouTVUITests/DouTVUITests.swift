@@ -31,9 +31,10 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["按 Menu 返回视频"].exists)
         let sidebar = app.descendants(matching: .any)["doutv.sidebar.panel"]
         XCTAssertTrue(sidebar.exists)
-        XCTAssertLessThanOrEqual(sidebar.frame.minX, 84)
-        XCTAssertLessThanOrEqual(sidebar.frame.minY, 64)
-        XCTAssertGreaterThanOrEqual(sidebar.frame.maxY, app.frame.height - 64)
+        XCTAssertEqual(sidebar.frame.minX, 40, accuracy: 2)
+        XCTAssertEqual(sidebar.frame.minY, 40, accuracy: 2)
+        XCTAssertEqual(sidebar.frame.maxX, 360, accuracy: 2)
+        XCTAssertEqual(sidebar.frame.maxY, app.frame.height - 40, accuracy: 2)
         let profile = app.buttons["doutv.sidebar.profile"]
         let following = app.buttons["doutv.navigation.关注"]
         let sidebarItem = app.buttons["doutv.navigation.推荐"]
@@ -224,9 +225,14 @@ final class DouTVUITests: XCTestCase {
         )
         let panel = app.descendants(matching: .any)["doutv.comments.panel"]
         XCTAssertTrue(panel.waitForExistence(timeout: 3))
-        XCTAssertLessThanOrEqual(panel.frame.minY, 1)
-        XCTAssertGreaterThanOrEqual(panel.frame.maxY, app.frame.height - 1)
-        XCTAssertGreaterThanOrEqual(panel.frame.maxX, app.frame.width - 1)
+        let panelFrame = app.descendants(matching: .any)["doutv.comments.panel.frame"]
+        XCTAssertTrue(panelFrame.waitForExistence(timeout: 3))
+        XCTAssertEqual(panelFrame.frame.minX, app.frame.width - 660, accuracy: 2)
+        XCTAssertEqual(panelFrame.frame.minY, 40, accuracy: 2)
+        XCTAssertEqual(panelFrame.frame.maxX, app.frame.width - 40, accuracy: 2)
+        XCTAssertEqual(panelFrame.frame.maxY, app.frame.height - 40, accuracy: 2)
+        XCTAssertEqual(panelFrame.frame.width, 620, accuracy: 2)
+        XCTAssertEqual(panelFrame.frame.height, app.frame.height - 80, accuracy: 2)
         XCTAssertTrue(app.descendants(matching: .any)["doutv.comments.compose"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["doutv.comment"].firstMatch.exists)
         XCTAssertFalse(app.buttons["doutv.comments.close"].exists)
@@ -658,9 +664,14 @@ final class DouTVUITests: XCTestCase {
         )
         let chatPanel = app.descendants(matching: .any)["doutv.live.chat.panel"]
         XCTAssertTrue(chatPanel.waitForExistence(timeout: 3))
-        XCTAssertLessThanOrEqual(chatPanel.frame.minY, 1)
-        XCTAssertGreaterThanOrEqual(chatPanel.frame.maxY, app.frame.height - 1)
-        XCTAssertGreaterThanOrEqual(chatPanel.frame.maxX, app.frame.width - 1)
+        let chatPanelFrame = app.descendants(matching: .any)["doutv.live.chat.panel.frame"]
+        XCTAssertTrue(chatPanelFrame.waitForExistence(timeout: 3))
+        XCTAssertEqual(chatPanelFrame.frame.minX, app.frame.width - 600, accuracy: 2)
+        XCTAssertEqual(chatPanelFrame.frame.minY, 40, accuracy: 2)
+        XCTAssertEqual(chatPanelFrame.frame.maxX, app.frame.width - 40, accuracy: 2)
+        XCTAssertEqual(chatPanelFrame.frame.maxY, app.frame.height - 40, accuracy: 2)
+        XCTAssertEqual(chatPanelFrame.frame.width, 560, accuracy: 2)
+        XCTAssertEqual(chatPanelFrame.frame.height, app.frame.height - 80, accuracy: 2)
         XCTAssertTrue(app.buttons["doutv.live.chat.compose"].exists)
         XCTAssertFalse(app.buttons["doutv.live.chat.close"].exists)
         XCTAssertTrue(
@@ -808,14 +819,13 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
         XCTAssertFalse(app.buttons["doutv.action.like"].exists)
         XCTAssertFalse(app.staticTexts["doutv.title"].exists)
-        XCTAssertGreaterThanOrEqual(authorPage.frame.minX, 52)
-        XCTAssertGreaterThanOrEqual(authorPage.frame.minY, 52)
-        XCTAssertLessThanOrEqual(authorPage.frame.maxX, app.frame.width - 52)
-        XCTAssertLessThanOrEqual(authorPage.frame.maxY, app.frame.height - 52)
+        XCTAssertEqual(authorPage.frame.minX, app.frame.width - 740, accuracy: 2)
+        XCTAssertEqual(authorPage.frame.minY, 40, accuracy: 2)
+        XCTAssertEqual(authorPage.frame.maxX, app.frame.width - 40, accuracy: 2)
+        XCTAssertEqual(authorPage.frame.maxY, app.frame.height - 40, accuracy: 2)
         XCTAssertLessThanOrEqual(authorPage.frame.width, 710)
         XCTAssertGreaterThanOrEqual(authorPage.frame.width, 650)
-        XCTAssertLessThanOrEqual(authorPage.frame.height, 930)
-        XCTAssertGreaterThanOrEqual(authorPage.frame.height, 860)
+        XCTAssertEqual(authorPage.frame.height, app.frame.height - 80, accuracy: 2)
         XCTAssertFalse(app.buttons["doutv.author.close"].exists)
         XCTAssertFalse(app.buttons["doutv.author.dismiss"].exists)
         let signature = app.staticTexts["doutv.author.signature"]

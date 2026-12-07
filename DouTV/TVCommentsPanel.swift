@@ -54,7 +54,7 @@ struct TVCommentsPanel: View {
                 content
             }
         }
-        .tvFrostedPanel(shape: TVDesign.sidePanelShape, elevated: false)
+        .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: false)
         .focusSection()
         .focusScope(panelFocusScope)
         .onExitCommand(perform: handleExit)

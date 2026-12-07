@@ -57,7 +57,12 @@ struct TVFeedScreen: View {
                 transientFeedContent
             }
         }
-        .padding(.trailing, showComments ? sidePanelWidth : 0)
+        .padding(
+            .trailing,
+            showComments
+                ? sidePanelWidth + TVDesign.sidebarScreenInset
+                : 0
+        )
         .focusSection()
         .disabled(sidePanelVisible)
         .accessibilityHidden(sidePanelVisible)
@@ -117,16 +122,45 @@ struct TVFeedScreen: View {
     @ViewBuilder
     private var sidePanelLayer: some View {
         if showComments {
-            HStack(spacing: 0) {
-                Spacer(minLength: 0)
-                TVCommentsPanel(model: model, onClose: {
-                    withAnimation(.easeInOut(duration: 0.22)) {
-                        showComments = false
+            GeometryReader { proxy in
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    TVCommentsPanel(model: model, onClose: {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            showComments = false
+                        }
+                    })
+                    .frame(
+                        width: sidePanelWidth,
+                        height: max(
+                            0,
+                            proxy.size.height
+                                - TVDesign.sidebarScreenInset * 2
+                        )
+                    )
+                    .clipShape(TVDesign.floatingPageShape)
+                    .overlay {
+                        Color.clear
+                            .frame(
+                                width: sidePanelWidth,
+                                height: max(
+                                    0,
+                                    proxy.size.height
+                                        - TVDesign.sidebarScreenInset * 2
+                                )
+                            )
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("评论与弹幕边栏")
+                            .accessibilityIdentifier("doutv.comments.panel.frame")
                     }
-                })
-                .frame(width: sidePanelWidth)
+                    .padding(TVDesign.sidebarScreenInset)
+                }
+                .frame(
+                    maxWidth: .infinity,
+                    maxHeight: .infinity,
+                    alignment: .trailing
+                )
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
             .ignoresSafeArea()
             .transition(.move(edge: .trailing).combined(with: .opacity))
             .zIndex(2)
@@ -143,10 +177,10 @@ struct TVFeedScreen: View {
                         height: max(
                             0,
                             proxy.size.height
-                                - TVDesign.authorPageVerticalInset * 2
+                                - TVDesign.sidebarScreenInset * 2
                         )
                     )
-                    .padding(.trailing, TVDesign.floatingPageInset)
+                    .padding(TVDesign.sidebarScreenInset)
                     .frame(
                         maxWidth: .infinity,
                         maxHeight: .infinity,
