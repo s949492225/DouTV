@@ -1,0 +1,193 @@
+name: Release IPA
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag, for example v0.2.1"
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-15
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+    steps:
+      - name: Check out release revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.3"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Validate release branch, tag, version, and notes
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          VERSION="${TAG#v}"
+          PROJECT_VERSION="$(
+            sed -nE 's/^[[:space:]]+MARKETING_VERSION: "([^"]+)"$/\1/p' project-tv.yml \
+              | head -n 1
+          )"
+          test "$PROJECT_VERSION" = "$VERSION"
+          test -f "docs/releases/${TAG}.md"
+          git fetch origin "refs/heads/${TAG}:refs/remotes/origin/${TAG}"
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "origin/${TAG}")"
+
+      - name: Test cross-platform core
+        working-directory: Packages/DouTVCore
+        run: swift test
+
+      - name: Generate tvOS project
+        run: xcodegen generate --spec project-tv.yml
+
+      - name: Test JavaScriptCore request bridge
+        run: |
+          xcodebuild \
+            -project DouTV.xcodeproj \
+            -scheme DouTVJavaScriptTests \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            test
+
+      - name: Build release app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project DouTV.xcodeproj \
+            -scheme DouTV \
+            -configuration Release \
+            -destination 'generic/platform=tvOS' \
+            -derivedDataPath "$RUNNER_TEMP/DouTVDerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          APP="$RUNNER_TEMP/DouTVDerivedData/Build/Products/Release-appletvos/DouTV.app"
+          test -d "$APP"
+          test "$(
+            /usr/libexec/PlistBuddy \
+              -c 'Print :CFBundleShortVersionString' \
+              "$APP/Info.plist"
+          )" = "$VERSION"
+
+          mkdir -p "$RUNNER_TEMP/DouTVIPA/Payload" dist
+          cp -R "$APP" "$RUNNER_TEMP/DouTVIPA/Payload/"
+          ditto \
+            -c \
+            -k \
+            --sequesterRsrc \
+            --keepParent \
+            "$RUNNER_TEMP/DouTVIPA/Payload" \
+            "dist/DouTV-${VERSION}-unsigned.ipa"
+          (
+            cd dist
+            shasum -a 256 "DouTV-${VERSION}-unsigned.ipa" \
+              > "SHA256SUMS.txt"
+          )
+
+      - name: Generate release notes
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          NOTES="docs/releases/${TAG}.md"
+          RELEASE_TITLE="DouTV tvOS ${VERSION} (${TAG})"
+          BUILD_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          COMMIT_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
+          grep -qx '## 修复内容' "$NOTES"
+
+          {
+            echo "# ${RELEASE_TITLE}"
+            echo
+            echo "## 发布信息"
+            echo
+            echo "- 版本：\`${VERSION}\`"
+            echo "- Tag：\`${TAG}\`"
+            echo "- 自动构建：[GitHub Actions #${GITHUB_RUN_ID}](${BUILD_URL})"
+            echo "- 发布提交：[\`${GITHUB_SHA}\`](${COMMIT_URL})"
+            echo
+            awk 'NR == 1 && /^# / { next } { print }' "$NOTES"
+          } > release-body.md
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DouTV-${{ env.TAG }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish verified GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          RELEASE_TITLE="DouTV tvOS ${VERSION} (${TAG})"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; refusing to overwrite it." >&2
+            exit 1
+          fi
+
+          gh release create "$TAG" \
+            dist/*.ipa \
+            dist/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" \
+            --verify-tag \
+            --title "$RELEASE_TITLE" \
+            --notes-file release-body.md \
+            --draft
+
+          gh release view "$TAG" --json isDraft,assets > release-assets.json
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+
+          release = json.load(open("release-assets.json"))
+          assert release["isDraft"], "Release must remain a draft while assets are verified"
+
+          version = os.environ["TAG"].removeprefix("v")
+          expected = {
+              f"DouTV-{version}-unsigned.ipa",
+              "SHA256SUMS.txt",
+          }
+          assets = {asset["name"]: asset for asset in release["assets"]}
+          assert set(assets) == expected, f"Unexpected release assets: {sorted(assets)}"
+
+          for name in expected:
+              local = pathlib.Path("dist") / name
+              assert local.is_file(), f"Missing local asset: {name}"
+              assert assets[name]["size"] == local.stat().st_size, f"Size mismatch: {name}"
+              digest = assets[name].get("digest")
+              if digest:
+                  import hashlib
+                  actual = "sha256:" + hashlib.sha256(local.read_bytes()).hexdigest()
+                  assert digest == actual, f"Digest mismatch: {name}"
+          PY
+
+          gh release edit "$TAG" --draft=false --prerelease=false --latest

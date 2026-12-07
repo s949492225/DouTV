@@ -1,3 +1,4 @@
+import AVFoundation
 import DouTVCore
 import SwiftUI
 import UIKit
@@ -14,6 +15,8 @@ struct TVFeedScreen: View {
     @State private var showComments = false
     @State private var showAuthor = false
     @State private var showLogin = false
+    @State private var actionRailActive = false
+    @State private var lastActionRailTarget: TVFocusTarget?
     @State private var pagingLocked = false
     @State private var seekFeedback: String?
     @State private var seekFeedbackTask: Task<Void, Never>?
@@ -27,121 +30,147 @@ struct TVFeedScreen: View {
     private let sidePanelWidth: CGFloat = 620
 
     var body: some View {
+        sidePanelLifecycle
+            .onExitCommand(perform: handleMenuExit)
+    }
+
+    private var feedRoot: some View {
         ZStack {
-            TVAmbientBackdrop(
-                coverURL: model.selectedChannel == .live
-                    ? model.currentLiveRoom?.cover.flatMap(URL.init(string:))
-                    : model.current?.coverURL
-            )
+            ambientBackdrop
+            feedContentLayer
+            sidePanelLayer
+            toastLayer
+            seekFeedbackLayer
+        }
+    }
 
-            ZStack {
-                if model.current != nil {
-                    TVPlayerSurface(
-                        player: model.playback.player,
-                        videoGravity: model.current.map {
-                            $0.width >= $0.height ? .resizeAspectFill : .resizeAspect
-                        } ?? .resizeAspect
-                    )
-                        .ignoresSafeArea()
+    private var ambientBackdrop: some View {
+        TVAmbientBackdrop(coverURL: ambientCoverURL)
+    }
 
-                    Button(action: revealActionRail) {
-                        Color.clear
-                            .contentShape(Rectangle())
-                    }
-                        .focusEffectDisabled()
-                        .buttonStyle(TVPlaybackFocusButtonStyle())
-                        .focusEffectDisabled()
-                        .focused($focused, equals: .playback)
-                        .prefersDefaultFocus(prefersDefaultFocus, in: preferredFocusNamespace)
-                        .onMoveCommand(perform: handleFallbackHorizontalMove)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .ignoresSafeArea()
-                        .accessibilityLabel("短视频画面")
-                        .accessibilityHint(playbackAccessibilityHint)
-                        .accessibilityIdentifier("doutv.playback")
+    private var feedContentLayer: some View {
+        ZStack {
+            playbackLayer
+            playbackScrim
+            transientFeedContent
+        }
+        .padding(.trailing, sidePanelVisible ? sidePanelWidth : 0)
+        .focusSection()
+        .disabled(sidePanelVisible)
+        .accessibilityHidden(sidePanelVisible)
+        .animation(.easeInOut(duration: 0.22), value: sidePanelVisible)
+    }
 
-                }
-
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.42), location: 0),
-                        .init(color: .clear, location: 0.22),
-                        .init(color: .clear, location: 0.56),
-                        .init(color: .black.opacity(0.82), location: 1)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
+    private var playbackLayer: some View {
+        ZStack {
+            if model.current != nil {
+                TVPlayerSurface(
+                    player: model.playback.player,
+                    videoGravity: videoGravity
                 )
                 .ignoresSafeArea()
-                .allowsHitTesting(false)
 
-                if model.initialLoadFinished, let item = model.current {
-                    feedChrome(item)
-                        .id(item.id)
-                        .transition(.opacity)
-                } else if model.loading || !model.initialLoadFinished {
-                    loadingView
-                } else if let error = model.errorMessage {
-                    errorView(error)
-                }
-
-                if let message = model.channelMessage {
-                    channelMessageView(message)
-                }
-
-                if model.channelLoading {
-                    channelLoadingBadge
-                }
-            }
-            .padding(.trailing, sidePanelVisible ? sidePanelWidth + TVDesign.sidePanelInset : 0)
-            .focusSection()
-            .animation(.easeInOut(duration: 0.22), value: sidePanelVisible)
-
-            if showComments {
-                HStack {
-                    Spacer()
-                    TVCommentsPanel(model: model, onClose: {
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            showComments = false
-                        }
-                    })
-                    .frame(width: sidePanelWidth)
-                    .padding(.vertical, 36)
-                    .padding(.trailing, TVDesign.sidePanelInset)
-                }
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-                .zIndex(2)
-            } else if showAuthor, let item = model.current {
-                HStack {
-                    Spacer()
-                    TVAuthorPanel(item: item, onClose: {
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            showAuthor = false
-                        }
-                    })
-                    .frame(width: sidePanelWidth)
-                    .padding(.vertical, 36)
-                    .padding(.trailing, TVDesign.sidePanelInset)
-                }
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-                .zIndex(2)
-            }
-
-            if let toast = model.toast {
-                toastView(toast)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-
-            if let seekFeedback {
-                seekFeedbackView(seekFeedback)
-                    .transition(.scale(scale: 0.94).combined(with: .opacity))
-                    .zIndex(4)
+                playbackFocusSurface
             }
         }
+    }
+
+    private var playbackScrim: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .black.opacity(0.42), location: 0),
+                .init(color: .clear, location: 0.22),
+                .init(color: .clear, location: 0.56),
+                .init(color: .black.opacity(0.82), location: 1)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var transientFeedContent: some View {
+        if model.initialLoadFinished, let item = model.current {
+            feedChrome(item)
+                .id(item.id)
+                .transition(.opacity)
+        } else if model.loading || !model.initialLoadFinished {
+            loadingView
+        } else if let error = model.errorMessage {
+            errorView(error)
+        }
+
+        if let message = model.channelMessage {
+            channelMessageView(message)
+        }
+
+        if model.channelLoading {
+            channelLoadingBadge
+        }
+    }
+
+    @ViewBuilder
+    private var sidePanelLayer: some View {
+        if showComments {
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                TVCommentsPanel(model: model, onClose: {
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        showComments = false
+                    }
+                })
+                .frame(width: sidePanelWidth)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            .ignoresSafeArea()
+            .transition(.move(edge: .trailing).combined(with: .opacity))
+            .zIndex(2)
+        } else if showAuthor, let item = model.current {
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                TVAuthorPanel(
+                    model: model,
+                    item: item,
+                    onClose: closeAuthorPanel
+                )
+                .frame(width: sidePanelWidth)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            .ignoresSafeArea()
+            .transition(.move(edge: .trailing).combined(with: .opacity))
+            .zIndex(2)
+        }
+    }
+
+    @ViewBuilder
+    private var toastLayer: some View {
+        if let toast = model.toast {
+            toastView(toast)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    @ViewBuilder
+    private var seekFeedbackLayer: some View {
+        if let seekFeedback {
+            seekFeedbackView(seekFeedback)
+                .transition(.scale(scale: 0.94).combined(with: .opacity))
+                .zIndex(4)
+        }
+    }
+
+    private var feedShell: some View {
+        feedRoot
         .animation(.easeOut(duration: 0.2), value: model.controlsVisible)
         .animation(.easeOut(duration: 0.16), value: model.current?.id)
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .defaultFocus($focused, .playback)
+    }
+
+    private var feedInteractionLifecycle: some View {
+        feedShell
         .overlay {
             TVRemotePressObserver(
                 isActive: true,
@@ -164,11 +193,23 @@ struct TVFeedScreen: View {
         .onPlayPauseCommand {
             model.togglePlayback()
         }
-        .onChange(of: focused) { _, _ in
+        .onChange(of: focused) { _, target in
+            if let target, isActionRailTarget(target) {
+                lastActionRailTarget = target
+                actionRailActive = true
+            } else {
+                actionRailActive = false
+            }
             model.userInteracted()
         }
+        .onChange(of: navigationMenuFocused) { _, isFocused in
+            if isFocused {
+                actionRailActive = true
+            }
+        }
         .onChange(of: model.controlsVisible) { _, visible in
-            if !visible {
+            if !visible, !showComments, !showAuthor {
+                actionRailActive = false
                 focused = .playback
             }
         }
@@ -177,7 +218,12 @@ struct TVFeedScreen: View {
                 requestFeedFocus()
             }
         }
+    }
+
+    private var feedPresentationLifecycle: some View {
+        feedInteractionLifecycle
         .onChange(of: model.current?.id) { _, _ in
+            guard !showAuthor else { return }
             DispatchQueue.main.async {
                 focused = .playback
             }
@@ -206,17 +252,36 @@ struct TVFeedScreen: View {
         ) {
             TVLoginView(login: model.login)
         }
+    }
+
+    private var sidePanelLifecycle: some View {
+        feedPresentationLifecycle
         .onChange(of: showComments) { _, shown in
-            if !shown {
+            if shown {
+                focused = nil
+            } else {
                 restorePlaybackFocus()
             }
         }
         .onChange(of: showAuthor) { _, shown in
-            if !shown {
+            if shown {
+                focused = nil
+            } else {
                 restorePlaybackFocus()
             }
         }
-        .onExitCommand(perform: onShowNavigation)
+    }
+
+    private var ambientCoverURL: URL? {
+        if model.selectedChannel == .live {
+            return model.currentLiveRoom?.cover.flatMap(URL.init(string:))
+        }
+        return model.current?.coverURL
+    }
+
+    private var videoGravity: AVLayerVideoGravity {
+        guard let current = model.current else { return .resizeAspect }
+        return current.width >= current.height ? .resizeAspectFill : .resizeAspect
     }
 
     @ViewBuilder
@@ -267,6 +332,22 @@ struct TVFeedScreen: View {
                     .transition(.opacity)
             }
         }
+    }
+
+    private var playbackFocusSurface: some View {
+        Button(action: revealActionRail) {
+            Color.clear
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(TVPlaybackFocusButtonStyle())
+        .focused($focused, equals: .playback)
+        .prefersDefaultFocus(prefersDefaultFocus, in: preferredFocusNamespace)
+        .onMoveCommand(perform: handleFallbackHorizontalMove)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
+        .accessibilityLabel("短视频画面")
+        .accessibilityHint(playbackAccessibilityHint)
+        .accessibilityIdentifier("doutv.playback")
     }
 
     private func metadata(_ item: FeedItem) -> some View {
@@ -383,11 +464,7 @@ struct TVFeedScreen: View {
         }
         .buttonStyle(TVRemoteLikeButtonStyle())
         .focused($focused, equals: .author)
-        .onMoveCommand { direction in
-            if direction == .left {
-                leaveActionRail()
-            }
-        }
+        .onMoveCommand(perform: handleActionRailMove)
         .onExitCommand(perform: leaveActionRail)
         .accessibilityLabel("\(item.author.name) 的头像，按下查看作者详情")
         .accessibilityIdentifier("doutv.action.author")
@@ -441,11 +518,7 @@ struct TVFeedScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(TVRemoteLikeButtonStyle())
-        .onMoveCommand { direction in
-            if direction == .left {
-                leaveActionRail()
-            }
-        }
+        .onMoveCommand(perform: handleActionRailMove)
         .onExitCommand(perform: leaveActionRail)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityIdentifier(identifier)
@@ -636,10 +709,12 @@ struct TVFeedScreen: View {
 
     private func restorePlaybackFocus() {
         model.revealControls()
+        actionRailActive = false
         requestFeedFocus()
     }
 
     private func requestFeedFocus() {
+        actionRailActive = false
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(180))
             focused = .playback
@@ -649,12 +724,40 @@ struct TVFeedScreen: View {
 
     private func revealActionRail() {
         model.revealControls()
+        actionRailActive = true
+        lastActionRailTarget = .author
         focused = .author
     }
 
     private func leaveActionRail() {
         model.dismissControls()
+        actionRailActive = false
         focused = .playback
+    }
+
+    private func handleMenuExit() {
+        if showComments {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                showComments = false
+            }
+            return
+        }
+        if showAuthor {
+            closeAuthorPanel()
+            return
+        }
+        if actionRailActive || navigationMenuFocused {
+            leaveActionRail()
+            return
+        }
+        onShowNavigation()
+    }
+
+    private func closeAuthorPanel() {
+        model.endAuthorPlayback()
+        withAnimation(.easeInOut(duration: 0.22)) {
+            showAuthor = false
+        }
     }
 
     private func handleDirectionalPressBegan(_ type: UIPress.PressType) {
@@ -687,6 +790,50 @@ struct TVFeedScreen: View {
         if didHold {
             endHorizontalHold()
             return
+        }
+    }
+
+    private func handleActionRailMove(_ direction: MoveCommandDirection) {
+        let target: TVFocusTarget?
+        if let current = focused, isActionRailTarget(current) {
+            target = current
+        } else {
+            target = lastActionRailTarget
+        }
+        switch direction {
+        case .left:
+            leaveActionRail()
+        case .right:
+            pinActionRailFocus(target)
+        case .up where target == .author:
+            pinActionRailFocus(target)
+        case .down where target == .comments:
+            pinActionRailFocus(target)
+        default:
+            break
+        }
+    }
+
+    private func pinActionRailFocus(_ target: TVFocusTarget?) {
+        guard let target else { return }
+        actionRailActive = true
+        DispatchQueue.main.async {
+            guard model.controlsVisible, !showComments, !showAuthor else { return }
+            if let current = focused,
+               current != .playback,
+               current != target {
+                return
+            }
+            focused = target
+        }
+    }
+
+    private func isActionRailTarget(_ target: TVFocusTarget) -> Bool {
+        switch target {
+        case .author, .like, .collect, .comments:
+            return true
+        default:
+            return false
         }
     }
 

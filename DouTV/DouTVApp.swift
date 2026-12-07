@@ -7,6 +7,9 @@ struct DouTVApp: App {
     @StateObject private var model = FeedViewModel()
 
     init() {
+        UserDefaults.standard.register(defaults: [
+            "UserAgent": DouyinQueryBuilder.userAgent
+        ])
         URLCache.shared = URLCache(
             memoryCapacity: 64 << 20,
             diskCapacity: 256 << 20,

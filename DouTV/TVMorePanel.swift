@@ -22,13 +22,8 @@ struct TVMorePanel: View {
         ZStack {
             Color.black.opacity(0.94).ignoresSafeArea()
             VStack(spacing: 34) {
-                VStack(spacing: 8) {
-                    Text("播放设置")
-                        .font(.system(size: TVDesign.titleSize, weight: .bold))
-                    Text("所有播放设置都可通过 Apple TV 遥控器操作")
-                        .font(.system(size: TVDesign.bodySize, weight: .medium))
-                        .foregroundStyle(TVDesign.secondaryText)
-                }
+                Text("播放设置")
+                    .font(.system(size: TVDesign.titleSize, weight: .bold))
 
                 HStack(spacing: 16) {
                     ForEach([Float(0.75), 1, 1.25, 1.5, 2], id: \.self) { rate in

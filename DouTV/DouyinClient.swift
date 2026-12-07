@@ -1,3 +1,4 @@
+import CryptoKit
 import DouTVCore
 import Foundation
 
@@ -92,16 +93,25 @@ final class DouyinClient: ObservableObject {
     func fetchFeed() async throws -> FeedPage {
         try await prepare()
         refreshIndex += 1
-        if let page = try? await fetchFeedUsingBundledScript() {
-            guard page.status == 200 else {
-                throw DouyinClientError.blocked(page.status)
+        var lastError: Error?
+        do {
+            let page = try await fetchFeedUsingBundledScript()
+            if page.status == 200, !page.items.isEmpty {
+                return page
             }
-            guard !page.items.isEmpty else {
-                throw DouyinClientError.emptyFeed(page.message)
-            }
-            return page
+        } catch {
+            lastError = error
         }
-        return try await fetchFeedUsingSwiftFallback()
+        do {
+            return try await fetchFeedUsingSwiftFallback()
+        } catch {
+            lastError = error
+        }
+        do {
+            return try await fetchFeedUsingWebKitFallback()
+        } catch let error {
+            throw lastError ?? error
+        }
     }
 
     private func fetchFeedUsingBundledScript() async throws -> FeedPage {
@@ -173,26 +183,96 @@ final class DouyinClient: ObservableObject {
         return page
     }
 
+    private func fetchFeedUsingWebKitFallback() async throws -> FeedPage {
+        let data = try await webKitRead(
+            pageURL: DouyinQueryBuilder.host + "/jingxuan",
+            cookies: sessionCookies,
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.feed,
+            arguments: [
+                "refresh": String(refreshIndex),
+                "pull": refreshIndex <= 2 ? "0" : "2"
+            ]
+        )
+        let page = try JSONDecoder().decode(FeedPage.self, from: data)
+        guard page.status == 200 else {
+            throw DouyinClientError.blocked(page.status)
+        }
+        guard !page.items.isEmpty else {
+            throw DouyinClientError.emptyFeed(page.message)
+        }
+        return page
+    }
+
     func fetchComments(_ item: FeedItem) async throws -> CommentPage {
         try await prepare()
+        var lastError: Error?
         if let page = try? await fetchCommentsUsingBundledScript(item), page.status == 200 {
             return page
         }
-        return try await fetchCommentsUsingSwiftFallback(item)
+        do {
+            return try await fetchCommentsUsingSwiftFallback(item)
+        } catch {
+            lastError = error
+        }
+        do {
+            return try await fetchCommentsUsingWebKitFallback(item)
+        } catch {
+            throw lastError ?? error
+        }
     }
 
     func search(_ keyword: String, cursor: String = "0") async throws -> DouyinSearchPage {
         try await prepare()
-        let data = try await scriptEngine.run(
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.search,
+                arguments: ["keyword": keyword, "cursor": cursor],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(DouyinSearchPage.self, from: data)
+            if page.status == 200, page.code != 8, page.verify != true {
+                return page
+            }
+            if page.code == 8 || (page.message ?? "").contains("未登录") {
+                lastError = DouyinClientError.actionDenied("请先登录抖音再搜索")
+            } else if page.verify {
+                lastError = DouyinClientError.actionDenied(
+                    "抖音要求完成安全验证，请稍后重试"
+                )
+            } else {
+                lastError = DouyinClientError.blocked(page.status)
+            }
+        } catch {
+            lastError = error
+        }
+        do {
+            return try await searchUsingWebKitFallback(
+                keyword: keyword,
+                cursor: cursor
+            )
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    private func searchUsingWebKitFallback(
+        keyword: String,
+        cursor: String
+    ) async throws -> DouyinSearchPage {
+        let data = try await webKitRead(
+            pageURL: DouyinQueryBuilder.host + "/jingxuan",
+            cookies: sessionCookies,
             prelude: DouyinScripts.prelude,
             body: DouyinScripts.search,
-            arguments: ["keyword": keyword, "cursor": cursor],
-            requestHandler: { [weak self] request in
-                guard let self else {
-                    return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
-                }
-                return await self.performScriptRequest(request)
-            }
+            arguments: ["keyword": keyword, "cursor": cursor]
         )
         let page = try JSONDecoder().decode(DouyinSearchPage.self, from: data)
         guard page.status == 200 else {
@@ -202,7 +282,9 @@ final class DouyinClient: ObservableObject {
             throw DouyinClientError.actionDenied("请先登录抖音再搜索")
         }
         if page.verify {
-            throw DouyinClientError.actionDenied("抖音要求完成安全验证，请稍后重试")
+            throw DouyinClientError.actionDenied(
+                "抖音要求完成安全验证，请稍后重试"
+            )
         }
         return page
     }
@@ -212,42 +294,222 @@ final class DouyinClient: ObservableObject {
         guard sessionCookies.isLoggedIn else {
             throw DouyinClientError.actionDenied("请先登录抖音再查看关注流")
         }
-        let data = try await scriptEngine.run(
-            prelude: DouyinScripts.prelude,
-            body: DouyinScripts.following,
-            arguments: ["cursor": cursor],
-            requestHandler: { [weak self] request in
-                guard let self else {
-                    return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.following,
+                arguments: ["cursor": cursor],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
                 }
-                return await self.performScriptRequest(request)
+            )
+            let page = try JSONDecoder().decode(DouyinFollowingPage.self, from: data)
+            if page.status == 200 {
+                return page
             }
-        )
-        let page = try JSONDecoder().decode(DouyinFollowingPage.self, from: data)
-        guard page.status == 200 else {
-            throw DouyinClientError.blocked(page.status)
+            lastError = DouyinClientError.blocked(page.status)
+        } catch {
+            lastError = error
         }
-        return page
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.following,
+                arguments: ["cursor": cursor]
+            )
+            let page = try JSONDecoder().decode(DouyinFollowingPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    func fetchAuthorPosts(secUid: String, cursor: String = "0") async throws -> FeedPage {
+        try await prepare()
+        var nativeError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.authorPosts,
+                arguments: ["secUid": secUid, "cursor": cursor],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(FeedPage.self, from: data)
+            if page.status == 200, !page.items.isEmpty {
+                return page
+            }
+            nativeError = DouyinClientError.blocked(page.status)
+        } catch {
+            nativeError = error
+        }
+
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/user/" + secUid,
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.authorPosts,
+                arguments: ["secUid": secUid, "cursor": cursor]
+            )
+            let page = try JSONDecoder().decode(FeedPage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            throw nativeError ?? error
+        }
+    }
+
+    func fetchAuthorProfile(secUid: String) async throws -> FeedUserProfile {
+        try await prepare()
+        if let profile = try? await fetchLegacyAuthorProfile(secUid: secUid) {
+            return profile
+        }
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.authorProfile,
+                arguments: ["secUid": secUid],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(AuthorProfilePage.self, from: data)
+            if page.status == 200, let user = page.user {
+                return user
+            }
+            lastError = DouyinClientError.network(
+                page.message ?? "读取作者信息失败"
+            )
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/user/" + secUid,
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.authorProfile,
+                arguments: ["secUid": secUid]
+            )
+            let page = try JSONDecoder().decode(AuthorProfilePage.self, from: data)
+            guard page.status == 200, let user = page.user else {
+                throw DouyinClientError.network(page.message ?? "读取作者信息失败")
+            }
+            return user
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    private func fetchLegacyAuthorProfile(secUid: String) async throws -> FeedUserProfile {
+        guard
+            let encoded = secUid.addingPercentEncoding(
+                withAllowedCharacters: .urlQueryAllowed
+            ),
+            let url = URL(
+                string: DouyinQueryBuilder.host + "/web/api/v2/user/info/?sec_uid=" + encoded
+            )
+        else {
+            throw DouyinClientError.malformedResponse
+        }
+        let (data, response) = try await request(
+            url,
+            referer: DouyinQueryBuilder.host + "/"
+        )
+        guard response.statusCode == 200 else {
+            throw DouyinClientError.blocked(response.statusCode)
+        }
+        return try Self.parseLegacyAuthorProfile(data, fallbackSecUid: secUid)
+    }
+
+    nonisolated static func parseLegacyAuthorProfile(
+        _ data: Data,
+        fallbackSecUid: String
+    ) throws -> FeedUserProfile {
+        let decoded = try JSONDecoder().decode(LegacyAuthorProfilePage.self, from: data)
+        guard decoded.statusCode == 0, let user = decoded.userInfo else {
+            throw DouyinClientError.malformedResponse
+        }
+        return user.profile(fallbackSecUid: fallbackSecUid)
+    }
+
+    func setFollowed(
+        uid: String,
+        secUid: String,
+        followed: Bool
+    ) async throws {
+        try requireLogin()
+        let (data, status) = try await signedPostForm(
+            path: "/aweme/v1/web/commit/follow/user/",
+            extra: [],
+            form: [
+                ("user_id", uid),
+                ("type", followed ? "1" : "0")
+            ],
+            referer: DouyinQueryBuilder.host + "/user/" + secUid
+        )
+        try validateAction(data: data, status: status)
     }
 
     func fetchLive(maxtime: String = "0") async throws -> DouyinLivePage {
         try await prepare()
-        let data = try await scriptEngine.run(
-            prelude: DouyinScripts.prelude,
-            body: DouyinScripts.live,
-            arguments: ["maxtime": maxtime],
-            requestHandler: { [weak self] request in
-                guard let self else {
-                    return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.live,
+                arguments: ["maxtime": maxtime],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
+                    }
+                    return await self.performScriptRequest(request)
                 }
-                return await self.performScriptRequest(request)
+            )
+            let page = try JSONDecoder().decode(DouyinLivePage.self, from: data)
+            if page.status == 200 {
+                return page
             }
-        )
-        let page = try JSONDecoder().decode(DouyinLivePage.self, from: data)
-        guard page.status == 200 else {
-            throw DouyinClientError.blocked(page.status)
+            lastError = DouyinClientError.blocked(page.status)
+        } catch {
+            lastError = error
         }
-        return page
+        do {
+            let data = try await webKitRead(
+                pageURL: "https://live.douyin.com/",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.live,
+                arguments: ["maxtime": maxtime]
+            )
+            let page = try JSONDecoder().decode(DouyinLivePage.self, from: data)
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            throw lastError ?? error
+        }
     }
 
     private func fetchCommentsUsingBundledScript(_ item: FeedItem) async throws -> CommentPage {
@@ -304,6 +566,21 @@ final class DouyinClient: ObservableObject {
         } catch {
             throw DouyinClientError.malformedResponse
         }
+    }
+
+    private func fetchCommentsUsingWebKitFallback(_ item: FeedItem) async throws -> CommentPage {
+        let data = try await webKitRead(
+            pageURL: DouyinQueryBuilder.host + "/jingxuan",
+            cookies: sessionCookies,
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.comments,
+            arguments: ["id": item.id, "cursor": "0"]
+        )
+        let page = try JSONDecoder().decode(CommentPage.self, from: data)
+        guard page.status == 200 else {
+            throw DouyinClientError.blocked(page.status)
+        }
+        return page
     }
 
     func setLiked(_ item: FeedItem, liked: Bool) async throws {
@@ -470,16 +747,37 @@ final class DouyinClient: ObservableObject {
             return DouyinJSResponse(status: -8, body: "", url: "", headers: "")
         }
 
+        let authorPostsRequest = components.path == "/aweme/v1/web/aweme/post/"
         var query = components.percentEncodedQuery ?? ""
-        for (key, value) in identityQueryItems() where !query.contains("\(key)=") {
-            query += (query.isEmpty ? "" : "&") + "\(DouyinQueryBuilder.enc(key))=\(DouyinQueryBuilder.enc(value))"
+        let requiresSecSDK = authorPostsRequest
+            || components.path == "/aweme/v1/web/user/profile/other/"
+        let uifid = requiresSecSDK ? uifidValue() : nil
+        let secSDK: DouyinSecSDKSigner.Signed?
+
+        if authorPostsRequest {
+            query = authorPostsQuery(query, uifid: uifid)
+            secSDK = uifid.map {
+                DouyinSecSDKSigner.sign(query, uifid: $0)
+            }
+            if let secSDK {
+                query = secSDK.query
+            }
+        } else {
+            for (key, value) in identityQueryItems() where !query.contains("\(key)=") {
+                query += (query.isEmpty ? "" : "&") + "\(DouyinQueryBuilder.enc(key))=\(DouyinQueryBuilder.enc(value))"
+            }
+            let signature = DYABogus.sign(
+                query: query,
+                form: request.body ?? "",
+                userAgent: DouyinQueryBuilder.userAgent
+            )
+            let signedQuery = query + "&a_bogus=" + DouyinQueryBuilder.enc(signature)
+            secSDK = uifid.map {
+                DouyinSecSDKSigner.sign(signedQuery, uifid: $0)
+            }
+            query = secSDK?.query ?? signedQuery
         }
-        let signature = DYABogus.sign(
-            query: query,
-            form: request.body ?? "",
-            userAgent: DouyinQueryBuilder.userAgent
-        )
-        components.percentEncodedQuery = query + "&a_bogus=" + DouyinQueryBuilder.enc(signature)
+        components.percentEncodedQuery = query
         guard let url = components.url else {
             return DouyinJSResponse(status: -7, body: "", url: "", headers: "")
         }
@@ -487,21 +785,40 @@ final class DouyinClient: ObservableObject {
         do {
             let referer = request.headers["Referer"]
                 ?? request.headers["referer"]
+                ?? profileReferer(for: url)
                 ?? commentReferer(for: url)
                 ?? (host == "live.douyin.com" ? "https://live.douyin.com/" : DouyinQueryBuilder.host + "/")
             var extraHeaders = request.headers
             let protectedRead = url.path.contains("/comment/")
                 || url.path.contains("/search/")
                 || url.path.contains("/follow/")
+                || url.path.contains("/user/profile/")
+                || url.path == "/aweme/v1/web/aweme/post/"
             if protectedRead,
+               !authorPostsRequest,
                let ticket = DouyinNativeTicket.headers(path: url.path) {
                 extraHeaders.merge(ticket, uniquingKeysWith: { _, new in new })
+            }
+            if protectedRead, !authorPostsRequest {
+                extraHeaders["x-secsdk-csrf-token"] = "DOWNGRADE"
+            }
+            if let uifid, !uifid.isEmpty {
+                extraHeaders["uifid"] = uifid
+            }
+            if let secSDK {
+                extraHeaders["x-secsdk-web-signature"] = secSDK.signature
+                extraHeaders["x-secsdk-web-expire"] = String(secSDK.timestamp)
+                if authorPostsRequest {
+                    extraHeaders["Cookie"] = sessionCookies.header
+                } else {
+                    extraHeaders["Cookie"] = sessionCookies.secSDKHeader
+                }
             }
             let (data, response) = try await self.request(
                 url,
                 referer: referer,
                 headers: extraHeaders,
-                argus: protectedRead
+                argus: protectedRead && !authorPostsRequest
             )
             let status = response.statusCode
             #if DEBUG
@@ -532,6 +849,63 @@ final class DouyinClient: ObservableObject {
         }
     }
 
+    private func authorPostsQuery(_ query: String, uifid: String?) -> String {
+        var query = query
+        let existingNames = Set(
+            URLComponents(string: "?" + query)?.queryItems?.map(\.name) ?? []
+        )
+
+        func append(_ name: String, _ value: String?) {
+            guard
+                !existingNames.contains(name),
+                let value,
+                !value.isEmpty
+            else {
+                return
+            }
+            query += (query.isEmpty ? "" : "&")
+                + "\(DouyinQueryBuilder.enc(name))=\(DouyinQueryBuilder.enc(value))"
+        }
+
+        append("webid", cookieValue(named: "webid"))
+        append("uifid", uifid)
+        append("msToken", cookieValue(named: "msToken"))
+
+        let signature = DYABogus.sign(
+            query: query,
+            userAgent: DouyinQueryBuilder.userAgent
+        )
+        query += "&a_bogus=" + DouyinQueryBuilder.enc(signature)
+
+        if let fingerprint = cookieValue(named: "s_v_web_id") {
+            query += "&verifyFp=" + DouyinQueryBuilder.enc(fingerprint)
+                + "&fp=" + DouyinQueryBuilder.enc(fingerprint)
+        }
+        return query
+    }
+
+    private func webKitRead(
+        pageURL: String,
+        cookies: DouyinCookieStore,
+        prelude: String,
+        body: String,
+        arguments: [String: String]
+    ) async throws -> Data {
+        #if os(tvOS)
+        return try await DouyinWebKitCrawler.shared.runRead(
+            pageURL: pageURL,
+            cookies: cookies,
+            prelude: prelude,
+            body: body,
+            arguments: arguments
+        )
+        #else
+        throw DouyinClientError.actionDenied(
+            "当前测试平台不支持 tvOS 私有 WebKit 兜底"
+        )
+        #endif
+    }
+
     private func commentReferer(for url: URL) -> String? {
         guard url.path == "/aweme/v1/web/comment/list/",
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -541,6 +915,21 @@ final class DouyinClient: ObservableObject {
             return nil
         }
         return DouyinQueryBuilder.host + "/video/" + awemeID
+    }
+
+    private func profileReferer(for url: URL) -> String? {
+        guard
+            url.path == "/aweme/v1/web/user/profile/other/"
+                || url.path == "/aweme/v1/web/aweme/post/",
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            let secUid = components.queryItems?
+                .first(where: { $0.name == "sec_user_id" })?
+                .value,
+            !secUid.isEmpty
+        else {
+            return nil
+        }
+        return DouyinQueryBuilder.host + "/user/" + secUid
     }
 
     private func request(
@@ -690,18 +1079,54 @@ final class DouyinClient: ObservableObject {
         return result
     }
 
+    private func uifidValue() -> String? {
+        cookieValue(named: "UIFID") ?? cookieValue(named: "UIFID_TEMP")
+    }
+
+    private func cookieValue(named name: String) -> String? {
+        let sharedCookies = (cookieStorage.cookies ?? []).filter { $0.domain.contains("douyin.com") }
+        var values = Dictionary(
+            sharedCookies.map { ($0.name, $0.value) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        values.merge(sessionCookies.values, uniquingKeysWith: { _, new in new })
+        guard let value = values[name], !value.isEmpty else { return nil }
+        return value
+    }
+
     private func bootstrapAnonymousSession() async {
         let userAgent = DouyinQueryBuilder.userAgent
         do {
-            let home = URL(string: DouyinQueryBuilder.host + "/")!
+            let documentHeaders = [
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language": "zh-CN,zh;q=0.9"
+            ]
+
+            let home = URL(string: DouyinQueryBuilder.host + "/?recommend=1")!
             _ = try await request(
                 home,
-                referer: DouyinQueryBuilder.host + "/",
-                headers: [
-                    "Accept": "text/html,application/xhtml+xml",
-                    "Accept-Language": "zh-CN,zh;q=0.9"
-                ]
+                referer: home.absoluteString,
+                headers: documentHeaders
             )
+
+            if let nonce = sessionCookies.value("__ac_nonce") {
+                let signature = DouyinChallengeSigner.sign(
+                    site: "www.douyin.com",
+                    nonce: nonce,
+                    userAgent: userAgent
+                )
+                sessionCookies.set("__ac_signature", signature)
+            }
+
+            let discovery = URL(string: DouyinQueryBuilder.host + "/jingxuan")!
+            let (discoveryData, _) = try await request(
+                discovery,
+                referer: home.absoluteString,
+                headers: documentHeaders
+            )
+            if let webID = DouyinRenderedSession.webID(from: discoveryData) {
+                sessionCookies.set("webid", webID)
+            }
 
             if sessionCookies.value("ttwid") == nil {
                 await registerTTWID(userAgent: userAgent)
@@ -709,8 +1134,8 @@ final class DouyinClient: ObservableObject {
             if sessionCookies.value("msToken") == nil {
                 sessionCookies.set("msToken", DouyinRandom.token(length: 107))
             }
-            if sessionCookies.value("UIFID_TEMP") == nil {
-                sessionCookies.set("UIFID_TEMP", DouyinRandom.hex(bytes: 40))
+            if !Self.isValidUIFID(sessionCookies.value("UIFID_TEMP")) {
+                sessionCookies.set("UIFID_TEMP", DouyinRandom.hex(bytes: 160))
             }
             if sessionCookies.value("s_v_web_id") == nil {
                 sessionCookies.set("s_v_web_id", DouyinRandom.verifyFingerprint())
@@ -723,6 +1148,14 @@ final class DouyinClient: ObservableObject {
         } catch {
             loadError = error.localizedDescription
         }
+    }
+
+    private static func isValidUIFID(_ value: String?) -> Bool {
+        guard let value else { return false }
+        return value.range(
+            of: #"^(?:\d{19}|[A-Fa-f0-9]{160}|[A-Fa-f0-9]{192}|[A-Fa-f0-9]{224})$"#,
+            options: .regularExpression
+        ) != nil
     }
 
     private func registerTTWID(userAgent: String) async {
@@ -809,6 +1242,24 @@ final class DouyinCookieStore {
             .joined(separator: "; ")
     }
 
+    var secSDKHeader: String {
+        values
+            .filter { key, value in
+                guard !value.isEmpty, !key.hasPrefix("__dd_") else { return false }
+                if key.hasPrefix("bd_ticket_guard")
+                    || key.hasPrefix("__security")
+                    || key.hasPrefix("fpk") {
+                    return false
+                }
+                return key != "_bd_ticket_crypt_cookie"
+                    && key != "x_tt_token"
+                    && key != "sdk_source_info"
+            }
+            .map { "\($0.key)=\($0.value)" }
+            .sorted()
+            .joined(separator: "; ")
+    }
+
     func value(_ name: String) -> String? {
         guard let value = values[name], !value.isEmpty else { return nil }
         return value
@@ -868,6 +1319,14 @@ final class DouyinCookieStore {
                 continue
             }
             set(name, String(rawHeaders[range]))
+        }
+        save()
+    }
+
+    func merge(_ cookies: [HTTPCookie]) {
+        for cookie in cookies
+            where cookie.domain.contains("douyin.com") && !cookie.value.isEmpty {
+            values[cookie.name] = cookie.value
         }
         save()
     }
@@ -946,6 +1405,178 @@ enum DouyinQueryBuilder {
     }
 }
 
+/// Computes the page challenge cookie used before Douyin serves its normal
+/// HTML. This is a pure transformation of the nonce, site and User-Agent; it
+/// does not execute remote code or create a browser context.
+enum DouyinChallengeSigner {
+    nonisolated static func sign(
+        site: String,
+        nonce: String,
+        userAgent: String,
+        timestamp: Int = Int(Date().timeIntervalSince1970)
+    ) -> String {
+        let timestamp = UInt64(max(0, timestamp))
+        let timestampString = String(timestamp)
+        let siteHash = hash(site, seed: hash(timestampString, seed: 0))
+        let a = UInt64(siteHash % 65_521)
+        let mixed = timestamp ^ (a * 65_521)
+        let binary = String(mixed, radix: 2)
+        let padded = String(repeating: "0", count: max(0, 32 - binary.count)) + binary
+        let b = Int64("10000000110000" + padded, radix: 2) ?? 0
+        let c = hash(String(b), seed: 0)
+        let e = UInt64(bitPattern: b) / 4_294_967_296 & 0xFFFF_FFFF
+        let g = 582_085_784 ^ b
+        let j = UInt64(
+            (hash(userAgent, seed: c) % 65_521) << 16
+                | (hash(nonce, seed: c) % 65_521)
+        )
+
+        let n = "_02B4Z6wo00f01"
+            + encodeNumber(UInt64(bitPattern: b) >> 2)
+            + encodeNumber((UInt64(bitPattern: b) << 28) | (e >> 4))
+            + encodeNumber((e << 26) | (UInt64(bitPattern: g) >> 6))
+            + encodeCharacter(UInt64(bitPattern: g) & 63)
+            + encodeNumber(j >> 2)
+            + encodeNumber((j << 28) | (UInt64(bitPattern: 524_576 ^ b) >> 4))
+            + encodeNumber(a)
+
+        let checksum = String(checksumHash(n), radix: 16)
+        let suffix = checksum.count >= 2
+            ? String(checksum.suffix(2))
+            : String(repeating: "0", count: 2 - checksum.count) + checksum
+        return n + suffix
+    }
+
+    nonisolated private static func hash(_ value: String, seed: UInt32) -> UInt32 {
+        var hash = seed
+        for scalar in value.unicodeScalars {
+            hash = ((hash ^ scalar.value) &* 65_599) & 0xFFFF_FFFF
+        }
+        return hash
+    }
+
+    nonisolated private static func checksumHash(_ value: String) -> UInt32 {
+        var hash: UInt32 = 0
+        for scalar in value.unicodeScalars {
+            hash = (hash &* 65_599 &+ scalar.value) & 0xFFFF_FFFF
+        }
+        return hash
+    }
+
+    nonisolated private static func encodeNumber(_ value: UInt64) -> String {
+        [24, 18, 12, 6, 0].map {
+            encodeCharacter((value >> UInt64($0)) & 63)
+        }.joined()
+    }
+
+    nonisolated private static func encodeCharacter(_ value: UInt64) -> String {
+        let scalar: UInt32
+        switch value {
+        case 0..<26:
+            scalar = UInt32(value) + 65
+        case 26..<52:
+            scalar = UInt32(value) + 71
+        case 52..<62:
+            scalar = UInt32(value) - 4
+        default:
+            scalar = UInt32(value) - 17
+        }
+        return String(UnicodeScalar(scalar)!)
+    }
+}
+
+enum DouyinRenderedSession {
+    nonisolated static func webID(from data: Data) -> String? {
+        let source = String(decoding: data, as: UTF8.self)
+        let normalized = source
+            .replacingOccurrences(of: "%22", with: "\"")
+            .replacingOccurrences(of: "%3A", with: ":")
+            .replacingOccurrences(of: "%3a", with: ":")
+            .replacingOccurrences(of: "%7B", with: "{")
+            .replacingOccurrences(of: "%7b", with: "{")
+            .replacingOccurrences(of: "%7D", with: "}")
+            .replacingOccurrences(of: "%7d", with: "}")
+
+        let patterns = [
+            #"(?:\\?"odin\\?"|odin).{0,500}?(?:\\?"user_unique_id\\?"|user_unique_id)\s*:\s*\\?"([0-9]{8,25})"#,
+            #"(?:\\?"user_unique_id\\?"|user_unique_id)\s*:\s*\\?"([0-9]{8,25})"#
+        ]
+        for pattern in patterns {
+            guard let expression = try? NSRegularExpression(
+                pattern: pattern,
+                options: [.dotMatchesLineSeparators]
+            ) else {
+                continue
+            }
+            let range = NSRange(normalized.startIndex..., in: normalized)
+            guard
+                let match = expression.firstMatch(in: normalized, range: range),
+                let valueRange = Range(match.range(at: 1), in: normalized)
+            else {
+                continue
+            }
+            return String(normalized[valueRange])
+        }
+        return nil
+    }
+}
+
+enum DouyinSecSDKSigner {
+    struct Signed {
+        let query: String
+        let timestamp: Int
+        let signature: String
+    }
+
+    private static let websignConstant = "A96D855A08C0A9707F8BEF0D9A527E4E"
+
+    static func sign(
+        _ query: String,
+        uifid: String,
+        timestamp: Int = Int(Date().timeIntervalSince1970)
+    ) -> Signed {
+        var pairs: [String] = []
+        var containsUIFID = false
+        for pair in query.split(separator: "&", omittingEmptySubsequences: true) {
+            let pieces = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            let key = decode(String(pieces[0]))
+            let value = pieces.count > 1 ? decode(String(pieces[1])) : ""
+            if key == "uifid" {
+                containsUIFID = true
+            }
+            pairs.append("\(key)=\(encode(value))")
+        }
+        if !containsUIFID {
+            pairs.append("uifid=\(encode(uifid))")
+        }
+        let canonical = pairs.joined(separator: "&")
+        let signed = canonical + "&timestamp=\(timestamp)"
+        let plain = "\(uifid)_\(timestamp)_\(websignConstant)_\(signed)"
+        let digest = Insecure.MD5.hash(data: Data(plain.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+        return Signed(
+            query: signed + "&x-secsdk-web-signature=" + digest,
+            timestamp: timestamp,
+            signature: digest
+        )
+    }
+
+    private static func decode(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "+", with: " ")
+            .removingPercentEncoding ?? value
+    }
+
+    private static func encode(_ value: String) -> String {
+        let allowed = CharacterSet(
+            charactersIn:
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
+        )
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+}
+
 struct DouyinSearchPage: Decodable {
     let status: Int
     let code: Int?
@@ -982,6 +1613,86 @@ struct DouyinFollowingPage: Decodable {
     }
 }
 
+private struct AuthorProfilePage: Decodable {
+    let status: Int
+    let user: FeedUserProfile?
+    let message: String?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case user
+        case message = "msg"
+    }
+}
+
+private struct LegacyAuthorProfilePage: Decodable {
+    let statusCode: Int
+    let userInfo: RawLegacyAuthor?
+
+    enum CodingKeys: String, CodingKey {
+        case statusCode = "status_code"
+        case userInfo = "user_info"
+    }
+}
+
+private struct RawLegacyAuthor: Decodable {
+    let name: String?
+    let signature: String?
+    let secUid: String?
+    let avatarLarge: RawURLList?
+    let avatarMedium: RawURLList?
+    let avatarThumb: RawURLList?
+    let cover: RawURLList?
+    let whiteCover: RawURLList?
+    let followers: Int?
+    let mobileFollowers: Int?
+    let following: Int?
+    let likes: FlexID?
+    let works: Int?
+    let ip: String?
+    let followStatus: Int?
+    let blocked: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case name = "nickname"
+        case signature
+        case secUid = "sec_uid"
+        case avatarLarge = "avatar_larger"
+        case avatarMedium = "avatar_medium"
+        case avatarThumb = "avatar_thumb"
+        case cover = "cover_url"
+        case whiteCover = "white_cover_url"
+        case followers = "follower_count"
+        case mobileFollowers = "mplatform_followers_count"
+        case following = "following_count"
+        case likes = "total_favorited"
+        case works = "aweme_count"
+        case ip = "ip_location"
+        case followStatus = "follow_status"
+        case blocked = "is_block"
+    }
+
+    func profile(fallbackSecUid: String) -> FeedUserProfile {
+        FeedUserProfile(
+            name: name ?? "",
+            avatar: avatarLarge?.firstURL
+                ?? avatarMedium?.firstURL
+                ?? avatarThumb?.firstURL,
+            signature: signature ?? "",
+            secUid: secUid?.isEmpty == false ? secUid! : fallbackSecUid,
+            uid: "",
+            followers: followers ?? mobileFollowers ?? 0,
+            following: following ?? 0,
+            likes: likes?.value.flatMap(Int.init) ?? 0,
+            works: works ?? 0,
+            ip: ip,
+            cover: cover?.firstURL ?? whiteCover?.firstURL,
+            followStatus: followStatus ?? 0,
+            blocked: blocked ?? false
+        )
+    }
+}
+
 struct DouyinLiveRoom: Identifiable, Decodable, Hashable {
     let id: String
     let webRID: String
@@ -999,6 +1710,228 @@ struct DouyinLiveRoom: Identifiable, Decodable, Hashable {
             }
         }
         return hls.values.first.flatMap(URL.init(string:))
+    }
+
+    func replacingHLS(_ streams: [String: String]) -> DouyinLiveRoom {
+        DouyinLiveRoom(
+            id: id,
+            webRID: webRID,
+            title: title,
+            owner: owner,
+            avatar: avatar,
+            cover: cover,
+            viewers: viewers,
+            hls: streams
+        )
+    }
+}
+
+enum DouyinLivePlaybackHeaders {
+    static let userAgent =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+
+    static func values(webRID: String) -> [String: String] {
+        let referer = webRID.isEmpty
+            ? "https://live.douyin.com/"
+            : "https://live.douyin.com/\(webRID)"
+        return [
+            "User-Agent": userAgent,
+            "Referer": referer,
+            "Origin": "https://live.douyin.com"
+        ]
+    }
+}
+
+struct DouyinLiveEnterStreams: Equatable {
+    let hls: [String: String]
+
+    nonisolated static func parse(_ data: Data) -> DouyinLiveEnterStreams? {
+        guard
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            (object["status_code"] as? NSNumber)?.intValue == 0,
+            let payload = object["data"] as? [String: Any],
+            let room = (payload["data"] as? [[String: Any]])?.first,
+            (room["status"] as? NSNumber)?.intValue == 2,
+            let stream = room["stream_url"] as? [String: Any]
+        else {
+            return nil
+        }
+
+        func dictionary(_ value: Any?) -> [String: Any]? {
+            if let value = value as? [String: Any] {
+                return value
+            }
+            guard let value = value as? String else { return nil }
+            return try? JSONSerialization.jsonObject(
+                with: Data(value.utf8)
+            ) as? [String: Any]
+        }
+
+        var avcHLS: [String: String] = [:]
+        let liveCore = stream["live_core_sdk_data"] as? [String: Any]
+        let pull = liveCore?["pull_data"] as? [String: Any]
+        let sdkData = dictionary(
+            dictionary(pull?["stream_data"])?["data"]
+        )
+        for (name, group) in sdkData ?? [:] where name != "ao" {
+            guard let qualities = group as? [String: Any] else { continue }
+            for (quality, rawStream) in qualities {
+                guard
+                    let entry = rawStream as? [String: Any],
+                    let hlsURL = entry["hls"] as? String,
+                    !hlsURL.isEmpty,
+                    (entry["enableEncryption"] as? Bool) != true,
+                    let params = dictionary(entry["sdk_params"])
+                else {
+                    continue
+                }
+                let codec = String(describing: params["VCodec"] ?? "")
+                    .lowercased()
+                let bitrate = (params["vbitrate"] as? NSNumber)?
+                    .doubleValue
+                    ?? Double(params["vbitrate"] as? String ?? "")
+                    ?? 0
+                if (codec == "h264" || codec == "avc"), bitrate > 0 {
+                    avcHLS[quality] = hlsURL
+                }
+            }
+        }
+
+        if !avcHLS.isEmpty {
+            return DouyinLiveEnterStreams(hls: avcHLS)
+        }
+
+        var hls: [String: String] = [:]
+        if let values = stream["hls_pull_url_map"] as? [String: String] {
+            hls = values
+        } else if let values = stream["hls_pull_url_map"] as? [String: Any] {
+            for (key, value) in values {
+                if let value = value as? String, !value.isEmpty {
+                    hls[key] = value
+                }
+            }
+        }
+        if hls.isEmpty, let value = stream["hls_pull_url"] as? String, !value.isEmpty {
+            let key = stream["default_resolution"] as? String ?? "HD1"
+            hls[key] = value
+        }
+        return hls.isEmpty ? nil : DouyinLiveEnterStreams(hls: hls)
+    }
+}
+
+actor DouyinLiveStreamResolver {
+    static let shared = DouyinLiveStreamResolver()
+
+    private let session: URLSession
+    private var ttwid: String?
+    private var cached: [String: (room: DouyinLiveRoom, date: Date)] = [:]
+
+    init() {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.timeoutIntervalForRequest = 6
+        configuration.timeoutIntervalForResource = 10
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        session = URLSession(configuration: configuration)
+    }
+
+    func resolve(_ room: DouyinLiveRoom) async -> DouyinLiveRoom? {
+        guard !room.webRID.isEmpty else { return nil }
+        if let cached = cached[room.webRID],
+           Date().timeIntervalSince(cached.date) < 300 {
+            return room.replacingHLS(cached.room.hls)
+        }
+
+        for attempt in 0..<2 {
+            guard let token = await anonymousTTWID(fresh: attempt > 0) else {
+                return nil
+            }
+            guard let data = await enter(webRID: room.webRID, ttwid: token) else {
+                continue
+            }
+            if let streams = DouyinLiveEnterStreams.parse(data) {
+                let upgraded = room.replacingHLS(streams.hls)
+                cached[room.webRID] = (upgraded, Date())
+                if cached.count > 100 {
+                    cached = cached.filter {
+                        Date().timeIntervalSince($0.value.date) < 300
+                    }
+                }
+                return upgraded
+            }
+            if !data.isEmpty {
+                return nil
+            }
+        }
+        return nil
+    }
+
+    private func enter(webRID: String, ttwid: String) async -> Data? {
+        var components = URLComponents(
+            string: "https://live.douyin.com/webcast/room/web/enter/"
+        )!
+        components.queryItems = [
+            ("aid", "6383"),
+            ("app_name", "douyin_web"),
+            ("live_id", "1"),
+            ("device_platform", "web"),
+            ("language", "zh-CN"),
+            ("enter_from", "web_live"),
+            ("cookie_enabled", "true"),
+            ("screen_width", "1440"),
+            ("screen_height", "900"),
+            ("browser_language", "zh-CN"),
+            ("browser_platform", "MacIntel"),
+            ("browser_name", "Safari"),
+            ("browser_version", "26.0"),
+            ("channel", "channel_pc_web"),
+            ("enter_source", ""),
+            ("web_rid", webRID)
+        ].map { URLQueryItem(name: $0.0, value: $0.1) }
+        guard let url = components.url else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue(DouyinLivePlaybackHeaders.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        request.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
+        request.setValue(
+            "https://live.douyin.com/\(webRID)",
+            forHTTPHeaderField: "Referer"
+        )
+        request.setValue("https://live.douyin.com", forHTTPHeaderField: "Origin")
+        request.setValue("ttwid=\(ttwid)", forHTTPHeaderField: "Cookie")
+        guard let (data, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else {
+            return nil
+        }
+        return data
+    }
+
+    private func anonymousTTWID(fresh: Bool) async -> String? {
+        if fresh {
+            ttwid = nil
+        }
+        if let ttwid {
+            return ttwid
+        }
+        var request = URLRequest(url: URL(string: "https://live.douyin.com/")!)
+        request.httpMethod = "HEAD"
+        request.setValue(DouyinLivePlaybackHeaders.userAgent, forHTTPHeaderField: "User-Agent")
+        guard let (_, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse,
+              let url = http.url else {
+            return nil
+        }
+        var fields: [String: String] = [:]
+        for (key, value) in http.allHeaderFields {
+            fields[String(describing: key)] = String(describing: value)
+        }
+        let token = HTTPCookie.cookies(withResponseHeaderFields: fields, for: url)
+            .first { $0.name == "ttwid" }?
+            .value
+        ttwid = token
+        return token
     }
 }
 
@@ -1067,7 +2000,14 @@ private struct RawAweme: Decodable {
                 name: author?.name ?? "",
                 avatar: author?.avatar?.firstURL,
                 secUid: author?.secUid,
-                uid: author?.uid?.value
+                uid: author?.uid?.value,
+                signature: author?.signature ?? "",
+                cover: author?.cover?.firstURL,
+                followers: author?.followers ?? 0,
+                following: author?.following ?? 0,
+                likes: author?.likes ?? 0,
+                works: author?.works ?? 0,
+                ip: author?.ip
             ),
             stats: FeedStats(
                 digg: statistics?.digg ?? 0,
@@ -1120,12 +2060,26 @@ private struct RawAuthor: Decodable {
     let avatar: RawURLList?
     let secUid: String?
     let uid: FlexID?
+    let signature: String?
+    let cover: RawURLList?
+    let followers: Int?
+    let following: Int?
+    let likes: Int?
+    let works: Int?
+    let ip: String?
 
     enum CodingKeys: String, CodingKey {
         case name = "nickname"
         case avatar = "avatar_thumb"
         case secUid = "sec_uid"
         case uid
+        case signature
+        case cover = "cover_url"
+        case followers = "follower_count"
+        case following = "following_count"
+        case likes = "total_favorited"
+        case works = "aweme_count"
+        case ip = "ip_location"
     }
 }
 
@@ -1193,6 +2147,7 @@ private struct RawComment: Decodable {
     let createTime: Double?
     let replyCount: Int?
     let ip: String?
+    let replyToName: String?
 
     enum CodingKeys: String, CodingKey {
         case id = "cid"
@@ -1202,6 +2157,7 @@ private struct RawComment: Decodable {
         case createTime = "create_time"
         case replyCount = "reply_comment_total"
         case ip = "ip_label"
+        case replyToName = "reply_to_username"
     }
 
     var commentItem: CommentItem? {
@@ -1214,7 +2170,8 @@ private struct RawComment: Decodable {
             digg: digg ?? 0,
             time: createTime ?? 0,
             replies: replyCount ?? 0,
-            ip: ip
+            ip: ip,
+            replyToName: replyToName
         )
     }
 }

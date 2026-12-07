@@ -17,7 +17,9 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 - Port only DouDuo's default experience: 关注、推荐、直播、我的.
 - Use the Apple TV YouTube Shorts experience as the interaction and presentation benchmark. DouDuo is the source of content, API behavior, and feature intent only; do not copy its iPhone UI, gesture model, or navigation patterns onto tvOS.
 - Preserve user-facing capabilities. Do not remove or bypass login, QR or SMS challenges, text input, comments, replies, search, interactions, live browsing, or playback recovery merely to make a tvOS layout simpler.
-- tvOS does not provide WebKit. Do not add `WKWebView` or `UIWebView`. Keep the existing native boundary: JavaScriptCore for approved bundled request scripts, strict Swift-side validation and signing, `URLSession` for transport, and native ticket handling for authenticated writes.
+- The product is sideload-only, not App Store distributed. Keep the native request path first: JavaScriptCore for approved bundled request scripts, strict Swift-side validation and signing, `URLSession` for transport, and native ticket handling for authenticated writes.
+- When a native read is rejected by Douyin's page security layer, use the MIT-licensed `AppleTVWebViewKit` runtime loader as a hidden, read-only crawler fallback. It may dynamically load tvOS's private WebKit framework. The fallback must not replace the native fast path, expose browser chrome, or become the primary transport for account writes.
+- Private WebKit is an explicit platform deviation accepted because the app is not intended for App Store review. Verify every crawler path on a tvOS simulator and record the private-runtime risk in implementation reviews.
 - Use standard tvOS/SwiftUI focus and system components. Do not manually add `glassEffect`.
 - Transparent full-screen video focus surfaces may use a transparent `Button` only with a custom `ButtonStyle` that applies `.focusEffectDisabled()` directly to the button content and no background. Verify on the target tvOS simulator that no white rounded focus card is drawn. Show focus only on actual controls.
 
@@ -73,11 +75,14 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 
 ## Required engineering workflow
 
+0. Every functional, interaction, networking, asset, or build change must receive a new semantic version. Create a branch named exactly `vMAJOR.MINOR.PATCH`, update `MARKETING_VERSION`, add `docs/releases/vMAJOR.MINOR.PATCH.md`, then create the matching tag from that branch. The release workflow rejects version/tag/branch mismatches.
 1. Inspect the affected views, state owners, and tests before editing.
 2. Put reusable navigation and playback rules in `Packages/DouTVCore` where practical, and add unit tests before or with the SwiftUI integration.
 3. Add or update automated tests for every changed remote mapping, focus transition, panel dismissal, channel switch, and preserved feature.
-4. Build for generic tvOS and run the tvOS simulator unit/UI tests when the runtime is available.
+4. Build for generic tvOS and run the tvOS simulator unit/UI tests when the runtime is available. Run `DouTVWebKitTests` whenever a request fallback, author-page crawler, Cookie bridge, or private-WebKit integration changes.
 5. Run the macOS JavaScriptCore and live integration suites when the change affects networking, authentication, requests, media, comments, or live discovery.
 6. Review every item in section 10 of `docs/tvos-design-spec.md`. Record any item that cannot be automated and verify it manually.
 
 Do not report the port complete while the project does not compile, a claimed interaction lacks a test or documented manual verification, or any section 10 conformance item remains unresolved.
+
+Release branches and tags are retained. Pushing a `v*` tag runs `.github/workflows/release.yml`, builds a Release tvOS app, packages an unsigned sideload IPA plus SHA-256, and publishes the GitHub Release from `docs/releases/<tag>.md`.

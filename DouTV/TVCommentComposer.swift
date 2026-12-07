@@ -44,6 +44,7 @@ struct TVCommentComposer: View {
                     .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Circle())))
                     .focused($focused, equals: .close)
                     .accessibilityLabel("关闭评论输入")
+                    .accessibilityIdentifier("doutv.comment.close")
                 }
 
                 TextField("写点什么…", text: $draft, axis: .vertical)

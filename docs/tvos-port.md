@@ -2,7 +2,7 @@
 
 ## 为什么是独立目标
 
-原 DouDuo 的默认界面围绕触摸、竖屏视频和 iOS 安全区构建，并且用隐藏 `WKWebView` 承担抖音请求签名。tvOS SDK 不提供 WebKit，因此直接给 iOS target 增加 tvOS platform 会同时遇到交互和依赖两类不兼容。
+原 DouDuo 的默认界面围绕触摸、竖屏视频和 iOS 安全区构建，并且用隐藏 `WKWebView` 承担抖音请求签名。tvOS SDK 不公开 WebKit，因此直接给 iOS target 增加 tvOS platform 会同时遇到交互和依赖两类不兼容；侧载版现在通过动态私有 WebKit 只做签名失败后的只读兜底。
 
 DouTV 采用独立应用目标：
 
@@ -45,7 +45,7 @@ iOS 工程和原有源码保持不变，便于继续同步上游修复。
 
 ## 数据链路
 
-请求脚本在 JavaScriptCore 中组装参数并裁剪原始 JSON；它只能调用宿主注入的 `req`。Swift 校验相对路径和主机，计算 `a_bogus` 后由 URLSession 发送。媒体播放使用 `AVURLAsset`，并携带抖音网页 Referer 与 User-Agent。
+请求脚本在 JavaScriptCore 中组装参数并裁剪原始 JSON；它只能调用宿主注入的 `req`。Swift 校验相对路径和主机，计算 `a_bogus` 后由 URLSession 发送。原生只读请求被拒绝时，隐藏的 `AppleTVWebViewKit` 上下文会在真实抖音页面中执行同一脚本，让页面安全 SDK补齐动态会话签名。媒体播放使用 `AVURLAsset`，并携带抖音网页 Referer 与 User-Agent。
 
 详细选型见 [tvos-request-engine.md](tvos-request-engine.md)。
 

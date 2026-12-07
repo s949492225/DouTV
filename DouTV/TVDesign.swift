@@ -12,10 +12,21 @@ enum TVDesign {
     static let secondarySize: CGFloat = 25
     static let titleSize: CGFloat = 48
     static let videoOverlayInset: CGFloat = 30
-    static let sidePanelInset: CGFloat = 30
     static let panelHeaderInset: CGFloat = 20
     static let panelContentInset: CGFloat = 16
     static let controlSpacing: CGFloat = 12
+
+    static var sidePanelShape: AnyShape {
+        AnyShape(
+            UnevenRoundedRectangle(
+                topLeadingRadius: 32,
+                bottomLeadingRadius: 32,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: 0,
+                style: .continuous
+            )
+        )
+    }
 }
 
 struct TVGlassBackground: View {

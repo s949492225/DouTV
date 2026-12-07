@@ -21,6 +21,7 @@ struct TVLivePlayerScreen: View {
         case chat
         case browse
         case returnLive
+        case retry
         case footer(String)
     }
 
@@ -97,6 +98,17 @@ struct TVLivePlayerScreen: View {
                 focused = .footer(id)
             }
         }
+        .onChange(of: model.playback.playbackError) { _, error in
+            if error != nil, !footerVisible, !chatVisible {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(180))
+                    guard model.playback.playbackError != nil,
+                          !footerVisible,
+                          !chatVisible else { return }
+                    focused = .retry
+                }
+            }
+        }
     }
 
     private var playerCanvas: some View {
@@ -134,10 +146,12 @@ struct TVLivePlayerScreen: View {
                     .accessibilityLabel("直播正在缓冲")
             } else if let error = model.playback.playbackError {
                 playbackError(error)
+                    .zIndex(2)
             }
 
-            if model.controlsVisible {
+            if model.controlsVisible, model.playback.playbackError == nil {
                 playerControls
+                    .zIndex(1)
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
 
@@ -157,10 +171,42 @@ struct TVLivePlayerScreen: View {
             .focusEffectDisabled()
             .focused($focused, equals: .player)
             .onTapGesture(perform: revealControls)
+            .onMoveCommand { direction in
+                switch direction {
+                case .up:
+                    openFooter()
+                case .left:
+                    seekLive(by: -LivePlayerRemoteRouter.seekInterval)
+                case .right:
+                    seekLive(by: LivePlayerRemoteRouter.seekInterval)
+                default:
+                    break
+                }
+            }
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel("直播播放器")
             .accessibilityHint("向上浏览频道，左右在支持时移时快退快进，按选择键显示播放控件")
+            .accessibilityValue(livePlaybackAccessibilityValue)
             .accessibilityIdentifier("doutv.live.player.surface")
+    }
+
+    private var livePlaybackAccessibilityValue: String {
+        if model.playback.playbackError != nil {
+            return "播放失败"
+        }
+        guard let item = model.playback.player.currentItem else {
+            return "正在连接"
+        }
+        switch item.status {
+        case .readyToPlay:
+            return "直播已就绪"
+        case .failed:
+            return "播放失败"
+        case .unknown:
+            return "缓冲中"
+        @unknown default:
+            return "正在连接"
+        }
     }
 
     private var persistentLiveHeader: some View {
@@ -207,13 +253,6 @@ struct TVLivePlayerScreen: View {
             VStack {
                 Spacer()
                 HStack(alignment: .bottom) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("↑ 浏览频道")
-                        Text("Play/Pause 播放或暂停 · Menu 返回")
-                    }
-                    .font(.system(size: 25, weight: .medium, design: .rounded))
-                    .foregroundStyle(TVDesign.secondaryText)
-
                     Spacer()
 
                     VStack(spacing: 16) {
@@ -252,30 +291,32 @@ struct TVLivePlayerScreen: View {
                 .padding(.bottom, 52)
             }
 
-            Button {
-                model.togglePlayback()
-            } label: {
-                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 40, weight: .bold))
-                    .frame(width: 92, height: 92)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay {
-                        Circle().stroke(Color.white.opacity(0.5), lineWidth: 2)
-                    }
-            }
-            .buttonStyle(TVLiveControlButtonStyle())
-            .focused($focused, equals: .playPause)
-            .onMoveCommand { direction in
-                if direction == .up {
-                    openFooter()
-                } else if direction == .right {
-                    focused = .chat
-                } else if direction == .down {
-                    focused = .browse
+            if model.playback.playbackError == nil {
+                Button {
+                    model.togglePlayback()
+                } label: {
+                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 40, weight: .bold))
+                        .frame(width: 92, height: 92)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .overlay {
+                            Circle().stroke(Color.white.opacity(0.5), lineWidth: 2)
+                        }
                 }
+                .buttonStyle(TVLiveControlButtonStyle())
+                .focused($focused, equals: .playPause)
+                .onMoveCommand { direction in
+                    if direction == .up {
+                        openFooter()
+                    } else if direction == .right {
+                        focused = .chat
+                    } else if direction == .down {
+                        focused = .browse
+                    }
+                }
+                .accessibilityLabel(model.isPlaying ? "暂停直播" : "继续播放直播")
+                .accessibilityIdentifier("doutv.live.playpause")
             }
-            .accessibilityLabel(model.isPlaying ? "暂停直播" : "继续播放直播")
-            .accessibilityIdentifier("doutv.live.playpause")
         }
     }
 
@@ -315,12 +356,36 @@ struct TVLivePlayerScreen: View {
                 .foregroundStyle(TVDesign.secondaryText)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 720)
-            Button("重新连接") {
-                model.playLive(activeRoom)
-                focused = .player
+            HStack(spacing: 18) {
+                Button("重新连接") {
+                    model.playLive(activeRoom)
+                    focused = .retry
+                }
+                .buttonStyle(TVLiveSecondaryButtonStyle())
+                .focused($focused, equals: .retry)
+                .onMoveCommand { direction in
+                    if direction == .up {
+                        openFooter()
+                    } else if direction == .right {
+                        focused = .chat
+                    }
+                }
+                .accessibilityIdentifier("doutv.live.retry")
+
+                Button("聊天") {
+                    openChat()
+                }
+                .buttonStyle(TVLiveSecondaryButtonStyle())
+                .focused($focused, equals: .chat)
+                .onMoveCommand { direction in
+                    if direction == .up {
+                        openFooter()
+                    } else if direction == .left {
+                        focused = .retry
+                    }
+                }
+                .accessibilityIdentifier("doutv.live.chat.open")
             }
-            .buttonStyle(TVLiveSecondaryButtonStyle())
-            .accessibilityIdentifier("doutv.live.retry")
         }
         .padding(40)
         .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 30, style: .continuous))
@@ -332,9 +397,6 @@ struct TVLivePlayerScreen: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("切换直播")
                         .font(.system(size: TVDesign.titleSize, weight: .bold))
-                    Text("左右浏览，按下切换 · 向下或 Menu 关闭")
-                        .font(.system(size: 25, weight: .medium, design: .rounded))
-                        .foregroundStyle(TVDesign.secondaryText)
                 }
                 Spacer()
             }
@@ -422,7 +484,7 @@ struct TVLivePlayerScreen: View {
 
     private func revealControls() {
         model.revealControls()
-        focused = .playPause
+        focused = model.playback.playbackError == nil ? .playPause : .chat
     }
 
     private func openFooter() {

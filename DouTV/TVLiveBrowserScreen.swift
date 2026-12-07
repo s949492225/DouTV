@@ -91,9 +91,6 @@ struct TVLiveBrowserScreen: View {
                 Text("正在直播")
                     .font(.system(size: 58, weight: .bold, design: .rounded))
                     .accessibilityIdentifier("doutv.live.browser.title")
-                Text("浏览热门频道，选择后进入直播播放器")
-                    .font(.system(size: 29, weight: .medium, design: .rounded))
-                    .foregroundStyle(TVDesign.secondaryText)
             }
             Spacer()
             Button {

@@ -29,12 +29,40 @@ xcodebuild \
   CODE_SIGNING_ALLOWED=NO \
   build-for-testing
 
+tv_simulator_id=""
+if [[ "${RUN_TVOS_SIMULATOR_TESTS:-0}" == "1" || "${RUN_WEBKIT_TESTS:-0}" == "1" ]]; then
+  tv_simulator_id="$(
+    xcrun simctl list devices available |
+      awk '
+        /^-- tvOS / { in_tvos = 1; next }
+        /^-- / { in_tvos = 0 }
+        in_tvos && /\([0-9A-F-]+\)/ { print; exit }
+      ' |
+      sed -E 's/.*\(([0-9A-F-]+)\).*/\1/'
+  )"
+  if [[ -z "$tv_simulator_id" ]]; then
+    echo "No available tvOS simulator runtime was found." >&2
+    exit 1
+  fi
+  echo "tvOS simulator: $tv_simulator_id"
+fi
+
 if [[ "${RUN_TVOS_SIMULATOR_TESTS:-0}" == "1" ]]; then
   echo "== Run tvOS simulator tests =="
   xcodebuild \
     -project DouTV.xcodeproj \
     -scheme DouTV \
-    -destination 'platform=tvOS Simulator,name=Apple TV' \
+    -destination "platform=tvOS Simulator,id=$tv_simulator_id" \
+    CODE_SIGNING_ALLOWED=NO \
+    test
+fi
+
+if [[ "${RUN_WEBKIT_TESTS:-0}" == "1" ]]; then
+  echo "== tvOS private WebKit crawler tests =="
+  xcodebuild \
+    -project DouTV.xcodeproj \
+    -scheme DouTVWebKitTests \
+    -destination "platform=tvOS Simulator,id=$tv_simulator_id" \
     CODE_SIGNING_ALLOWED=NO \
     test
 fi
