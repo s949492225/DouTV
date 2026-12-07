@@ -32,7 +32,15 @@
 2. 运行 Core 和 JavaScriptCore 测试。
 3. 构建 Release tvOS App。
 4. 打包 `Payload/DouTV.app` 为未签名 IPA。
-5. 生成 SHA-256。
-6. 创建 GitHub Release 并上传 IPA 与校验文件。
+5. 生成 `SHA256SUMS.txt`。
+6. 创建草稿 Release，上传 IPA 与校验文件并验证资产名称、大小和可用摘要。
+7. 验证通过后才公开 Release，并标记为 Latest。
 
-工作流也会拒绝没有同名发布分支、版本号不一致或缺少 Release Notes 的 tag。
+GitHub Release 标题固定为 `DouTV tvOS X.Y.Z (vX.Y.Z)`，同时显示版本号与完整 tag。Release 正文由工作流自动组装，必须包含：
+
+- 明确的版本号与 tag。
+- 当前版本 `docs/releases/vX.Y.Z.md` 中的修复和变化内容。
+- 本次 GitHub Actions 自动构建的直达链接与发布提交链接。
+- IPA、`SHA256SUMS.txt` 和侧载限制。
+
+工作流也会拒绝没有同名发布分支、版本号不一致、缺少 Release Notes、已存在同名 Release 或资产校验失败的发布。

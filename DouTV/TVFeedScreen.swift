@@ -1,3 +1,4 @@
+import AVFoundation
 import DouTVCore
 import SwiftUI
 import UIKit
@@ -29,108 +30,147 @@ struct TVFeedScreen: View {
     private let sidePanelWidth: CGFloat = 620
 
     var body: some View {
+        sidePanelLifecycle
+            .onExitCommand(perform: handleMenuExit)
+    }
+
+    private var feedRoot: some View {
         ZStack {
-            TVAmbientBackdrop(
-                coverURL: model.selectedChannel == .live
-                    ? model.currentLiveRoom?.cover.flatMap(URL.init(string:))
-                    : model.current?.coverURL
-            )
+            ambientBackdrop
+            feedContentLayer
+            sidePanelLayer
+            toastLayer
+            seekFeedbackLayer
+        }
+    }
 
-            ZStack {
-                if model.current != nil {
-                    TVPlayerSurface(
-                        player: model.playback.player,
-                        videoGravity: model.current.map {
-                            $0.width >= $0.height ? .resizeAspectFill : .resizeAspect
-                        } ?? .resizeAspect
-                    )
-                        .ignoresSafeArea()
+    private var ambientBackdrop: some View {
+        TVAmbientBackdrop(coverURL: ambientCoverURL)
+    }
 
-                    playbackFocusSurface
-                }
+    private var feedContentLayer: some View {
+        ZStack {
+            playbackLayer
+            playbackScrim
+            transientFeedContent
+        }
+        .padding(.trailing, sidePanelVisible ? sidePanelWidth : 0)
+        .focusSection()
+        .disabled(sidePanelVisible)
+        .accessibilityHidden(sidePanelVisible)
+        .animation(.easeInOut(duration: 0.22), value: sidePanelVisible)
+    }
 
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.42), location: 0),
-                        .init(color: .clear, location: 0.22),
-                        .init(color: .clear, location: 0.56),
-                        .init(color: .black.opacity(0.82), location: 1)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
+    private var playbackLayer: some View {
+        ZStack {
+            if model.current != nil {
+                TVPlayerSurface(
+                    player: model.playback.player,
+                    videoGravity: videoGravity
                 )
                 .ignoresSafeArea()
-                .allowsHitTesting(false)
 
-                if model.initialLoadFinished, let item = model.current {
-                    feedChrome(item)
-                        .id(item.id)
-                        .transition(.opacity)
-                } else if model.loading || !model.initialLoadFinished {
-                    loadingView
-                } else if let error = model.errorMessage {
-                    errorView(error)
-                }
-
-                if let message = model.channelMessage {
-                    channelMessageView(message)
-                }
-
-                if model.channelLoading {
-                    channelLoadingBadge
-                }
-            }
-            .padding(.trailing, sidePanelVisible ? sidePanelWidth : 0)
-            .focusSection()
-            .disabled(sidePanelVisible)
-            .accessibilityHidden(sidePanelVisible)
-            .animation(.easeInOut(duration: 0.22), value: sidePanelVisible)
-
-            if showComments {
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    TVCommentsPanel(model: model, onClose: {
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            showComments = false
-                        }
-                    })
-                    .frame(width: sidePanelWidth)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                .ignoresSafeArea()
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-                .zIndex(2)
-            } else if showAuthor, let item = model.current {
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    TVAuthorPanel(
-                        model: model,
-                        item: item,
-                        onClose: closeAuthorPanel
-                    )
-                    .frame(width: sidePanelWidth)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                .ignoresSafeArea()
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-                .zIndex(2)
-            }
-
-            if let toast = model.toast {
-                toastView(toast)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-
-            if let seekFeedback {
-                seekFeedbackView(seekFeedback)
-                    .transition(.scale(scale: 0.94).combined(with: .opacity))
-                    .zIndex(4)
+                playbackFocusSurface
             }
         }
+    }
+
+    private var playbackScrim: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .black.opacity(0.42), location: 0),
+                .init(color: .clear, location: 0.22),
+                .init(color: .clear, location: 0.56),
+                .init(color: .black.opacity(0.82), location: 1)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var transientFeedContent: some View {
+        if model.initialLoadFinished, let item = model.current {
+            feedChrome(item)
+                .id(item.id)
+                .transition(.opacity)
+        } else if model.loading || !model.initialLoadFinished {
+            loadingView
+        } else if let error = model.errorMessage {
+            errorView(error)
+        }
+
+        if let message = model.channelMessage {
+            channelMessageView(message)
+        }
+
+        if model.channelLoading {
+            channelLoadingBadge
+        }
+    }
+
+    @ViewBuilder
+    private var sidePanelLayer: some View {
+        if showComments {
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                TVCommentsPanel(model: model, onClose: {
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        showComments = false
+                    }
+                })
+                .frame(width: sidePanelWidth)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            .ignoresSafeArea()
+            .transition(.move(edge: .trailing).combined(with: .opacity))
+            .zIndex(2)
+        } else if showAuthor, let item = model.current {
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                TVAuthorPanel(
+                    model: model,
+                    item: item,
+                    onClose: closeAuthorPanel
+                )
+                .frame(width: sidePanelWidth)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            .ignoresSafeArea()
+            .transition(.move(edge: .trailing).combined(with: .opacity))
+            .zIndex(2)
+        }
+    }
+
+    @ViewBuilder
+    private var toastLayer: some View {
+        if let toast = model.toast {
+            toastView(toast)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    @ViewBuilder
+    private var seekFeedbackLayer: some View {
+        if let seekFeedback {
+            seekFeedbackView(seekFeedback)
+                .transition(.scale(scale: 0.94).combined(with: .opacity))
+                .zIndex(4)
+        }
+    }
+
+    private var feedShell: some View {
+        feedRoot
         .animation(.easeOut(duration: 0.2), value: model.controlsVisible)
         .animation(.easeOut(duration: 0.16), value: model.current?.id)
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .defaultFocus($focused, .playback)
+    }
+
+    private var feedInteractionLifecycle: some View {
+        feedShell
         .overlay {
             TVRemotePressObserver(
                 isActive: true,
@@ -178,6 +218,10 @@ struct TVFeedScreen: View {
                 requestFeedFocus()
             }
         }
+    }
+
+    private var feedPresentationLifecycle: some View {
+        feedInteractionLifecycle
         .onChange(of: model.current?.id) { _, _ in
             guard !showAuthor else { return }
             DispatchQueue.main.async {
@@ -208,6 +252,10 @@ struct TVFeedScreen: View {
         ) {
             TVLoginView(login: model.login)
         }
+    }
+
+    private var sidePanelLifecycle: some View {
+        feedPresentationLifecycle
         .onChange(of: showComments) { _, shown in
             if shown {
                 focused = nil
@@ -222,7 +270,18 @@ struct TVFeedScreen: View {
                 restorePlaybackFocus()
             }
         }
-        .onExitCommand(perform: handleMenuExit)
+    }
+
+    private var ambientCoverURL: URL? {
+        if model.selectedChannel == .live {
+            return model.currentLiveRoom?.cover.flatMap(URL.init(string:))
+        }
+        return model.current?.coverURL
+    }
+
+    private var videoGravity: AVLayerVideoGravity {
+        guard let current = model.current else { return .resizeAspect }
+        return current.width >= current.height ? .resizeAspectFill : .resizeAspect
     }
 
     @ViewBuilder
