@@ -102,8 +102,11 @@ jobs:
             --keepParent \
             "$RUNNER_TEMP/DouTVIPA/Payload" \
             "dist/DouTV-${VERSION}-unsigned.ipa"
-          shasum -a 256 "dist/DouTV-${VERSION}-unsigned.ipa" \
-            > "dist/SHA256SUMS.txt"
+          (
+            cd dist
+            shasum -a 256 "DouTV-${VERSION}-unsigned.ipa" \
+              > "SHA256SUMS.txt"
+          )
 
       - name: Generate release notes
         run: |
