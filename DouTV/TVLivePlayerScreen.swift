@@ -39,6 +39,8 @@ struct TVLivePlayerScreen: View {
                                 ? max(420, geometry.size.height * 0.64)
                                 : geometry.size.height
                         )
+                        .disabled(chatVisible || footerVisible)
+                        .accessibilityHidden(chatVisible || footerVisible)
 
                     if footerVisible {
                         contentFooter
@@ -558,6 +560,7 @@ struct TVLivePlayerScreen: View {
         }
         model.prepareLiveChat(for: activeRoom)
         model.hideControls()
+        focused = nil
         chatVisible = true
     }
 
@@ -682,7 +685,9 @@ struct TVLiveChatPanel: View {
     let room: DouyinLiveRoom
     let onClose: () -> Void
 
+    @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: ChatFocus?
+    @Namespace private var panelFocusScope
     @State private var showComposer = false
     @State private var showLogin = false
 
@@ -705,10 +710,15 @@ struct TVLiveChatPanel: View {
         }
         .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: false)
         .focusSection()
+        .focusScope(panelFocusScope)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("doutv.live.chat.panel")
         .onExitCommand(perform: onClose)
         .defaultFocus($focused, .input)
+        .onAppear {
+            focused = .input
+            resetFocus(in: panelFocusScope)
+        }
         .sheet(isPresented: $showComposer) {
             TVLiveChatComposer(model: model, room: room, isPresented: $showComposer)
         }

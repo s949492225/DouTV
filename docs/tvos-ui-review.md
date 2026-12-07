@@ -53,10 +53,11 @@ The native signature path remains the fast path: the app derives the page challe
 - Sidebar > About opens an isolated glass panel with the app version, project scope, attribution, MIT-licensed crawler runtime notice, and sideload limitation. It has no visible close or return button; Menu closes it and focus returns to About when the sidebar reopens.
 - Opening search or the comment input cover pauses the short feed and resumes only if it was playing; opening the read-only comments panel does not pause playback.
 - Comment input prioritizes quick reactions and system dictation while retaining the complete tvOS keyboard flow.
-- Closing any panel restores focus to the video surface.
+- Closing any panel restores focus to the layer below it; only closing the final side panel returns focus to the video surface.
 - Menu closes the topmost system sheet or app panel before it can close the leading navigation layer or reach the system.
 - While the action rail or compact Menu control owns focus, that focused control layer is the topmost app surface and Menu collapses it. Passive playback chrome visible while the video owns focus does not consume Menu, so the sidebar still opens with one press.
 - Comment, search, login, settings, relation, notice, collection, author, and live-chat surfaces have no visible dismissal controls. Live chat message rows are focusable static content, not empty buttons.
+- Every side panel is an explicit input gate. Comments, author detail, relations, notices, collections, and live chat set their own focus immediately on appearance and disable the underlying video or covered panel for directional input. A declared covered relation page is also removed from the focus and accessibility trees. Arrow presses cannot page or seek until the panel closes; Play/Pause remains global. Menu dismisses exactly one app layer per press, including a relation author stacked over a relation page.
 
 ## Accessibility
 

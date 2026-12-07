@@ -62,6 +62,12 @@ struct TVCommentsPanel: View {
         .task {
             await model.loadComments()
             try? await Task.sleep(for: .milliseconds(160))
+            if focused == nil {
+                focused = .compose
+                resetFocus(in: panelFocusScope)
+            }
+        }
+        .onAppear {
             focused = .compose
             resetFocus(in: panelFocusScope)
         }

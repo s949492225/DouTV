@@ -42,6 +42,10 @@ struct TVCollectionsPanel: View {
         .focusScope(panelFocusScope)
         .defaultFocus($focused, .tab(.mix))
         .onExitCommand(perform: onClose)
+        .onAppear {
+            focused = .tab(selectedKind)
+            resetFocus(in: panelFocusScope)
+        }
         .task {
             await load(reset: true)
         }

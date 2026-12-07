@@ -36,10 +36,11 @@ struct TVNoticesPanel: View {
         .focusScope(panelFocusScope)
         .defaultFocus($focused, .group(.all))
         .onExitCommand(perform: onClose)
-        .task {
-            try? await Task.sleep(for: .milliseconds(100))
+        .onAppear {
             focused = .group(selectedGroup)
             resetFocus(in: panelFocusScope)
+        }
+        .task {
             await load(reset: true)
         }
         .accessibilityElement(children: .contain)

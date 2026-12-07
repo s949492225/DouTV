@@ -60,6 +60,7 @@ struct TVAuthorPanel: View {
                 worksHeader
                 worksContent
             }
+            .disabled(relationTarget != nil || relationAuthorItem != nil)
 
             relationOverlayLayer
         }
@@ -78,6 +79,10 @@ struct TVAuthorPanel: View {
         .focusScope(panelFocusScope)
         .defaultFocus($focused, .relation(.following))
         .onExitCommand(perform: onClose)
+        .onAppear {
+            focused = .relation(.following)
+            resetFocus(in: panelFocusScope)
+        }
         .task {
             if item.author.hasExtendedProfile {
                 profile = item.author.profile()
@@ -110,6 +115,7 @@ struct TVAuthorPanel: View {
                 model: model,
                 profile: target.profile,
                 kind: target.kind,
+                isCovered: relationAuthorItem != nil,
                 onClose: closeRelations,
                 onOpenUser: openRelationUser
             )
@@ -129,6 +135,7 @@ struct TVAuthorPanel: View {
             .padding(24)
             .transition(.move(edge: .trailing).combined(with: .opacity))
             .zIndex(4)
+            .accessibilityIdentifier("doutv.author.relation.nested.panel")
         }
     }
 
@@ -647,6 +654,7 @@ struct TVAuthorPanel: View {
 
     private func focusInitialControl() async {
         try? await Task.sleep(for: .milliseconds(80))
+        guard relationTarget == nil, relationAuthorItem == nil else { return }
         focused = .relation(.following)
         resetFocus(in: panelFocusScope)
     }

@@ -5,6 +5,7 @@ struct TVRelationsPanel: View {
     @ObservedObject var model: FeedViewModel
     let profile: FeedUserProfile
     let kind: FeedRelationKind
+    let isCovered: Bool
     let onClose: () -> Void
     let onOpenUser: (FeedRelationUser) -> Void
 
@@ -15,6 +16,7 @@ struct TVRelationsPanel: View {
     @State private var pager = FeedRelationsPager()
     @State private var loading = false
     @State private var errorMessage: String?
+    @State private var lastFocused: RelationFocus?
 
     private enum RelationFocus: Hashable {
         case tab(FeedRelationKind)
@@ -26,12 +28,14 @@ struct TVRelationsPanel: View {
         model: FeedViewModel,
         profile: FeedUserProfile,
         kind: FeedRelationKind,
+        isCovered: Bool = false,
         onClose: @escaping () -> Void,
         onOpenUser: @escaping (FeedRelationUser) -> Void
     ) {
         self.model = model
         self.profile = profile
         self.kind = kind
+        self.isCovered = isCovered
         self.onClose = onClose
         self.onOpenUser = onOpenUser
         _selectedKind = State(initialValue: kind)
@@ -49,7 +53,30 @@ struct TVRelationsPanel: View {
         .focusSection()
         .focusScope(panelFocusScope)
         .defaultFocus($focused, .tab(selectedKind))
+        .disabled(isCovered)
+        .accessibilityHidden(isCovered)
         .onExitCommand(perform: onClose)
+        .onAppear {
+            guard !isCovered else { return }
+            focused = .tab(selectedKind)
+            lastFocused = focused
+            resetFocus(in: panelFocusScope)
+        }
+        .onChange(of: focused) { _, target in
+            if let target {
+                lastFocused = target
+            }
+        }
+        .onChange(of: isCovered) { wasCovered, covered in
+            guard wasCovered, !covered else { return }
+            let target = lastFocused ?? .tab(selectedKind)
+            focused = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(120))
+                focused = target
+                resetFocus(in: panelFocusScope)
+            }
+        }
         .task {
             await load(reset: true)
         }

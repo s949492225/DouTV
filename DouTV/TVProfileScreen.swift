@@ -66,6 +66,8 @@ struct TVProfileScreen: View {
             }
             .tvPagePadding()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .disabled(profileOverlayVisible)
+            .accessibilityHidden(profileOverlayVisible)
 
             if showNotices {
                 floatingPage(
@@ -123,7 +125,34 @@ struct TVProfileScreen: View {
         } message: {
             Text("退出后仍可匿名浏览推荐。")
         }
-        .onExitCommand(perform: onShowNavigation)
+        .onExitCommand(perform: handleMenuExit)
+    }
+
+    private var profileOverlayVisible: Bool {
+        showNotices
+            || showCollections
+            || relationTarget != nil
+            || relationAuthorItem != nil
+    }
+
+    private func handleMenuExit() {
+        if relationAuthorItem != nil {
+            closeRelationAuthor()
+            return
+        }
+        if relationTarget != nil {
+            closeRelations()
+            return
+        }
+        if showCollections {
+            closeCollections()
+            return
+        }
+        if showNotices {
+            closeNotices()
+            return
+        }
+        onShowNavigation()
     }
 
     @ViewBuilder
@@ -137,6 +166,7 @@ struct TVProfileScreen: View {
                     model: model,
                     profile: target.profile,
                     kind: target.kind,
+                    isCovered: relationAuthorItem != nil,
                     onClose: closeRelations,
                     onOpenUser: openRelationUser
                 )
