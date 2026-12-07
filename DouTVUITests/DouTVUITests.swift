@@ -809,6 +809,8 @@ final class DouTVUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(authorPage.frame.minY, 52)
         XCTAssertLessThanOrEqual(authorPage.frame.maxX, app.frame.width - 52)
         XCTAssertLessThanOrEqual(authorPage.frame.maxY, app.frame.height - 52)
+        XCTAssertLessThanOrEqual(authorPage.frame.width, 710)
+        XCTAssertGreaterThanOrEqual(authorPage.frame.width, 650)
         XCTAssertFalse(app.buttons["doutv.author.close"].exists)
         XCTAssertFalse(app.buttons["doutv.author.dismiss"].exists)
         XCTAssertTrue(
@@ -832,6 +834,19 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(
             works.allElementsBoundByIndex.contains(where: { $0.hasFocus })
         )
+        let focusedWorks = works.allElementsBoundByIndex.filter(\.hasFocus)
+        XCTAssertEqual(focusedWorks.count, 1)
+        if let focusedWork = focusedWorks.first {
+            for otherWork in works.allElementsBoundByIndex
+            where otherWork.elementType == .button
+                && otherWork.identifier == "doutv.author.work"
+                && otherWork.frame != focusedWork.frame {
+                XCTAssertFalse(
+                    focusedWork.frame.insetBy(dx: -1, dy: -1)
+                        .intersects(otherWork.frame.insetBy(dx: 1, dy: 1))
+                )
+            }
+        }
 
         press(.up)
         pause()
@@ -848,9 +863,9 @@ final class DouTVUITests: XCTestCase {
         let second = works.element(boundBy: 1)
         let third = works.element(boundBy: 2)
         XCTAssertEqual(first.frame.midY, second.frame.midY, accuracy: 2)
-        XCTAssertEqual(first.frame.midY, third.frame.midY, accuracy: 2)
         XCTAssertLessThan(first.frame.maxX, second.frame.minX)
-        XCTAssertLessThan(second.frame.maxX, third.frame.minX)
+        XCTAssertGreaterThan(third.frame.midY, first.frame.midY)
+        XCTAssertEqual(third.frame.minX, first.frame.minX, accuracy: 2)
 
         press(.menu)
         pause()
@@ -928,17 +943,17 @@ final class DouTVUITests: XCTestCase {
 
         let works = app.buttons.matching(identifier: "doutv.author.work")
         XCTAssertGreaterThanOrEqual(works.count, 2)
-        let work = works.element(boundBy: 1)
+        let work = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "沿着海岸线开一整天")
+        ).firstMatch
         XCTAssertTrue(work.waitForExistence(timeout: 5))
         for _ in 0..<4
         where !works.allElementsBoundByIndex.contains(where: { $0.hasFocus }) {
             press(.down)
             pause()
         }
-        for _ in 0..<2 where !work.hasFocus {
-            press(.right)
-            pause()
-        }
+        press(.right)
+        pause()
         XCTAssertTrue(waitUntilFocused(work, timeout: 5))
         press(.select)
         pause(0.8)

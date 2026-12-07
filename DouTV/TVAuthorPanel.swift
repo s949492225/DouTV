@@ -47,9 +47,8 @@ struct TVAuthorPanel: View {
     }
 
     private let columns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12)
+        GridItem(.flexible(), spacing: 14),
+        GridItem(.flexible(), spacing: 14)
     ]
 
     var body: some View {
@@ -302,24 +301,22 @@ struct TVAuthorPanel: View {
     private var authorBackdrop: some View {
         GeometryReader { geometry in
             ZStack(alignment: .top) {
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.12, green: 0.08, blue: 0.1),
-                        .black
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-
                 if let profileAvatarURL {
                     TVRemoteImage(url: profileAvatarURL) {
                         Color.clear
                     }
                     .frame(width: geometry.size.width, height: 300)
                     .clipped()
-                    .scaleEffect(1.28)
-                    .blur(radius: 24)
-                    .opacity(0.5)
+                    .scaleEffect(1.34)
+                    .blur(radius: 34)
+                    .opacity(0.22)
+                    .mask {
+                        LinearGradient(
+                            colors: [.white, .white.opacity(0.55), .clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
                 }
 
                 if let profileCoverURL {
@@ -328,21 +325,36 @@ struct TVAuthorPanel: View {
                     }
                     .frame(width: geometry.size.width, height: 300)
                     .clipped()
-                    .overlay(Color.black.opacity(0.16))
+                    .opacity(0.62)
+                    .mask {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .white, location: 0),
+                                .init(color: .white.opacity(0.74), location: 0.58),
+                                .init(color: .clear, location: 1)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
                 }
 
                 LinearGradient(
                     colors: [
-                        .black.opacity(0.08),
-                        .black.opacity(0.22),
-                        .black.opacity(0.76),
-                        .black
+                        .black.opacity(0.38),
+                        .black.opacity(0.16),
+                        .clear
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
-                .frame(height: 420)
+                .frame(height: 330)
             }
+            .frame(
+                width: geometry.size.width,
+                height: geometry.size.height,
+                alignment: .top
+            )
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -433,11 +445,6 @@ struct TVAuthorPanel: View {
                 .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
                 .focused($focused, equals: .loginWorks)
                 .accessibilityIdentifier("doutv.author.login")
-            }
-            if !activeItems.isEmpty {
-                Text("\(activeItems.count)\(hasMore ? "+" : "")")
-                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
-                    .foregroundStyle(TVDesign.secondaryText)
             }
         }
         .focusSection()

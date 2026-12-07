@@ -29,7 +29,7 @@ enum TVDesign {
     static let panelSectionSpacing: CGFloat = 20
     static let controlSpacing: CGFloat = 12
     static let floatingPageInset: CGFloat = 60
-    static let authorPageWidth: CGFloat = 860
+    static let authorPageWidth: CGFloat = 700
     static let noticesPageWidth: CGFloat = 960
     static let noticesPageHeight: CGFloat = 680
     static let collectionsPageWidth: CGFloat = 1_120
