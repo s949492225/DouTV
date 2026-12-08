@@ -242,13 +242,13 @@ struct TVAboutScreen: View {
     private var appVersion: String {
         Bundle.main.object(
             forInfoDictionaryKey: "CFBundleShortVersionString"
-        ) as? String ?? "0.2.19"
+        ) as? String ?? "0.2.35"
     }
 
     private var buildNumber: String {
         Bundle.main.object(
             forInfoDictionaryKey: "CFBundleVersion"
-        ) as? String ?? "18"
+        ) as? String ?? "37"
     }
 
     private var repositoryURL: URL {
@@ -260,9 +260,9 @@ struct TVAboutScreen: View {
     }
 
     private let releaseHighlights = [
-        "设置与关于改为独立全屏页面。",
-        "当前作品控制移动到播放页右栏“更多”。",
-        "我的页改为六标签内容库和六列电视网格。",
-        "补齐搜索分类、消息、评论互动、直播关注和播放偏好。"
+        "图片缓存、评论恢复和消息缓存迁移复刻 App 的稳定策略。",
+        "搜索取消、只读请求重试和直播线路兜底更可靠。",
+        "作者页双行作品、控件焦点和上下级返回完成修正。",
+        "图标改用无静态阴影的 tvOS 双层资源。"
     ]
 }

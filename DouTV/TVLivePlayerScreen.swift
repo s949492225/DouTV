@@ -808,20 +808,19 @@ private struct TVLiveFooterCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .topLeading) {
-                AsyncImage(url: room.cover.flatMap(URL.init(string:))) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.15), Color.black],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                        .overlay {
-                            Image(systemName: "dot.radiowaves.left.and.right")
-                                .font(.system(size: 34, weight: .light))
-                                .foregroundStyle(.white.opacity(0.42))
-                        }
+                TVRemoteImage(
+                    url: room.cover.flatMap(URL.init(string:)),
+                    maxPixel: 720
+                ) {
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.15), Color.black],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    .overlay {
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                            .font(.system(size: 34, weight: .light))
+                            .foregroundStyle(.white.opacity(0.42))
                     }
                 }
                 .frame(width: 287, height: 162)

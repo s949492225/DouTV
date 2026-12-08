@@ -118,6 +118,8 @@ struct TVNoticesPanel: View {
                 Divider().overlay(Color.white.opacity(0.1))
             }
             groupSelector
+                .disabled(retryOnlyState)
+                .accessibilityHidden(retryOnlyState)
             Divider().overlay(Color.white.opacity(0.1))
             content
         }
@@ -277,6 +279,10 @@ struct TVNoticesPanel: View {
         return items.isEmpty
             ? selectedGroup.title
             : "\(selectedGroup.title) · \(items.count) 条"
+    }
+
+    private var retryOnlyState: Bool {
+        items.isEmpty && errorMessage != nil && !loading
     }
 
     private var groupSelector: some View {
@@ -474,17 +480,36 @@ struct TVNoticesPanel: View {
 
     private func load(reset: Bool) async {
         guard reset || (!loading && hasMore) else { return }
+        let requestedGroup = selectedGroup
+        let cacheScope = model.isLoggedIn
+            ? model.currentAccountCacheScope
+            : "guest"
         if reset {
             guard !loading else { return }
-            items = []
-            maxTime = 0
-            hasMore = false
             errorMessage = nil
+            if let cached = TVNoticeMemory.shared.entry(
+                scope: cacheScope,
+                group: requestedGroup
+            ) {
+                items = cached.items
+                maxTime = cached.maxTime
+                hasMore = cached.hasMore
+            } else {
+                items = []
+                maxTime = 0
+                hasMore = false
+            }
         }
         loading = true
-        defer { loading = false }
+        defer {
+            loading = false
+            if items.isEmpty {
+                Task { @MainActor in
+                    await focusRetry()
+                }
+            }
+        }
         do {
-            let requestedGroup = selectedGroup
             let page = try await model.fetchNotices(
                 group: requestedGroup,
                 maxTime: reset ? 0 : maxTime
@@ -495,11 +520,22 @@ struct TVNoticesPanel: View {
             maxTime = page.maxTime
             hasMore = page.hasMore
             errorMessage = nil
+            if items.isEmpty {
+                TVNoticeMemory.shared.remove(
+                    scope: cacheScope,
+                    group: requestedGroup
+                )
+            } else {
+                TVNoticeMemory.shared.store(
+                    scope: cacheScope,
+                    group: requestedGroup,
+                    items: items,
+                    maxTime: maxTime,
+                    hasMore: hasMore
+                )
+            }
         } catch {
             errorMessage = error.localizedDescription
-            if reset {
-                await focusRetry()
-            }
         }
     }
 
@@ -531,7 +567,8 @@ struct TVNoticesPanel: View {
     }
 
     private func focusRetry() async {
-        try? await Task.sleep(for: .milliseconds(120))
+        try? await Task.sleep(for: .milliseconds(220))
+        guard items.isEmpty else { return }
         focused = .retry
         resetFocus(in: panelFocusScope)
     }
@@ -592,6 +629,64 @@ struct TVNoticesPanel: View {
             return nil
         }
         return url
+    }
+}
+
+@MainActor
+private final class TVNoticeMemory {
+    struct Entry {
+        let items: [DouyinNoticeItem]
+        let maxTime: Double
+        let hasMore: Bool
+    }
+
+    static let shared = TVNoticeMemory()
+
+    private var entries: [String: Entry] = [:]
+    private var order: [String] = []
+    private let limit = 12
+
+    func entry(
+        scope: String,
+        group: DouyinNoticeGroup
+    ) -> Entry? {
+        entries[key(scope: scope, group: group)]
+    }
+
+    func store(
+        scope: String,
+        group: DouyinNoticeGroup,
+        items: [DouyinNoticeItem],
+        maxTime: Double,
+        hasMore: Bool
+    ) {
+        let key = key(scope: scope, group: group)
+        entries[key] = Entry(
+            items: items,
+            maxTime: maxTime,
+            hasMore: hasMore
+        )
+        order.removeAll { $0 == key }
+        order.append(key)
+        while order.count > limit {
+            entries[order.removeFirst()] = nil
+        }
+    }
+
+    func remove(
+        scope: String,
+        group: DouyinNoticeGroup
+    ) {
+        let key = key(scope: scope, group: group)
+        entries[key] = nil
+        order.removeAll { $0 == key }
+    }
+
+    private func key(
+        scope: String,
+        group: DouyinNoticeGroup
+    ) -> String {
+        "\(scope)|\(group.rawValue)"
     }
 }
 

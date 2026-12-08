@@ -536,7 +536,9 @@ struct TVAuthorPanel: View {
                 )
                 .clipped()
             }
-            .aspectRatio(3.0 / 4.0, contentMode: .fit)
+            // Keep two complete rows inside the 1000 pt trailing panel,
+            // including the 4% focus scale and its outline/shadow.
+            .aspectRatio(0.86, contentMode: .fit)
 
             LinearGradient(
                 colors: [.clear, .black.opacity(0.82)],

@@ -1167,9 +1167,9 @@ struct TVFeedScreen: View {
         if model.playback.playbackError != nil {
             requestPlaybackRecoveryFocus()
         } else {
-            model.revealControls()
+            model.dismissControls()
             actionRailActive = false
-            requestFeedFocus(preferProgressWhenVisible: true)
+            requestFeedFocus(preferProgressWhenVisible: false)
         }
     }
 
@@ -1570,9 +1570,11 @@ struct TVFeedScreen: View {
             focusProgressFromActionRail()
         case .down where target == .more:
             focusProgressFromActionRail()
-        case .down where target == .comments:
-            focusActionRailFromProgress(.more)
         default:
+            // Let the native focus engine move exactly one adjacent action.
+            // Re-applying the current target here caused remote presses to
+            // race the explicit focus update and occasionally jump one step
+            // too far (Author -> More when Comments was intended).
             break
         }
     }

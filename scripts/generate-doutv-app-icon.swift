@@ -284,15 +284,11 @@ private func renderTopShelf(to url: URL, size: PNGSize) throws {
 
 private func renderIconStack(
     at directory: URL,
-    oneX: PNGSize,
-    oneXDirectory: String
+    oneX: PNGSize
 ) throws {
     let twoX = PNGSize(width: oneX.width * 2, height: oneX.height * 2)
     let back = directory.appendingPathComponent(
         "Back.imagestacklayer/Content.imageset"
-    )
-    let middle = directory.appendingPathComponent(
-        "Middle.imagestacklayer/Content.imageset"
     )
     let front = directory.appendingPathComponent(
         "Front.imagestacklayer/Content.imageset"
@@ -308,19 +304,6 @@ private func renderIconStack(
         ),
         size: twoX
     )
-
-    try writePNG(
-        to: middle.appendingPathComponent(
-            "Middle-\(oneX.width)x\(oneX.height).png"
-        ),
-        size: oneX
-    ) { _ in }
-    try writePNG(
-        to: middle.appendingPathComponent(
-            "Middle-\(twoX.width)x\(twoX.height)@2x.png"
-        ),
-        size: twoX
-    ) { _ in }
 
     try renderWordmarkLayer(
         to: front.appendingPathComponent(
@@ -338,13 +321,11 @@ private func renderIconStack(
 
 try renderIconStack(
     at: appIcon,
-    oneX: PNGSize(width: 400, height: 240),
-    oneXDirectory: "App Icon"
+    oneX: PNGSize(width: 400, height: 240)
 )
 try renderIconStack(
     at: storeIcon,
-    oneX: PNGSize(width: 1280, height: 768),
-    oneXDirectory: "App Icon - App Store"
+    oneX: PNGSize(width: 1280, height: 768)
 )
 
 let shelf = assets.appendingPathComponent("Top Shelf Image.imageset")

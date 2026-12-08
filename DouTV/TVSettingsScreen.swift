@@ -156,7 +156,7 @@ struct TVSettingsScreen: View {
     private var playbackPreferencesSection: some View {
         TVSettingsSection(
             title: "播放偏好",
-            subtitle: "沿用参考 App 中适合电视的播放设置"
+            subtitle: "控制画面氛围与启动声音"
         ) {
             VStack(alignment: .leading, spacing: TVDesign.controlSpacing) {
                 HStack(spacing: TVDesign.controlSpacing) {

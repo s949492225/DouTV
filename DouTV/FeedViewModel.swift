@@ -117,6 +117,9 @@ final class FeedViewModel: ObservableObject {
     private var searchRequestGeneration = 0
     private var commentEmojisLoaded = false
     private var loadedDanmakuItemID: String?
+    private var commentsItemID: String?
+    private var commentMemory: [String: [CommentItem]] = [:]
+    private var commentMemoryOrder: [String] = []
     private var libraryCursors: [DouyinLibraryKind: String] = [:]
     private var libraryHasMore: [DouyinLibraryKind: Bool] = [:]
     private var cacheScope = "guest"
@@ -234,6 +237,7 @@ final class FeedViewModel: ObservableObject {
 
     var current: FeedItem? { sequence.current }
     var currentIndex: Int? { sequence.currentIndex }
+    var currentAccountCacheScope: String { cacheScope }
     var controlsVisible: Bool { playerState.controlsVisible }
     var isPlaying: Bool { playback.isPlaying }
     var isFeedContentVisible: Bool {
@@ -483,6 +487,11 @@ final class FeedViewModel: ObservableObject {
         markRead: Bool = false
     ) async throws -> DouyinNoticePage {
         if usesFixture {
+            if ProcessInfo.processInfo.environment[
+                "DOUTV_UI_NOTICES_ERROR"
+            ] == "1" {
+                throw DouyinClientError.network("测试消息暂时不可用")
+            }
             let item = current ?? TVDemoData.items[0]
             let fixtures = [
                 DouyinNoticeItem(
@@ -858,6 +867,7 @@ final class FeedViewModel: ObservableObject {
 
     func clearMediaCache() {
         URLCache.shared.removeAllCachedResponses()
+        TVImageCache.shared.clear()
         cacheBytes = 0
         showToast("媒体缓存已清除")
     }
@@ -1047,21 +1057,60 @@ final class FeedViewModel: ObservableObject {
 
     func loadComments() async {
         guard let item = current, !commentsLoading else { return }
-        translatedComments.removeAll()
-        translationErrors.removeAll()
-        commentActionErrors.removeAll()
-        commentLikeOverrides.removeAll()
+        let itemID = item.id
+        let cacheKey = commentMemoryKey(itemID)
+        if commentsItemID != cacheKey {
+            commentsItemID = cacheKey
+            comments = []
+            translatedComments.removeAll()
+            translationErrors.removeAll()
+            commentActionErrors.removeAll()
+            commentLikeOverrides.removeAll()
+        }
+        let cached = commentMemory[cacheKey]
+        if let cached {
+            comments = cached
+        }
         if usesFixture {
             comments = Self.fixtureComments
+            rememberComments(cacheKey)
             return
         }
         commentsLoading = true
         defer { commentsLoading = false }
         do {
-            comments = try await client.fetchComments(item).items
+            let loaded = try await client.fetchComments(item).items
+            guard current?.id == itemID else { return }
+            comments = loaded
+            rememberComments(cacheKey)
         } catch {
-            comments = []
-            showToast("评论加载失败：\(error.localizedDescription)")
+            guard current?.id == itemID else { return }
+            if cached == nil {
+                comments = []
+            }
+            showToast(
+                cached == nil
+                    ? "评论加载失败：\(error.localizedDescription)"
+                    : "评论刷新失败，继续显示上次内容"
+            )
+        }
+    }
+
+    private func commentMemoryKey(_ itemID: String) -> String {
+        "\(cacheScope)|\(itemID)"
+    }
+
+    private func rememberComments(_ cacheKey: String) {
+        guard !comments.isEmpty else {
+            commentMemory[cacheKey] = nil
+            commentMemoryOrder.removeAll { $0 == cacheKey }
+            return
+        }
+        commentMemory[cacheKey] = comments
+        commentMemoryOrder.removeAll { $0 == cacheKey }
+        commentMemoryOrder.append(cacheKey)
+        while commentMemoryOrder.count > 20 {
+            commentMemory[commentMemoryOrder.removeFirst()] = nil
         }
     }
 
@@ -1127,6 +1176,9 @@ final class FeedViewModel: ObservableObject {
         if usesFixture {
             comments.removeAll { $0.id == comment.id }
             commentLikeOverrides[comment.id] = nil
+            if let current {
+                rememberComments(commentMemoryKey(current.id))
+            }
             showToast("评论已删除")
             return true
         }
@@ -1134,6 +1186,7 @@ final class FeedViewModel: ObservableObject {
             try await client.deleteComment(comment, on: item)
             comments.removeAll { $0.id == comment.id }
             commentLikeOverrides[comment.id] = nil
+            rememberComments(commentMemoryKey(item.id))
             showToast("评论已删除")
             return true
         } catch {
@@ -1324,6 +1377,7 @@ final class FeedViewModel: ObservableObject {
             ) {
                 if insertAsTopLevel {
                     comments.insert(posted, at: 0)
+                    rememberComments(commentMemoryKey(item.id))
                 }
             } else {
                 await loadComments()

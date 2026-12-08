@@ -24,6 +24,31 @@ private func bitmap(_ relativePath: String) -> NSBitmapImageRep {
     return image
 }
 
+private func verifyNoStaticLayerEffects() {
+    for stackName in ["App Icon.imagestack", "App Icon - App Store.imagestack"] {
+        let stackURL = bundle.appendingPathComponent(stackName)
+        let contentsURL = stackURL.appendingPathComponent("Contents.json")
+        guard
+            let data = try? Data(contentsOf: contentsURL),
+            let object = try? JSONSerialization.jsonObject(with: data)
+                as? [String: Any],
+            let layers = object["layers"] as? [[String: Any]]
+        else {
+            fail("invalid \(stackName) layer manifest")
+        }
+        guard layers.count == 2 else {
+            fail("\(stackName) must use exactly back+front layers")
+        }
+        guard !FileManager.default.fileExists(
+            atPath: stackURL
+                .appendingPathComponent("Middle.imagestacklayer")
+                .path
+        ) else {
+            fail("\(stackName) retains an empty middle layer")
+        }
+    }
+}
+
 private func alphaBoundingBox(_ image: NSBitmapImageRep) -> NSRect {
     var minX = image.pixelsWide
     var minY = image.pixelsHigh
@@ -87,6 +112,8 @@ private func verifyTransparentFront(
         fail("wordmark height ratio \(heightRatio) in \(relativePath)")
     }
 }
+
+verifyNoStaticLayerEffects()
 
 verifyTransparentFront(
     "App Icon.imagestack/Front.imagestacklayer/Content.imageset/Front-400x240.png",

@@ -32,8 +32,11 @@ final class PlaybackController: ObservableObject {
     private var loadedFeedItem: FeedItem?
     private var loadedPlaybackURL: URL?
     private var loadedLiveRoom: DouyinLiveRoom?
+    private var liveFallbackURLs: [URL] = []
+    private var liveStartupTask: Task<Void, Never>?
     private var preparedPlayers: [String: PreparedPlayback] = [:]
     private var memoryWarningCancellable: AnyCancellable?
+    private var thermalStateCancellable: AnyCancellable?
     private var holdRestoreRate: Float?
     private var holdWasPlaying = false
     private var reverseHoldTask: Task<Void, Never>?
@@ -45,6 +48,7 @@ final class PlaybackController: ObservableObject {
         let source: PlaybackSource
         let player: AVPlayer
         let preparedAt: Date
+        let retryCount: Int
         var observation: NSKeyValueObservation?
     }
 
@@ -70,9 +74,19 @@ final class PlaybackController: ObservableObject {
                 self?.cancelPreloading()
             }
         }
+        thermalStateCancellable = NotificationCenter.default.publisher(
+            for: ProcessInfo.thermalStateDidChangeNotification
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.trimPreparedPlayers(preferring: [])
+            }
+        }
     }
 
     isolated deinit {
+        liveStartupTask?.cancel()
         clearPreparedPlayers()
         if let activeTimeObserver {
             player.removeTimeObserver(activeTimeObserver)
@@ -92,6 +106,9 @@ final class PlaybackController: ObservableObject {
         reusePreparedItem: Bool = false,
         restartPreparedItem: Bool = false
     ) {
+        liveStartupTask?.cancel()
+        liveStartupTask = nil
+        liveFallbackURLs = []
         let outgoingVideo = currentVideoItem()
         detachActivePlayerObservers()
         player.pause()
@@ -212,6 +229,7 @@ final class PlaybackController: ObservableObject {
         excluding currentSource: PlaybackSource
     ) {
         guard
+            maximumPreparedPlayers > 0,
             let source,
             source != currentSource,
             source.url.host != "example.invalid"
@@ -231,7 +249,12 @@ final class PlaybackController: ObservableObject {
             source: source,
             player: nextPlayer,
             preparedAt: Date(),
-            observation: observePreparedReadiness(of: nextPlayer)
+            retryCount: 0,
+            observation: observePreparedReadiness(
+                of: nextPlayer,
+                source: source,
+                retryCount: 0
+            )
         )
     }
 
@@ -247,7 +270,12 @@ final class PlaybackController: ObservableObject {
             source: current.source,
             player: current.player,
             preparedAt: Date(),
-            observation: observePreparedReadiness(of: current.player)
+            retryCount: 0,
+            observation: observePreparedReadiness(
+                of: current.player,
+                source: current.source,
+                retryCount: 0
+            )
         )
     }
 
@@ -274,23 +302,75 @@ final class PlaybackController: ObservableObject {
     }
 
     private func observePreparedReadiness(
-        of player: AVPlayer
+        of player: AVPlayer,
+        source: PlaybackSource,
+        retryCount: Int
     ) -> NSKeyValueObservation? {
         guard let item = player.currentItem else { return nil }
         let observation = item.observe(
             \.status,
             options: [.initial, .new]
-        ) { [weak player] item, _ in
-            guard item.status == .readyToPlay else { return }
-            player?.preroll(atRate: 1) { _ in }
+        ) { [weak self, weak player] item, _ in
+            Task { @MainActor [weak self, weak player] in
+                guard
+                    let self,
+                    let player,
+                    self.preparedPlayers[source.itemID]?.player === player
+                else {
+                    return
+                }
+                if item.status == .readyToPlay {
+                    player.preroll(atRate: 1) { _ in }
+                } else if item.status == .failed {
+                    self.retryPreparedPlayer(
+                        source,
+                        previousRetryCount: retryCount
+                    )
+                }
+            }
         }
         return observation
     }
 
+    private func retryPreparedPlayer(
+        _ source: PlaybackSource,
+        previousRetryCount: Int
+    ) {
+        guard
+            previousRetryCount < 1,
+            maximumPreparedPlayers > 0,
+            preparedPlayers[source.itemID]?.source == source
+        else {
+            return
+        }
+        discardPreparedPlayer(forItemID: source.itemID)
+        let player = makeVideoPlayer(
+            source: source,
+            preferredForwardBufferDuration: 12,
+            muted: true
+        )
+        let retryCount = previousRetryCount + 1
+        preparedPlayers[source.itemID] = PreparedPlayback(
+            source: source,
+            player: player,
+            preparedAt: Date(),
+            retryCount: retryCount,
+            observation: observePreparedReadiness(
+                of: player,
+                source: source,
+                retryCount: retryCount
+            )
+        )
+    }
+
     private func trimPreparedPlayers(
         preferring sources: [PlaybackSource],
-        maximumCount: Int = 2
+        maximumCount: Int? = nil
     ) {
+        let maximumCount = min(
+            maximumCount ?? maximumPreparedPlayers,
+            maximumPreparedPlayers
+        )
         var keptItemIDs: [String] = []
         for source in sources
         where keptItemIDs.count < maximumCount {
@@ -342,6 +422,17 @@ final class PlaybackController: ObservableObject {
             prepared.player.replaceCurrentItem(with: nil)
         }
         preparedPlayers.removeAll()
+    }
+
+    private var maximumPreparedPlayers: Int {
+        switch ProcessInfo.processInfo.thermalState {
+        case .critical:
+            return 0
+        case .serious:
+            return 1
+        default:
+            return 2
+        }
     }
 
     func cancelPreloading() {
@@ -454,6 +545,9 @@ final class PlaybackController: ObservableObject {
     }
 
     func loadLive(_ room: DouyinLiveRoom, autoplay: Bool = true) {
+        liveStartupTask?.cancel()
+        liveStartupTask = nil
+        liveFallbackURLs = []
         clearPreparedPlayers()
         detachActivePlayerObservers()
         player.pause()
@@ -470,7 +564,8 @@ final class PlaybackController: ObservableObject {
         hasReadyMedia = false
         playbackError = nil
         loadStartedAt = nil
-        guard let url = room.bestHLS else {
+        let urls = room.orderedHLSURLs
+        guard let url = urls.first else {
             replaceActivePlayer(with: AVPlayer())
             isPlaying = false
             return
@@ -482,7 +577,14 @@ final class PlaybackController: ObservableObject {
             hasReadyMedia = true
             return
         }
-        let headers = DouyinLivePlaybackHeaders.values(webRID: room.webRID)
+        liveFallbackURLs = Array(urls.dropFirst())
+        startLiveSource(url, autoplay: autoplay)
+    }
+
+    private func startLiveSource(_ url: URL, autoplay: Bool) {
+        let headers = DouyinLivePlaybackHeaders.values(
+            webRID: loadedLiveRoom?.webRID ?? ""
+        )
         let asset = AVURLAsset(
             url: url,
             options: ["AVURLAssetHTTPHeaderFieldsKey": headers]
@@ -500,6 +602,43 @@ final class PlaybackController: ObservableObject {
             player.play()
             isPlaying = true
         }
+        armLiveStartupTimeout(item: playerItem)
+    }
+
+    private func armLiveStartupTimeout(item: AVPlayerItem) {
+        liveStartupTask?.cancel()
+        liveStartupTask = Task { [weak self, weak item] in
+            try? await Task.sleep(for: .seconds(8))
+            guard
+                !Task.isCancelled,
+                let self,
+                let item,
+                self.loadedLiveRoom != nil,
+                self.player.currentItem === item,
+                !self.hasReadyMedia,
+                self.playbackError == nil
+            else {
+                return
+            }
+            if !self.playNextLiveFallback() {
+                self.hasReadyMedia = false
+                self.isBuffering = false
+                self.playbackError = "直播线路连接超时，请重新连接"
+            }
+        }
+    }
+
+    @discardableResult
+    private func playNextLiveFallback() -> Bool {
+        guard !liveFallbackURLs.isEmpty else { return false }
+        liveStartupTask?.cancel()
+        liveStartupTask = nil
+        playbackError = nil
+        hasReadyMedia = false
+        isBuffering = true
+        let next = liveFallbackURLs.removeFirst()
+        startLiveSource(next, autoplay: true)
+        return true
     }
 
     func togglePlayback() {
@@ -585,11 +724,16 @@ final class PlaybackController: ObservableObject {
                 if item.status == .failed {
                     self.hasReadyMedia = false
                     if self.loadedLiveRoom != nil {
-                        self.playbackError = "直播线路暂时无法播放，请重试"
+                        if !self.playNextLiveFallback() {
+                            self.isBuffering = false
+                            self.playbackError = "直播线路暂时无法播放，请重试"
+                        }
                     } else {
                         self.playbackError = item.error?.localizedDescription ?? "视频加载失败"
                     }
                 } else if item.status == .readyToPlay {
+                    self.liveStartupTask?.cancel()
+                    self.liveStartupTask = nil
                     self.hasReadyMedia = true
                     self.playbackError = nil
                     if item.preferredForwardBufferDuration != 12 {

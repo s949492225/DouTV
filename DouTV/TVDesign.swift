@@ -1,4 +1,6 @@
 import CoreImage.CIFilterBuiltins
+import CryptoKit
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -79,25 +81,29 @@ enum TVDesign {
 struct TVRemoteImage<Placeholder: View>: View {
     let url: URL?
     let contentMode: ContentMode
+    let maxPixel: Int
     let loadedAccessibilityIdentifier: String?
     let placeholder: () -> Placeholder
+    @State private var image: UIImage?
 
     init(
         url: URL?,
         contentMode: ContentMode = .fill,
+        maxPixel: Int = 1_600,
         loadedAccessibilityIdentifier: String? = nil,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
         self.url = url
         self.contentMode = contentMode
+        self.maxPixel = maxPixel
         self.loadedAccessibilityIdentifier = loadedAccessibilityIdentifier
         self.placeholder = placeholder
     }
 
     var body: some View {
-        AsyncImage(url: url) { phase in
-            if let image = phase.image {
-                image
+        ZStack {
+            if let image {
+                Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
                     .accessibilityIdentifier(loadedAccessibilityIdentifier ?? "")
@@ -105,6 +111,274 @@ struct TVRemoteImage<Placeholder: View>: View {
                 placeholder()
             }
         }
+        .task(id: url.map {
+            "\($0.absoluteString)#\(maxPixel)"
+        } ?? "none") {
+            image = nil
+            guard let url, ["http", "https"].contains(
+                url.scheme?.lowercased() ?? ""
+            ) else {
+                return
+            }
+            image = await TVImageCache.shared.load(
+                url,
+                maxPixel: maxPixel
+            )
+        }
+    }
+}
+
+@MainActor
+final class TVImageCache {
+    static let shared = TVImageCache()
+
+    private let memory = NSCache<NSString, UIImage>()
+    private let diskDirectory: URL
+    private let io = DispatchQueue(
+        label: "app.doutv.image-cache",
+        qos: .utility
+    )
+    private var inflight: [
+        TVImageRequest: Task<UIImage?, Never>
+    ] = [:]
+    private var sourceTasks: [URL: Task<Data?, Never>] = [:]
+
+    private init() {
+        memory.countLimit = 300
+        memory.totalCostLimit = 128 * 1024 * 1024
+        diskDirectory = FileManager.default.urls(
+            for: .cachesDirectory,
+            in: .userDomainMask
+        )[0].appendingPathComponent(
+            "doutv-image-cache",
+            isDirectory: true
+        )
+        try? FileManager.default.createDirectory(
+            at: diskDirectory,
+            withIntermediateDirectories: true
+        )
+        trimDiskCache()
+    }
+
+    func load(
+        _ url: URL,
+        maxPixel: Int
+    ) async -> UIImage? {
+        let request = TVImageRequest(
+            url: url,
+            maxPixel: max(160, maxPixel)
+        )
+        let key = request.memoryKey
+        if let cached = memory.object(forKey: key) {
+            return cached
+        }
+        if let running = inflight[request] {
+            return await running.value
+        }
+
+        let task = Task { [weak self] () -> UIImage? in
+            guard
+                let self,
+                let data = await self.sourceData(request.url),
+                !Task.isCancelled
+            else {
+                return nil
+            }
+            return await Task.detached(priority: .utility) {
+                Self.decode(data, maxPixel: request.maxPixel)
+            }.value
+        }
+        inflight[request] = task
+        let image = await task.value
+        inflight[request] = nil
+        if let image {
+            memory.setObject(
+                image,
+                forKey: key,
+                cost: Self.cost(of: image)
+            )
+        }
+        return image
+    }
+
+    func clear() {
+        memory.removeAllObjects()
+        for task in inflight.values {
+            task.cancel()
+        }
+        inflight.removeAll()
+        for task in sourceTasks.values {
+            task.cancel()
+        }
+        sourceTasks.removeAll()
+        let directory = diskDirectory
+        io.async {
+            let fileManager = FileManager.default
+            guard let files = try? fileManager.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: nil
+            ) else {
+                return
+            }
+            for file in files {
+                try? fileManager.removeItem(at: file)
+            }
+        }
+    }
+
+    private func sourceData(_ url: URL) async -> Data? {
+        if let running = sourceTasks[url] {
+            return await running.value
+        }
+        let destination = diskPath(for: url)
+        let task = Task {
+            var data = await Self.read(destination)
+            if data == nil {
+                data = await Self.download(url)
+                if let data, !Task.isCancelled {
+                    let target = destination
+                    let queue = io
+                    queue.async {
+                        try? data.write(to: target, options: .atomic)
+                    }
+                }
+            }
+            return data
+        }
+        sourceTasks[url] = task
+        let data = await task.value
+        sourceTasks[url] = nil
+        return data
+    }
+
+    private func diskPath(for url: URL) -> URL {
+        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+        let name = digest.map {
+            String(format: "%02x", $0)
+        }.joined()
+        return diskDirectory.appendingPathComponent(name)
+    }
+
+    private func trimDiskCache() {
+        let directory = diskDirectory
+        io.async {
+            let fileManager = FileManager.default
+            let keys: [URLResourceKey] = [
+                .contentModificationDateKey,
+                .fileSizeKey
+            ]
+            guard let files = try? fileManager.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: keys,
+                options: .skipsHiddenFiles
+            ) else {
+                return
+            }
+            var entries: [(URL, Int, Date)] = []
+            var total = 0
+            for file in files {
+                guard
+                    let values = try? file.resourceValues(
+                        forKeys: Set(keys)
+                    ),
+                    let size = values.fileSize
+                else {
+                    continue
+                }
+                entries.append(
+                    (
+                        file,
+                        size,
+                        values.contentModificationDate ?? .distantPast
+                    )
+                )
+                total += size
+            }
+            let limit = 256 * 1024 * 1024
+            guard total > limit else { return }
+            let target = limit * 4 / 5
+            for (url, size, _) in entries.sorted(by: {
+                $0.2 < $1.2
+            }) {
+                guard total > target else { break }
+                try? fileManager.removeItem(at: url)
+                total -= size
+            }
+        }
+    }
+
+    nonisolated private static func read(_ url: URL) async -> Data? {
+        await Task.detached(priority: .utility) {
+            try? Data(contentsOf: url)
+        }.value
+    }
+
+    nonisolated private static func download(
+        _ url: URL
+    ) async -> Data? {
+        var request = URLRequest(
+            url: url,
+            cachePolicy: .returnCacheDataElseLoad,
+            timeoutInterval: 20
+        )
+        request.setValue(
+            "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            forHTTPHeaderField: "Accept"
+        )
+        guard
+            let (data, response) = try? await URLSession.shared.data(
+                for: request
+            ),
+            (response as? HTTPURLResponse)?.statusCode == 200,
+            !data.isEmpty
+        else {
+            return nil
+        }
+        return data
+    }
+
+    nonisolated private static func decode(
+        _ data: Data,
+        maxPixel: Int
+    ) -> UIImage? {
+        let sourceOptions = [
+            kCGImageSourceShouldCache: false
+        ] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(
+            data as CFData,
+            sourceOptions
+        ) else {
+            return nil
+        }
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel
+        ] as CFDictionary
+        guard let image = CGImageSourceCreateThumbnailAtIndex(
+            source,
+            0,
+            options
+        ) else {
+            return nil
+        }
+        return UIImage(cgImage: image)
+    }
+
+    nonisolated private static func cost(of image: UIImage) -> Int {
+        image.cgImage.map {
+            $0.bytesPerRow * $0.height
+        } ?? 0
+    }
+}
+
+private struct TVImageRequest: Hashable, Sendable {
+    let url: URL
+    let maxPixel: Int
+
+    var memoryKey: NSString {
+        "\(url.absoluteString)#\(maxPixel)" as NSString
     }
 }
 

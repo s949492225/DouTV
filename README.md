@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/screenshots/doutv-home-icon.png" width="220" alt="DouTV Apple TV 抖音客户端 Home Screen 图标">
+  <img src="docs/brand/app-icon.png" width="220" alt="DouTV Apple TV 抖音客户端图标">
 </p>
 
 # DouTV：Apple TV 版抖音

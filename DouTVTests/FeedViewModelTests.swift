@@ -33,6 +33,34 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertNil(TVQRCodeRenderer.image(for: ""))
     }
 
+    func testLiveRoomOrdersDistinctHLSFallbacks() {
+        let room = DouyinLiveRoom(
+            id: "live-fallback",
+            webRID: "fallback",
+            title: "Fallback",
+            owner: "Owner",
+            avatar: nil,
+            cover: nil,
+            viewers: "1",
+            likes: nil,
+            hls: [
+                "SD1": "https://cdn.example/sd1.m3u8",
+                "HD1": "https://cdn.example/hd1.m3u8",
+                "ORIGION": "https://cdn.example/origin.m3u8",
+                "BACKUP": "https://cdn.example/hd1.m3u8"
+            ]
+        )
+
+        XCTAssertEqual(
+            room.orderedHLSURLs.map(\.absoluteString),
+            [
+                "https://cdn.example/origin.m3u8",
+                "https://cdn.example/hd1.m3u8",
+                "https://cdn.example/sd1.m3u8"
+            ]
+        )
+    }
+
     func testLibraryCacheRecordRoundTripsNetworkSnapshot() throws {
         let item = TVDemoData.items[0]
         let record = CachedLibraryRecord(

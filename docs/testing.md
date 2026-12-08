@@ -25,6 +25,7 @@ The default workflow is change-scoped. A small UI module change must not rebuild
 | Feed paging and playback-chrome visibility | `scripts/test-tv-scope.sh tv-feed-chrome-ui` |
 | Search layout, keyboard flow, and hot results | `scripts/test-tv-scope.sh tv-search-ui` |
 | Comments and live-chat panel geometry | `scripts/test-tv-scope.sh tv-shared-panel-ui` |
+| Messages empty-state recovery focus | `scripts/test-tv-scope.sh tv-messages-ui` |
 | Live browser/player/footer/chat | `scripts/test-tv-scope.sh tv-live-ui` |
 | Shared frosted dialog shell | `scripts/test-tv-scope.sh tv-dialog-ui` |
 | Login, comments, settings, About | `scripts/test-tv-scope.sh tv-modal-ui` |

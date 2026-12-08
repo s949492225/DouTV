@@ -427,6 +427,38 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    func testMessagesRetryOwnsFocusWhenGuest() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_NOTICES_ERROR"] = "1"
+        app.launch()
+
+        enterVideo()
+        openSidebar()
+        for _ in 0..<3 {
+            press(.down)
+            pause()
+        }
+        press(.select)
+
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.messages.screen"]
+                .waitForExistence(timeout: 5)
+        )
+        let retry = app.buttons["doutv.notices.retry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilFocused(retry, timeout: 3))
+
+        press(.menu)
+        pause(0.6)
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(
+            app.buttons["doutv.navigation.消息"]
+                .waitForExistence(timeout: 3)
+        )
+    }
+
+    @MainActor
     func testCommentPhoneContinuationClosesOnlyQRCodeLayer() {
         let comments = app.buttons["doutv.action.comments"]
         XCTAssertTrue(comments.waitForExistence(timeout: 8))

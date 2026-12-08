@@ -669,25 +669,22 @@ private struct TVLiveRoomCard: View {
 
     @ViewBuilder
     private var cover: some View {
-        AsyncImage(url: room.cover.flatMap(URL.init(string:))) { phase in
-            if let image = phase.image {
-                image
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.13, green: 0.18, blue: 0.24),
-                        Color(red: 0.05, green: 0.06, blue: 0.09)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .overlay {
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 52, weight: .light))
-                        .foregroundStyle(.white.opacity(0.4))
-                }
+        TVRemoteImage(
+            url: room.cover.flatMap(URL.init(string:)),
+            maxPixel: 960
+        ) {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.13, green: 0.18, blue: 0.24),
+                    Color(red: 0.05, green: 0.06, blue: 0.09)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .overlay {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .font(.system(size: 52, weight: .light))
+                    .foregroundStyle(.white.opacity(0.4))
             }
         }
     }

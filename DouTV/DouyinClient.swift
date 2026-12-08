@@ -313,12 +313,14 @@ private actor DouyinSearchRequestGate {
     private let spacing: TimeInterval = 1.2
     private var nextRequestAt = Date.distantPast
 
-    func waitForTurn() async {
+    func waitForTurn() async throws {
         let slot = max(Date(), nextRequestAt)
         nextRequestAt = slot.addingTimeInterval(spacing)
         let delay = slot.timeIntervalSinceNow
-        guard delay > 0 else { return }
-        try? await Task.sleep(for: .seconds(delay))
+        if delay > 0 {
+            try await Task.sleep(for: .seconds(delay))
+        }
+        try Task.checkCancellation()
     }
 }
 
@@ -814,7 +816,7 @@ final class DouyinClient: ObservableObject {
         try await prepare()
         var lastError: Error?
         do {
-            await searchRequestGate.waitForTurn()
+            try await searchRequestGate.waitForTurn()
             let data = try await scriptEngine.run(
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.search,
@@ -845,7 +847,7 @@ final class DouyinClient: ObservableObject {
             lastError = error
         }
         do {
-            await searchRequestGate.waitForTurn()
+            try await searchRequestGate.waitForTurn()
             return try await searchUsingWebKitFallback(
                 keyword: keyword,
                 cursor: cursor
@@ -899,7 +901,7 @@ final class DouyinClient: ObservableObject {
         try await prepare()
         var lastError: Error?
         do {
-            await searchRequestGate.waitForTurn()
+            try await searchRequestGate.waitForTurn()
             let data = try await scriptEngine.run(
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.searchUsers,
@@ -940,7 +942,7 @@ final class DouyinClient: ObservableObject {
             lastError = error
         }
         do {
-            await searchRequestGate.waitForTurn()
+            try await searchRequestGate.waitForTurn()
             let data = try await webKitRead(
                 pageURL: searchPageURL(keyword: keyword, scope: .users),
                 cookies: sessionCookies,
@@ -989,7 +991,7 @@ final class DouyinClient: ObservableObject {
         try await prepare()
         var lastError: Error?
         do {
-            await searchRequestGate.waitForTurn()
+            try await searchRequestGate.waitForTurn()
             let data = try await scriptEngine.run(
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.searchLive,
@@ -1030,7 +1032,7 @@ final class DouyinClient: ObservableObject {
             lastError = error
         }
         do {
-            await searchRequestGate.waitForTurn()
+            try await searchRequestGate.waitForTurn()
             let data = try await webKitRead(
                 pageURL: searchPageURL(keyword: keyword, scope: .live),
                 cookies: sessionCookies,
@@ -1109,7 +1111,7 @@ final class DouyinClient: ObservableObject {
         var lastError: Error?
         for attempt in 0...retryDelays.count {
             if attempt > 0 {
-                try? await Task.sleep(for: retryDelays[attempt - 1])
+                try await Task.sleep(for: retryDelays[attempt - 1])
                 try Task.checkCancellation()
                 #if DEBUG
                 print("DOUTV_SEARCH retry=\(attempt) reason=verify_check")
@@ -2740,52 +2742,93 @@ final class DouyinClient: ObservableObject {
             }
         }
 
-        do {
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                throw DouyinClientError.malformedResponse
+        let isRead = method.uppercased() == "GET"
+        let attempts = isRead ? 2 : 1
+        for attempt in 0..<attempts {
+            do {
+                let (data, response) = try await session.data(for: request)
+                guard let http = response as? HTTPURLResponse else {
+                    throw DouyinClientError.malformedResponse
+                }
+                sessionCookies.merge(http)
+                refreshAuthState()
+                loadError = nil
+                recordLatency(
+                    transport: "urlsession",
+                    method: method,
+                    path: url.path,
+                    statusCode: http.statusCode,
+                    startedAt: startedAt
+                )
+                if isRead,
+                   attempt + 1 < attempts,
+                   Self.retryableReadStatus(http.statusCode) {
+                    try await Task.sleep(for: .milliseconds(350))
+                    continue
+                }
+                return (data, http)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as DouyinClientError {
+                recordLatency(
+                    transport: "urlsession",
+                    method: method,
+                    path: url.path,
+                    statusCode: nil,
+                    startedAt: startedAt
+                )
+                loadError = error.localizedDescription
+                throw error
+            } catch let error as URLError {
+                recordLatency(
+                    transport: "urlsession",
+                    method: method,
+                    path: url.path,
+                    statusCode: nil,
+                    startedAt: startedAt
+                )
+                let mapped: DouyinClientError
+                if error.code == .timedOut {
+                    mapped = .timeout
+                } else {
+                    mapped = .network(error.localizedDescription)
+                }
+                if isRead,
+                   attempt + 1 < attempts,
+                   Self.retryableReadError(error) {
+                    try await Task.sleep(for: .milliseconds(350))
+                    continue
+                }
+                loadError = mapped.localizedDescription
+                throw mapped
+            } catch {
+                recordLatency(
+                    transport: "urlsession",
+                    method: method,
+                    path: url.path,
+                    statusCode: nil,
+                    startedAt: startedAt
+                )
+                loadError = error.localizedDescription
+                throw DouyinClientError.network(
+                    error.localizedDescription
+                )
             }
-            sessionCookies.merge(http)
-            refreshAuthState()
-            loadError = nil
-            recordLatency(
-                transport: "urlsession",
-                method: method,
-                path: url.path,
-                statusCode: http.statusCode,
-                startedAt: startedAt
-            )
-            return (data, http)
-        } catch let error as DouyinClientError {
-            recordLatency(
-                transport: "urlsession",
-                method: method,
-                path: url.path,
-                statusCode: nil,
-                startedAt: startedAt
-            )
-            loadError = error.localizedDescription
-            throw error
-        } catch let error as URLError where error.code == .timedOut {
-            recordLatency(
-                transport: "urlsession",
-                method: method,
-                path: url.path,
-                statusCode: nil,
-                startedAt: startedAt
-            )
-            loadError = DouyinClientError.timeout.localizedDescription
-            throw DouyinClientError.timeout
-        } catch {
-            recordLatency(
-                transport: "urlsession",
-                method: method,
-                path: url.path,
-                statusCode: nil,
-                startedAt: startedAt
-            )
-            loadError = error.localizedDescription
-            throw DouyinClientError.network(error.localizedDescription)
+        }
+        throw DouyinClientError.network("请求重试后仍失败")
+    }
+
+    private static func retryableReadStatus(_ status: Int) -> Bool {
+        [408, 425, 429, 500, 502, 503, 504].contains(status)
+    }
+
+    private static func retryableReadError(_ error: URLError) -> Bool {
+        switch error.code {
+        case .timedOut, .networkConnectionLost,
+             .notConnectedToInternet, .cannotConnectToHost:
+            return true
+        default:
+            return false
         }
     }
 
@@ -3751,13 +3794,29 @@ struct DouyinLiveRoom: Identifiable, Decodable, Hashable {
         isFollowing = (try values.decodeIfPresent(Int.self, forKey: .ownerFollow) ?? 0) > 0
     }
 
-    var bestHLS: URL? {
-        for key in ["HD1", "FULL_HD1", "SD2", "SD1"] {
-            if let value = hls[key], let url = URL(string: value) {
-                return url
+    var orderedHLSURLs: [URL] {
+        let preferred = [
+            "ORIGION", "FULL_HD1", "HD1", "SD1", "SD2"
+        ]
+        let orderedKeys = preferred.filter(hls.keys.contains)
+            + hls.keys
+                .filter { !preferred.contains($0) }
+                .sorted()
+        var seen = Set<String>()
+        return orderedKeys.compactMap { key in
+            guard
+                let raw = hls[key],
+                let url = URL(string: raw),
+                seen.insert(url.absoluteString).inserted
+            else {
+                return nil
             }
+            return url
         }
-        return hls.values.first.flatMap(URL.init(string:))
+    }
+
+    var bestHLS: URL? {
+        orderedHLSURLs.first
     }
 
     func replacingHLS(_ streams: [String: String]) -> DouyinLiveRoom {

@@ -217,11 +217,6 @@ private func drawFront(in context: CGContext, size: CGSize) {
     let neck = CGRect(x: 185, y: 186, width: 30, height: 13)
     let base = CGRect(x: 151, y: 197, width: 98, height: 11)
 
-    context.setShadow(
-        offset: CGSize(width: 0, height: 10),
-        blur: 20,
-        color: rgb(0, 0, 0, 0.40)
-    )
     context.setFillColor(rgb(0.985, 0.975, 1.0))
     context.addPath(
         CGPath(
@@ -251,8 +246,6 @@ private func drawFront(in context: CGContext, size: CGSize) {
         )
     )
     context.fillPath()
-    context.setShadow(offset: .zero, blur: 0, color: nil)
-
     context.setBlendMode(.clear)
     context.addPath(
         CGPath(
@@ -436,14 +429,13 @@ private func generateIconStack(named stackName: String, variants: [Variant]) thr
             "info": ["author": "xcode", "version": 1],
             "layers": [
                 ["filename": "Front.imagestacklayer"],
-                ["filename": "Middle.imagestacklayer"],
                 ["filename": "Back.imagestacklayer"]
             ]
         ],
         to: stackRoot.appendingPathComponent("Contents.json")
     )
 
-    for layer in [Layer.front, .middle, .back] {
+    for layer in [Layer.front, .back] {
         let layerRoot = stackRoot.appendingPathComponent(
             "\(layer.rawValue).imagestacklayer",
             isDirectory: true

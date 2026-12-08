@@ -25,6 +25,7 @@ Scopes:
   tv-feed-chrome-ui   Feed paging, sidebar, and playback-chrome visibility
   tv-search-ui        Search page layout, keyboard flow, and hot results
   tv-shared-panel-ui  Comments and live-chat trailing panel geometry
+  tv-messages-ui      Messages empty-state recovery focus
   tv-live-ui          Live browser, player, footer, and chat
   tv-dialog-ui        Shared frosted dialog shell
   tv-modal-ui         Login, comments, settings, and About presentations
@@ -173,6 +174,10 @@ case "$scope" in
         run_tv_tests \
             "DouTVUITests/DouTVUITests/testCommentsUseFocusableTVPanel" \
             "DouTVUITests/DouTVUITests/testLiveBrowserPlayerAndContentFooterUseSeparateFocus"
+        ;;
+    tv-messages-ui)
+        run_tv_tests \
+            "DouTVUITests/DouTVUITests/testMessagesRetryOwnsFocusWhenGuest"
         ;;
     tv-search-ui)
         run_tv_tests \
