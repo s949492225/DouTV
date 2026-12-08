@@ -632,6 +632,7 @@ final class JavaScriptBridgeTests: XCTestCase {
             requestHandler: { request in
                 XCTAssertTrue(request.path.hasPrefix("/aweme/v1/web/notice/?"))
                 XCTAssertTrue(request.path.contains("notice_group=700"))
+                XCTAssertTrue(request.path.contains("is_mark_read=0"))
                 return DouyinJSResponse(
                     status: 200,
                     body: fixture,

@@ -1300,15 +1300,18 @@ enum DouyinScripts {
     if (typeof dtrait === 'string' && dtrait) {
       protectedHeaders['x-tt-session-dtrait'] = dtrait;
     }
+    const noticeGroup = typeof group === 'undefined' ? '700' : group;
+    const noticeMaxTime = typeof maxTime === 'undefined' ? 0 : maxTime;
+    const noticeMarkRead = typeof markRead === 'undefined' ? '0' : markRead;
     const response = await req(
       'GET',
       '/aweme/v1/web/notice/?' + q({
         is_new_notice: '1',
-        is_mark_read: markRead,
+        is_mark_read: noticeMarkRead,
         count: '10',
-        notice_group: group,
+        notice_group: noticeGroup,
         min_time: '0',
-        max_time: String(maxTime || 0)
+        max_time: String(noticeMaxTime || 0)
       }),
       null,
       protectedHeaders
@@ -1318,7 +1321,7 @@ enum DouyinScripts {
       return JSON.stringify({
         status: response.t.trim() ? response.s : 403,
         items: [],
-        maxTime: maxTime || 0,
+        maxTime: noticeMaxTime || 0,
         hasMore: false,
         msg: '消息列表没有返回数据'
       });
@@ -1418,7 +1421,7 @@ enum DouyinScripts {
     return JSON.stringify({
       status: response.s,
       items: rows,
-      maxTime: decoded.max_time || maxTime || 0,
+      maxTime: decoded.max_time || noticeMaxTime || 0,
       hasMore: !!decoded.has_more,
       msg: decoded.status_msg || null
     });

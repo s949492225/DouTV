@@ -82,6 +82,7 @@ Apple 文档：
 - DEBUG 构建只输出不含作品 ID、Cookie、token 或 query 的 `[DouTV] playback-ready ms=…` 诊断，供真实网络首次加载与切换条目计时。
 - 推荐队列在剩余四条时提前取下一页，而不是等到只剩一条时才发起请求。
 - 视频详情、相关推荐、评论回复、翻译和弹幕等通用只读脚本复用 `/jingxuan` 页面上下文；只有作者主页、个人页和直播站才切换到各自的专用页面。这样避免视频详情页安全 SDK 未就绪时等待到超时。
+- 消息脚本在 Swift 参数缺省时使用 `notice_group=700`、`max_time=0`、`is_mark_read=0`，避免 JavaScriptCore 抛出未定义变量并保持只读默认行为。
 - WebKit 受保护只读请求补齐 `x-tt-argus`、`x-secsdk-csrf-token` 和可用的 session DTraits 头，调用方仍不能传入 Cookie 或任意主机。
 - 请求页会等待 `byted_acrawler` 存在且 XMLHttpRequest 已被页面安全 SDK 接管；只看到 fetch 钩子时不会把未签名的 XHR 读取当成可用环境。
 - 每次页面内读取遇到瞬时 `status < 0` 会按 600 ms、1.2 s 退避重试，最多三次；这与 DouDuo 页面桥的短重试策略一致。
