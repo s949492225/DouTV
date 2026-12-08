@@ -99,7 +99,7 @@ struct TVLivePlayerScreen: View {
         .animation(.easeInOut(duration: 0.22), value: footerVisible)
         .animation(.easeInOut(duration: 0.22), value: chatVisible)
         .overlay {
-            TVRemotePressObserver(
+            TVRemoteInputObserver(
                 isActive: true,
                 captureDirectionalPresses: {
                     focused == .player && !footerVisible && !chatVisible

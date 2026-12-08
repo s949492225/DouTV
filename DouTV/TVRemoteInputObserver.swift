@@ -1,12 +1,38 @@
 import SwiftUI
 import UIKit
 
-struct TVRemotePressObserver: UIViewRepresentable {
+struct TVRemoteInputObserver: UIViewRepresentable {
     let isActive: Bool
     let captureDirectionalPresses: () -> Bool
     let onDirectionBegan: (UIPress.PressType) -> Void
     let onHoldBegan: (UIPress.PressType) -> Void
     let onDirectionEnded: (UIPress.PressType, Bool) -> Void
+    let captureHorizontalPans: () -> Bool
+    let onHorizontalPanBegan: () -> Void
+    let onHorizontalPanChanged: (CGFloat) -> Void
+    let onHorizontalPanEnded: () -> Void
+
+    init(
+        isActive: Bool,
+        captureDirectionalPresses: @escaping () -> Bool,
+        onDirectionBegan: @escaping (UIPress.PressType) -> Void,
+        onHoldBegan: @escaping (UIPress.PressType) -> Void,
+        onDirectionEnded: @escaping (UIPress.PressType, Bool) -> Void,
+        captureHorizontalPans: @escaping () -> Bool = { false },
+        onHorizontalPanBegan: @escaping () -> Void = {},
+        onHorizontalPanChanged: @escaping (CGFloat) -> Void = { _ in },
+        onHorizontalPanEnded: @escaping () -> Void = {}
+    ) {
+        self.isActive = isActive
+        self.captureDirectionalPresses = captureDirectionalPresses
+        self.onDirectionBegan = onDirectionBegan
+        self.onHoldBegan = onHoldBegan
+        self.onDirectionEnded = onDirectionEnded
+        self.captureHorizontalPans = captureHorizontalPans
+        self.onHorizontalPanBegan = onHorizontalPanBegan
+        self.onHorizontalPanChanged = onHorizontalPanChanged
+        self.onHorizontalPanEnded = onHorizontalPanEnded
+    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -31,9 +57,20 @@ struct TVRemotePressObserver: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         private weak var window: UIWindow?
         private let recognizer = DirectionalPressGestureRecognizer()
+        private let panRecognizer = UIPanGestureRecognizer(
+            target: nil,
+            action: nil
+        )
 
         override init() {
             super.init()
+            panRecognizer.delegate = self
+            panRecognizer.cancelsTouchesInView = false
+            panRecognizer.delaysTouchesBegan = false
+            panRecognizer.addTarget(
+                self,
+                action: #selector(handleHorizontalPan(_:))
+            )
             recognizer.delegate = self
             recognizer.onDirectionBegan = { [weak self] type in
                 self?.onDirectionBegan?(type)
@@ -51,16 +88,28 @@ struct TVRemotePressObserver: UIViewRepresentable {
         private var onDirectionBegan: ((UIPress.PressType) -> Void)?
         private var onHoldBegan: ((UIPress.PressType) -> Void)?
         private var onDirectionEnded: ((UIPress.PressType, Bool) -> Void)?
+        private var captureHorizontalPans: (() -> Bool)?
+        private var onHorizontalPanBegan: (() -> Void)?
+        private var onHorizontalPanChanged: ((CGFloat) -> Void)?
+        private var onHorizontalPanEnded: (() -> Void)?
 
-        func update(from representable: TVRemotePressObserver) {
+        func update(from representable: TVRemoteInputObserver) {
             isActive = representable.isActive
             captureDirectionalPresses = representable.captureDirectionalPresses
             onDirectionBegan = representable.onDirectionBegan
             onHoldBegan = representable.onHoldBegan
             onDirectionEnded = representable.onDirectionEnded
+            captureHorizontalPans = representable.captureHorizontalPans
+            onHorizontalPanBegan = representable.onHorizontalPanBegan
+            onHorizontalPanChanged = representable.onHorizontalPanChanged
+            onHorizontalPanEnded = representable.onHorizontalPanEnded
             recognizer.shouldCapture = { [weak self] in
                 guard let self else { return false }
-                return self.isActive && (self.captureDirectionalPresses?() ?? false)
+                let panIsActive = self.panRecognizer.state == .began
+                    || self.panRecognizer.state == .changed
+                return self.isActive
+                    && !panIsActive
+                    && (self.captureDirectionalPresses?() ?? false)
             }
         }
 
@@ -70,12 +119,55 @@ struct TVRemotePressObserver: UIViewRepresentable {
             guard let window else { return }
             self.window = window
             window.addGestureRecognizer(recognizer)
+            window.addGestureRecognizer(panRecognizer)
         }
 
         func detach() {
             guard let window else { return }
             window.removeGestureRecognizer(recognizer)
+            window.removeGestureRecognizer(panRecognizer)
             self.window = nil
+        }
+
+        func gestureRecognizerShouldBegin(
+            _ gestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            guard gestureRecognizer === panRecognizer else { return true }
+            guard
+                isActive,
+                captureHorizontalPans?() ?? false,
+                let view = panRecognizer.view
+            else {
+                return false
+            }
+
+            let velocity = panRecognizer.velocity(in: view)
+            let translation = panRecognizer.translation(in: view)
+            let movement = abs(velocity.x) + abs(velocity.y) >= 1
+                ? velocity
+                : translation
+            guard max(abs(movement.x), abs(movement.y)) >= 2 else {
+                return false
+            }
+            return abs(movement.x) >= abs(movement.y) * 1.25
+        }
+
+        @objc private func handleHorizontalPan(
+            _ recognizer: UIPanGestureRecognizer
+        ) {
+            guard let view = recognizer.view else { return }
+            switch recognizer.state {
+            case .began:
+                onHorizontalPanBegan?()
+            case .changed:
+                onHorizontalPanChanged?(
+                    recognizer.translation(in: view).x
+                )
+            case .ended, .cancelled, .failed:
+                onHorizontalPanEnded?()
+            default:
+                break
+            }
         }
 
         func gestureRecognizer(

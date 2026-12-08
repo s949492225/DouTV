@@ -145,8 +145,8 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testRemotePlayTogglesPlaybackAndShowsState" \
             "DouTVUITests/DouTVUITests/testRemotePlayDoublePressRefreshesCurrentFeed" \
             "DouTVUITests/DouTVUITests/testHorizontalSeekKeepsCurrentVideo" \
-            "DouTVUITests/DouTVUITests/testVideoSelectOpensActionRailWithoutChangingPlayback" \
-            "DouTVUITests/DouTVUITests/testActionRailOwnsDirectionsAndReturnsToVideo" \
+            "DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback" \
+            "DouTVUITests/DouTVUITests/testProgressAndActionRailOwnDirectionsWithoutPaging" \
             "DouTVUITests/DouTVUITests/testLongHorizontalPressDoesNotChangeFocusOrVideo"
         ;;
     tv-shared-panel-ui)

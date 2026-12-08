@@ -16,8 +16,16 @@ final class FocusAndFormattingTests: XCTestCase {
         }
     }
 
-    func testActionRailKeepsHorizontalBoundariesAndExitsOnlyLeft() {
+    func testProgressAndActionRailFormAClosedFocusLoop() {
         let router = FocusRouter()
+        XCTAssertEqual(
+            router.move(from: .progress, direction: .up),
+            .author
+        )
+        XCTAssertEqual(
+            router.move(from: .progress, direction: .down),
+            .more
+        )
         XCTAssertEqual(
             router.move(from: .author, direction: .down),
             .like
@@ -28,11 +36,14 @@ final class FocusAndFormattingTests: XCTestCase {
         )
         XCTAssertEqual(
             router.move(from: .like, direction: .left),
-            .playback
+            .progress
         )
         XCTAssertNil(router.move(from: .playback, direction: .left))
         XCTAssertNil(router.move(from: .playback, direction: .right))
-        XCTAssertNil(router.move(from: .author, direction: .up))
+        XCTAssertEqual(
+            router.move(from: .author, direction: .up),
+            .progress
+        )
         XCTAssertNil(router.move(from: .author, direction: .right))
         XCTAssertEqual(
             router.move(from: .comments, direction: .down),
@@ -42,7 +53,10 @@ final class FocusAndFormattingTests: XCTestCase {
             router.move(from: .more, direction: .up),
             .comments
         )
-        XCTAssertNil(router.move(from: .more, direction: .down))
+        XCTAssertEqual(
+            router.move(from: .more, direction: .down),
+            .progress
+        )
         XCTAssertNil(router.move(from: .comments, direction: .right))
     }
 

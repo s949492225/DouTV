@@ -136,6 +136,16 @@ The full-screen dialog material is intentionally more opaque than a playback HUD
 
 The double-press refresh path clears the transient playback badge before starting the network request, so only the top refresh status remains visible.
 
+### Medium: the focused progress control did not yet match the Apple TV transport
+
+`playing-video.md > Best practices` asks a custom player to reference the system player so familiar transport expectations survive. tvOS XCTest also cannot synthesize a coordinate drag on the Siri Remote touch surface, which made the previous playback-control migration easy to leave under-specified.
+
+**Applied:** selecting the Shorts video now immediately focuses the bottom progress track instead of Author. The status/time row remains a separate non-focus surface. The focused track grows from 8 to 10 pt, gains a circular thumb, and uses a 2 pt white capsule outline with 12 pt horizontal and vertical track inset plus a restrained halo. This keeps the outline away from the track ends and mirrors the focused transport treatment associated with the Apple TV player.
+
+Focused progress accepts horizontal Siri Remote touch-surface panning through a horizontal-only `UIPanGestureRecognizer` in the window input bridge. The effective track width maps to the current duration, drag commits are throttled to 4 pt of movement, and the pending directional tap seek is cancelled when a pan begins. Directional left/right and hold-to-seek remain alternate input paths, so the gesture is not the only way to control playback. Up enters Author, Down enters More, and the action rail returns to progress without paging.
+
+`AVPlayerViewController` was evaluated as a replacement. Its native transport bar does provide remote scrubbing and pause, but it is not an extractable timeline control: enabling playback controls hands the control layer and focus to the system player. AVKit has no API to keep only the transport bar, make its timeline the initial focus, and preserve the Shorts vertical paging, custom focus loop, Menu stack, and hold-speed mapping. Retaining the custom transport is therefore a deliberate interaction trade-off, not a rejection of the native visual and behavioral reference.
+
 ### Medium: page spacing and alignment were uneven
 
 `layout.md > Visual hierarchy` says related items should be grouped and aligned, while unrelated groups need negative space. Several screens mixed centered headings, full-width controls, and tightly stacked groups without a stable module rhythm.
@@ -162,7 +172,7 @@ The reference app keeps application settings, the current-video action menu, mes
 
 **Applied:** Settings and About are standalone full-screen pages. Current-video controls, refresh, watch later, and not-interested now open from the right action rail’s More entry in a 560 pt trailing panel; sharing is intentionally omitted. Messages is a top-level destination. My follows the reference structure with left-aligned “获赞、关注、粉丝、作品,” six content-library tabs, and a responsive six-column grid. Search uses the reference text-tab hierarchy (“综合、视频、用户、直播”), two-column user rows, and portrait live cards. Messages and relationship lists use two TV columns. Comments remain single-column for reading.
 
-The progress track is 8 pt high with 16 pt separation from status/time labels and at least 28 pt from the lower metadata band. Module gaps remain at least 16 pt between controls and 28 pt between independent modules.
+The progress track is 8 pt high and 10 pt focused, with 16 pt separation from status/time labels and at least 28 pt from the lower metadata band. The focus capsule keeps 12 pt around the track ends and remains visually separate from the status row. Module gaps remain at least 16 pt between controls and 28 pt between independent modules.
 
 ## Craft notes
 
@@ -181,4 +191,4 @@ The progress track is 8 pt high with 16 pt separation from status/time labels an
 
 ## Platform notes
 
-tvOS-specific focus, Menu, page-up/down, and remote mappings are verified by `XCUIRemote` tests. The `apple-design` skill's reference library omits those platform sections, so future reviews must combine its accessibility, typography, color, input, live-video, and Liquid Glass guidance with [`tvos-design-spec.md`](tvos-design-spec.md).
+tvOS-specific focus, Menu, page-up/down, and directional remote mappings are verified by `XCUIRemote` tests. tvOS XCTest does not expose coordinate dragging for the Siri Remote touch surface, so touch-pan mapping has a Core unit test and the end-to-end gesture still requires a physical remote check. The `apple-design` skill's reference library omits those platform sections, so future reviews must combine its accessibility, typography, color, input, live-video, and Liquid Glass guidance with [`tvos-design-spec.md`](tvos-design-spec.md).

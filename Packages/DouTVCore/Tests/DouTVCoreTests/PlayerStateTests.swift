@@ -69,4 +69,31 @@ final class PlayerStateTests: XCTestCase {
         speed.advance()
         XCTAssertEqual(speed.value, 2)
     }
+
+    func testPlaybackScrubberMapsTrackTranslationToSeekDelta() {
+        XCTAssertEqual(
+            PlaybackScrubber.seekDelta(
+                horizontalTranslation: 300,
+                trackWidth: 1_800,
+                duration: 120
+            ),
+            20
+        )
+        XCTAssertEqual(
+            PlaybackScrubber.seekDelta(
+                horizontalTranslation: -150,
+                trackWidth: 1_800,
+                duration: 120
+            ),
+            -10
+        )
+        XCTAssertEqual(
+            PlaybackScrubber.seekDelta(
+                horizontalTranslation: 300,
+                trackWidth: 0,
+                duration: 120
+            ),
+            0
+        )
+    }
 }
