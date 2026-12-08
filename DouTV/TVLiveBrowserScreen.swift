@@ -50,40 +50,32 @@ struct TVLiveBrowserScreen: View {
                     .cover
                     .flatMap(URL.init(string:))
             )
+            TVPageGlassScaffold(
+                accessibilityIdentifier: "doutv.live.browser.page.surface"
+            ) {
+                ScrollView {
+                    VStack(
+                        alignment: .leading,
+                        spacing: TVDesign.pageSectionSpacing
+                    ) {
+                        browserHeader
 
-            Color.black.opacity(0.42)
-                .ignoresSafeArea()
-
-            LinearGradient(
-                colors: [
-                    Color.black.opacity(0.10),
-                    Color.black.opacity(0.32),
-                    Color.black.opacity(0.76)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: TVDesign.pageSectionSpacing) {
-                    browserHeader
-
-                    if model.liveRoomsLoading, model.liveRooms.isEmpty {
-                        loadingState
-                    } else if let message = model.channelMessage, model.liveRooms.isEmpty {
-                        errorState(message)
-                    } else if model.liveRooms.isEmpty {
-                        emptyState
-                    } else {
-                        featuredShelf
-                        allRoomsGrid
+                        if model.liveRoomsLoading, model.liveRooms.isEmpty {
+                            loadingState
+                        } else if let message = model.channelMessage, model.liveRooms.isEmpty {
+                            errorState(message)
+                        } else if model.liveRooms.isEmpty {
+                            emptyState
+                        } else {
+                            featuredShelf
+                            allRoomsGrid
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .tvPagePadding()
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .scrollIndicators(.hidden)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .scrollIndicators(.hidden)
         }
         .preferredColorScheme(.dark)
         .defaultFocus($focused, defaultFocus)
@@ -380,6 +372,7 @@ private struct TVLiveCardButtonBody: View {
                 radius: isFocused ? 22 : 10,
                 y: isFocused ? 0 : 6
             )
+            .focusEffectDisabled()
             .animation(.easeInOut(duration: 0.15), value: isFocused)
             .opacity(configuration.isPressed ? 0.82 : 1)
     }
@@ -406,12 +399,13 @@ private struct TVLiveSecondaryButtonBody: View {
                 in: Capsule()
             )
             .overlay {
-                Capsule().stroke(
+                Capsule().tvStrokeInside(
                     isFocused ? Color.white : Color.white.opacity(0.14),
                     lineWidth: isFocused ? 3 : 1
                 )
             }
             .scaleEffect(isFocused ? 1.05 : 1)
+            .focusEffectDisabled()
             .animation(.easeInOut(duration: 0.15), value: isFocused)
             .opacity(
                 isEnabled

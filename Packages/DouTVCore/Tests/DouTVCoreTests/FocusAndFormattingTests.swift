@@ -45,6 +45,29 @@ final class FocusAndFormattingTests: XCTestCase {
         XCTAssertEqual(ShortsRemoteRouter.command(for: .right), .seekForward(seconds: 10))
     }
 
+    func testShortVideoPlayPauseDistinguishesSingleAndDoublePress() {
+        var router = ShortsPlayPauseRouter()
+
+        XCTAssertEqual(
+            router.action(forPressAt: 10),
+            .togglePlayback
+        )
+        XCTAssertEqual(
+            router.action(forPressAt: 10.25),
+            .refreshRecommendations
+        )
+        XCTAssertEqual(
+            router.action(forPressAt: 11),
+            .togglePlayback
+        )
+        XCTAssertEqual(
+            router.action(
+                forPressAt: 11 + ShortsPlayPauseRouter.doublePressInterval + 0.01
+            ),
+            .togglePlayback
+        )
+    }
+
     func testLivePlayerUsesUpForFooterAndHorizontalDirectionsForSeeking() {
         XCTAssertEqual(LivePlayerRemoteRouter.command(for: .up), .openContentFooter)
         XCTAssertEqual(LivePlayerRemoteRouter.command(for: .left), .seekBackward(seconds: 10))

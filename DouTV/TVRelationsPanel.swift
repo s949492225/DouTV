@@ -379,13 +379,14 @@ private struct TVRelationRowButtonBody: View {
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(
+                    .tvStrokeInside(
                         isFocused ? Color.white : Color.clear,
                         lineWidth: isFocused ? 3 : 0
                     )
             }
             .scaleEffect(isFocused ? 1.015 : 1)
             .shadow(color: isFocused ? .white.opacity(0.18) : .clear, radius: 12)
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.84 : 1)
     }

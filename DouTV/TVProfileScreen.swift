@@ -36,39 +36,41 @@ struct TVProfileScreen: View {
     var body: some View {
         ZStack {
             TVAmbientBackdrop(item: model.current)
-            LinearGradient(
-                colors: [
-                    Color.black.opacity(0.28),
-                    Color.black.opacity(0.56),
-                    Color.black.opacity(0.78)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            TVPageGlassScaffold(
+                accessibilityIdentifier: "doutv.profile.page.surface"
+            ) {
+                VStack(
+                    alignment: .leading,
+                    spacing: TVDesign.moduleSpacing
+                ) {
+                    profileHeader
 
-            VStack(alignment: .leading, spacing: 24) {
-                profileHeader
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 36) {
-                        if model.isLoggedIn {
-                            profileQuickActions
+                    ScrollView {
+                        VStack(
+                            alignment: .leading,
+                            spacing: TVDesign.shelfSpacing
+                        ) {
+                            if model.isLoggedIn {
+                                profileQuickActions
+                            }
+                            continueShelf
+                            libraryShelves
                         }
-                        continueShelf
-                        libraryShelves
-                        if model.isLoggedIn {
-                            management
-                        }
+                        .padding(.top, TVDesign.pageSectionSpacing)
+                        .padding(.bottom, 24)
+                        .frame(
+                            maxWidth: .infinity,
+                            alignment: .leading
+                        )
                     }
-                    .padding(.top, TVDesign.pageSectionSpacing)
-                    .padding(.bottom, 24)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .scrollIndicators(.hidden)
                 }
-                .scrollIndicators(.hidden)
+                .frame(
+                    maxWidth: .infinity,
+                    maxHeight: .infinity,
+                    alignment: .topLeading
+                )
             }
-            .tvPagePadding()
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .disabled(profileOverlayVisible)
             .accessibilityHidden(profileOverlayVisible)
             .opacity(
@@ -109,7 +111,7 @@ struct TVProfileScreen: View {
         }
         .preferredColorScheme(.dark)
         .defaultFocus($focused, defaultFocus)
-        .sheet(isPresented: $showLogin, onDismiss: {
+        .fullScreenCover(isPresented: $showLogin, onDismiss: {
             Task {
                 await model.reloadAfterLoginIfNeeded()
                 await model.loadProfileLibraries(force: true)
@@ -263,7 +265,7 @@ struct TVProfileScreen: View {
     }
 
     private var profileHeaderContent: some View {
-        HStack(spacing: 24) {
+        HStack(alignment: .top, spacing: 24) {
             TVRemoteImage(
                 url: model.accountProfile?.avatar.flatMap(URL.init(string:))
             ) {
@@ -296,7 +298,7 @@ struct TVProfileScreen: View {
                     .foregroundStyle(TVDesign.secondaryText)
 
                 if model.isLoggedIn, let profile = model.accountProfile {
-                    HStack(spacing: 12) {
+                    HStack(spacing: TVDesign.controlSpacing) {
                         profileMetric(
                             .following,
                             value: profile.following,
@@ -307,8 +309,11 @@ struct TVProfileScreen: View {
                             value: profile.followers,
                             profile: profile
                         )
+                        Spacer(minLength: 20)
+                        logoutButton
                     }
-                    .padding(.top, 4)
+                    .padding(.top, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             Spacer()
@@ -319,6 +324,7 @@ struct TVProfileScreen: View {
                     .accessibilityHidden(true)
             }
         }
+        .focusSection()
     }
 
     private var profileTitle: String {
@@ -344,14 +350,42 @@ struct TVProfileScreen: View {
                     .font(.system(size: TVDesign.secondarySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
             }
-            .padding(.horizontal, 16)
-            .frame(height: 44)
+            .padding(.horizontal, 20)
+            .frame(minWidth: 180, minHeight: 64)
         }
         .buttonStyle(TVProfileMetricStyle())
         .focused($focused, equals: .relation(kind))
+        .onMoveCommand { direction in
+            if direction == .up {
+                focused = .logout
+            }
+        }
         .accessibilityLabel("\(kind.title) \(value)")
         .accessibilityHint("查看\(kind.title)列表")
         .accessibilityIdentifier("profile.relations.\(kind.rawValue)")
+    }
+
+    private var logoutButton: some View {
+        Button(role: .destructive) {
+            confirmLogout = true
+        } label: {
+            Label(
+                "退出登录",
+                systemImage: "rectangle.portrait.and.arrow.right"
+            )
+            .font(.system(size: TVDesign.bodySize, weight: .semibold))
+            .padding(.horizontal, 22)
+            .frame(minHeight: 64)
+        }
+        .buttonStyle(TVProfileLogoutStyle())
+        .focused($focused, equals: .logout)
+        .onMoveCommand { direction in
+            if direction == .down || direction == .left {
+                focused = .relation(.followers)
+            }
+        }
+        .accessibilityHint("清除本机登录状态并继续匿名浏览")
+        .accessibilityIdentifier("profile.logout")
     }
 
     private var profileSubtitle: String {
@@ -610,18 +644,6 @@ struct TVProfileScreen: View {
         )
     }
 
-    private var management: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("账户")
-                .font(.system(size: TVDesign.sectionTitleSize, weight: .bold))
-            Button("退出登录", role: .destructive) {
-                confirmLogout = true
-            }
-            .buttonStyle(TVProfileActionStyle())
-            .focused($focused, equals: .logout)
-        }
-    }
-
     private var profileQuickActions: some View {
         HStack(spacing: 14) {
             Button {
@@ -773,7 +795,47 @@ private struct TVProfileHeaderBody: View {
                 radius: 12
             )
             .animation(.easeOut(duration: 0.14), value: isFocused)
+            .focusEffectDisabled()
             .opacity(configuration.isPressed ? 0.84 : 1)
+    }
+}
+
+private struct TVProfileLogoutStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVProfileLogoutBody(configuration: configuration)
+    }
+}
+
+private struct TVProfileLogoutBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .foregroundStyle(.white)
+            .background(
+                isFocused
+                    ? Color.red.opacity(0.72)
+                    : Color.white.opacity(0.075),
+                in: Capsule()
+            )
+            .overlay {
+                Capsule().tvStrokeInside(
+                    isFocused
+                        ? Color.white.opacity(0.92)
+                        : Color.white.opacity(0.08),
+                    lineWidth: isFocused ? 3 : 1
+                )
+            }
+            .scaleEffect(isFocused ? 1.04 : 1)
+            .shadow(
+                color: isFocused ? .black.opacity(0.4) : .clear,
+                radius: 14,
+                y: 6
+            )
+            .focusEffectDisabled()
+            .animation(.easeOut(duration: 0.15), value: isFocused)
+            .opacity(configuration.isPressed ? 0.82 : 1)
     }
 }
 
@@ -797,12 +859,13 @@ private struct TVProfileActionBody: View {
                 in: Capsule()
             )
             .overlay {
-                Capsule().stroke(
+                Capsule().tvStrokeInside(
                     isFocused ? Color.white : Color.white.opacity(0.1),
                     lineWidth: isFocused ? 3 : 1
                 )
             }
             .scaleEffect(isFocused ? 1.06 : 1)
+            .focusEffectDisabled()
             .animation(.easeInOut(duration: 0.15), value: isFocused)
     }
 }
@@ -821,10 +884,14 @@ private struct TVProfileCardBody: View {
         configuration.label
             .overlay {
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .stroke(isFocused ? Color.white : Color.white.opacity(0.08), lineWidth: isFocused ? 3 : 1)
+                    .tvStrokeInside(
+                        isFocused ? Color.white : Color.white.opacity(0.08),
+                        lineWidth: isFocused ? 3 : 1
+                    )
             }
             .scaleEffect(isFocused ? 1.03 : 1)
             .shadow(color: isFocused ? .white.opacity(0.25) : .clear, radius: 18)
+            .focusEffectDisabled()
             .animation(.easeInOut(duration: 0.15), value: isFocused)
     }
 }
@@ -846,13 +913,14 @@ private struct TVProfileMetricBody: View {
                 in: Capsule()
             )
             .overlay {
-                Capsule().stroke(
+                Capsule().tvStrokeInside(
                     isFocused ? Color.white : Color.white.opacity(0.08),
                     lineWidth: isFocused ? 2 : 1
                 )
             }
             .scaleEffect(isFocused ? 1.05 : 1)
             .shadow(color: isFocused ? .white.opacity(0.16) : .clear, radius: 10)
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.84 : 1)
     }

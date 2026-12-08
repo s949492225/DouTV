@@ -344,7 +344,7 @@ private struct TVCollectionCardBody: View {
                     cornerRadius: TVDesign.cardCornerRadius,
                     style: .continuous
                 )
-                .stroke(
+                .tvStrokeInside(
                     isFocused ? Color.white : Color.white.opacity(0.08),
                     lineWidth: isFocused ? 3 : 1
                 )
@@ -355,6 +355,7 @@ private struct TVCollectionCardBody: View {
                 radius: isFocused ? 18 : 8,
                 y: isFocused ? 0 : 4
             )
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.15), value: isFocused)
             .opacity(configuration.isPressed ? 0.84 : 1)
     }

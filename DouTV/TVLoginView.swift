@@ -312,13 +312,14 @@ private struct TVLoginCapsuleBody: View {
                 in: Capsule()
             )
             .overlay {
-                Capsule().stroke(
+                Capsule().tvStrokeInside(
                     isFocused ? Color.white : Color.white.opacity(0.14),
                     lineWidth: isFocused ? 3 : 1
                 )
             }
             .scaleEffect(isFocused ? 1.06 : 1)
             .shadow(color: isFocused ? .white.opacity(0.28) : .clear, radius: 14)
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.15), value: isFocused)
     }
 }

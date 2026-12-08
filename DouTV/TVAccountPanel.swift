@@ -82,12 +82,13 @@ private struct TVAccountActionBody: View {
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 18)
-                    .stroke(
+                    .tvStrokeInside(
                         isFocused ? Color.white : Color.white.opacity(0.08),
                         lineWidth: isFocused ? 2 : 1
                     )
             }
             .scaleEffect(isFocused ? 1.04 : 1)
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
     }
 }

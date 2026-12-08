@@ -9,7 +9,10 @@ enum TVDesign {
     static let pageInset = safeAreaInset
     static let pageTopInset = safeAreaInset
     static let pageBottomInset = safeAreaInset
-    static let pageSectionSpacing: CGFloat = 32
+    static let pageContentInset: CGFloat = 32
+    static let pageSectionSpacing: CGFloat = 40
+    static let moduleSpacing: CGFloat = 28
+    static let shelfSpacing: CGFloat = 36
     static let accent = Color(red: 1.0, green: 0.24, blue: 0.57)
     static let live = Color(red: 0.94, green: 0.08, blue: 0.16)
     static let panel = Color(red: 0.08, green: 0.09, blue: 0.11)
@@ -54,9 +57,9 @@ enum TVDesign {
     static let sidebarIconSize: CGFloat = 34
     static let actionRailWidth: CGFloat = 160
     static let actionRailTargetHeight: CGFloat = 96
-    static let glassBorderOpacity: Double = 0.13
+    static let glassBorderOpacity: Double = 0.09
     static let glassHighlightOpacity: Double = 0.055
-    static let modalBackdropOpacity: Double = 0.52
+    static let modalBackdropOpacity: Double = 0.36
 
     static var floatingPageShape: AnyShape {
         AnyShape(
@@ -108,10 +111,6 @@ struct TVGlassBackground: View {
     var body: some View {
         RoundedRectangle(cornerRadius: TVDesign.panelCornerRadius, style: .continuous)
             .fill(.ultraThinMaterial)
-            .overlay {
-                RoundedRectangle(cornerRadius: TVDesign.panelCornerRadius, style: .continuous)
-                    .stroke(Color.white.opacity(TVDesign.glassBorderOpacity), lineWidth: 1)
-            }
     }
 }
 
@@ -120,7 +119,6 @@ struct TVFrostedPanelModifier: ViewModifier {
     let elevated: Bool
     let materialOpacity: Double
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         content
@@ -128,9 +126,12 @@ struct TVFrostedPanelModifier: ViewModifier {
                 if reduceTransparency {
                     shape.fill(TVDesign.panel.opacity(0.98))
                 } else {
-                    shape
-                        .fill(.ultraThinMaterial)
-                        .opacity(materialOpacity)
+                    ZStack {
+                        shape.fill(Color.white.opacity(0.035))
+                        shape
+                            .fill(.ultraThinMaterial)
+                            .opacity(materialOpacity)
+                    }
                         .overlay {
                             shape.fill(
                                 LinearGradient(
@@ -146,28 +147,85 @@ struct TVFrostedPanelModifier: ViewModifier {
                         }
                 }
             }
-            .clipShape(shape)
-            .overlay {
-                shape.stroke(
-                    Color.white.opacity(
-                        contrast == .increased
-                            ? TVDesign.glassBorderOpacity * 1.8
-                            : TVDesign.glassBorderOpacity
-                    ),
-                    lineWidth: contrast == .increased ? 2 : 1
-                )
-            }
-            .shadow(
-                color: elevated ? .black.opacity(0.58) : .black.opacity(0.3),
-                radius: elevated ? 32 : 18,
-                y: elevated ? 16 : 8
+            .compositingGroup()
+            .shadow(color: .clear, radius: 0)
+    }
+}
+
+struct TVPageGlassScaffold<Content: View>: View {
+    let accessibilityIdentifier: String
+    let content: () -> Content
+
+    init(
+        accessibilityIdentifier: String,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.accessibilityIdentifier = accessibilityIdentifier
+        self.content = content
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let horizontalInset = min(
+                TVDesign.pageInset,
+                max(24, proxy.size.width * 0.04)
             )
+            let verticalInset = min(
+                TVDesign.pageTopInset,
+                max(24, proxy.size.height * 0.055)
+            )
+            let surfaceWidth = max(0, proxy.size.width - horizontalInset * 2)
+            let surfaceHeight = max(0, proxy.size.height - verticalInset * 2)
+
+            content()
+                .padding(TVDesign.pageContentInset)
+                .frame(
+                    width: surfaceWidth,
+                    height: surfaceHeight,
+                    alignment: .topLeading
+                )
+                .tvFrostedPanel(
+                    shape: TVDesign.floatingPageShape,
+                    elevated: true
+                )
+                .overlay {
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("磨砂玻璃页面")
+                        .accessibilityIdentifier(accessibilityIdentifier)
+                }
+                .padding(.horizontal, horizontalInset)
+                .padding(.vertical, verticalInset)
+        }
+    }
+}
+
+struct TVModuleSurfaceModifier: ViewModifier {
+    let shape: AnyShape
+
+    func body(content: Content) -> some View {
+        content
+            .padding(TVDesign.panelContentInset)
+            .background {
+                shape.fill(Color.white.opacity(0.045))
+            }
+            .overlay {
+                shape
+                    .stroke(
+                        Color.white.opacity(0.055),
+                        lineWidth: 1
+                    )
+                    .clipShape(shape)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
 struct TVModalScaffold<Content: View>: View {
     let width: CGFloat
     let content: () -> Content
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     init(
         width: CGFloat,
@@ -180,17 +238,24 @@ struct TVModalScaffold<Content: View>: View {
     var body: some View {
         ZStack {
             Color.black
-                .opacity(TVDesign.modalBackdropOpacity)
+                .opacity(TVDesign.modalBackdropOpacity * 0.55)
+                .ignoresSafeArea()
+
+            Rectangle()
+                .fill(
+                    reduceTransparency
+                        ? AnyShapeStyle(TVDesign.panel.opacity(0.98))
+                        : AnyShapeStyle(.ultraThinMaterial)
+                )
                 .ignoresSafeArea()
 
             content()
+                .padding(TVDesign.dialogContentInset)
                 .frame(width: width)
-                .tvFrostedPanel(
-                    shape: TVDesign.floatingPageShape,
-                    elevated: true
-                )
+                .frame(maxHeight: .infinity)
                 .padding(TVDesign.floatingPageInset)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -207,6 +272,25 @@ extension View {
                 materialOpacity: materialOpacity
             )
         )
+    }
+
+    func tvModuleSurface(
+        shape: AnyShape = AnyShape(
+            RoundedRectangle(
+                cornerRadius: TVDesign.innerControlCornerRadius,
+                style: .continuous
+            )
+        )
+    ) -> some View {
+        modifier(TVModuleSurfaceModifier(shape: shape))
+    }
+}
+
+extension Shape {
+    func tvStrokeInside(_ color: Color, lineWidth: CGFloat) -> some View {
+        stroke(color, lineWidth: lineWidth)
+            .clipShape(self)
+            .allowsHitTesting(false)
     }
 }
 
@@ -249,8 +333,21 @@ struct TVPhoneContinuationSheet: View {
     let title: String
     let url: URL
     let accessibilityPrefix: String
+    let instruction: String
     @Environment(\.dismiss) private var dismiss
     @State private var qrImage: UIImage?
+
+    init(
+        title: String,
+        url: URL,
+        accessibilityPrefix: String,
+        instruction: String = "用手机抖音扫一扫，打开当前内容后继续互动"
+    ) {
+        self.title = title
+        self.url = url
+        self.accessibilityPrefix = accessibilityPrefix
+        self.instruction = instruction
+    }
 
     var body: some View {
         ZStack {
@@ -289,7 +386,7 @@ struct TVPhoneContinuationSheet: View {
                 .padding(26)
                 .background(.white, in: RoundedRectangle(cornerRadius: 28))
 
-                Text("用手机抖音扫一扫，打开当前内容后继续互动")
+                Text(instruction)
                     .font(.system(size: TVDesign.bodySize, weight: .medium))
                     .multilineTextAlignment(.center)
 
@@ -350,8 +447,12 @@ private struct TVFocusedButtonBody: View {
             )
             .overlay {
                 shape
-                    .stroke(isFocused ? Color.white : Color.white.opacity(0.08), lineWidth: isFocused ? 3 : 1)
+                    .tvStrokeInside(
+                        isFocused ? Color.white : Color.white.opacity(0.08),
+                        lineWidth: isFocused ? 3 : 1
+                    )
             }
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.16), value: isFocused)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
             .opacity(
@@ -390,6 +491,7 @@ private struct TVChannelButtonBody: View {
             }
             .scaleEffect(isFocused ? 1.04 : 1)
             .shadow(color: isFocused ? .white.opacity(0.26) : .clear, radius: 14)
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.16), value: isFocused)
             .opacity(configuration.isPressed ? 0.75 : 1)
     }
@@ -409,6 +511,7 @@ private struct TVRemoteLikeButtonBody: View {
         configuration.label
             .scaleEffect(isFocused ? 1.12 : 1, anchor: .trailing)
             .shadow(color: isFocused ? .white.opacity(0.45) : .black.opacity(0.55), radius: isFocused ? 20 : 8)
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.15), value: isFocused)
             .opacity(configuration.isPressed ? 0.75 : 1)
     }

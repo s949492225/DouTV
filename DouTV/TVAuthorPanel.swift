@@ -94,7 +94,7 @@ struct TVAuthorPanel: View {
             _ = await (profileLoad, worksLoad)
             await focusInitialControl()
         }
-        .sheet(isPresented: $showLogin, onDismiss: {
+        .fullScreenCover(isPresented: $showLogin, onDismiss: {
             Task {
                 await model.reloadAfterLoginIfNeeded()
                 await loadProfile()
@@ -771,7 +771,7 @@ private struct TVAuthorWorkButtonBody: View {
             .scaleEffect(isFocused ? 1.04 : 1)
             .overlay {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(
+                    .tvStrokeInside(
                         isFocused ? Color.white : Color.white.opacity(0.08),
                         lineWidth: isFocused ? 3 : 1
                     )
@@ -781,6 +781,7 @@ private struct TVAuthorWorkButtonBody: View {
                 radius: isFocused ? 18 : 8,
                 y: isFocused ? 0 : 4
             )
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.15), value: isFocused)
             .opacity(configuration.isPressed ? 0.82 : 1)
     }
@@ -805,13 +806,14 @@ private struct TVAuthorStatButtonBody: View {
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(
+                    .tvStrokeInside(
                         isFocused ? Color.white.opacity(0.9) : Color.clear,
                         lineWidth: 2
                     )
             }
             .scaleEffect(isFocused ? 1.03 : 1)
             .shadow(color: isFocused ? .white.opacity(0.16) : .clear, radius: 10)
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.84 : 1)
     }

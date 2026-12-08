@@ -32,23 +32,17 @@ struct TVSearchPanel: View {
     var body: some View {
         ZStack {
             TVAmbientBackdrop(item: model.current)
-            Color.black.opacity(0.56)
-                .ignoresSafeArea()
-            LinearGradient(
-                colors: [.clear, Color.black.opacity(0.32)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-
-            VStack(alignment: .leading, spacing: 26) {
-                header
-                searchBar
-                results
+            TVPageGlassScaffold(
+                accessibilityIdentifier: "doutv.search.page.surface"
+            ) {
+                VStack(alignment: .leading, spacing: TVDesign.moduleSpacing) {
+                    header
+                    searchBar
+                    results
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxHeight: .infinity, alignment: .topLeading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(maxHeight: .infinity, alignment: .topLeading)
-            .tvPagePadding()
         }
         .onAppear {
             query = model.searchKeyword
@@ -61,7 +55,7 @@ struct TVSearchPanel: View {
             try? await Task.sleep(for: .milliseconds(250))
             focused = .field
         }
-        .sheet(isPresented: $showLogin, onDismiss: {
+        .fullScreenCover(isPresented: $showLogin, onDismiss: {
             guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return
             }
@@ -69,7 +63,7 @@ struct TVSearchPanel: View {
         }) {
             TVLoginView(model: model, login: model.login)
         }
-        .sheet(
+        .fullScreenCover(
             isPresented: $showKeyboard,
             onDismiss: {
                 focused = .field
@@ -84,9 +78,14 @@ struct TVSearchPanel: View {
     }
 
     private var header: some View {
-        HStack {
-            Text("搜索")
-                .font(.system(size: TVDesign.titleSize, weight: .bold))
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("搜索")
+                    .font(.system(size: TVDesign.heroSize, weight: .bold))
+                Text("查找作者、作品与抖音热榜")
+                    .font(.system(size: TVDesign.bodySize, weight: .medium))
+                    .foregroundStyle(TVDesign.secondaryText)
+            }
             Spacer()
         }
     }
@@ -147,7 +146,7 @@ struct TVSearchPanel: View {
         .padding(.leading, 26)
         .padding(.trailing, 6)
         .padding(.vertical, 6)
-        .frame(maxWidth: 1_420, minHeight: 86, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 86, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: 34, style: .continuous)
                 .fill(.ultraThinMaterial)
@@ -160,6 +159,9 @@ struct TVSearchPanel: View {
                         ? Color.white.opacity(0.92)
                         : Color.white.opacity(TVDesign.glassBorderOpacity),
                     lineWidth: isSearchControlFocused ? 2 : 1
+                )
+                .clipShape(
+                    RoundedRectangle(cornerRadius: 34, style: .continuous)
                 )
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("搜索栏")
@@ -312,7 +314,7 @@ struct TVSearchPanel: View {
             }
         }
         .padding(TVDesign.panelContentInset)
-        .frame(maxWidth: 1_420, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: false)
         .padding(.top, 4)
         .accessibilityElement(children: .contain)
@@ -406,7 +408,7 @@ struct TVSearchPanel: View {
             }
         }
         .padding(TVDesign.panelContentInset)
-        .frame(maxWidth: 1_420, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: false)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("doutv.search.hot.panel")
@@ -634,7 +636,7 @@ private struct TVSearchActionBody: View {
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .stroke(
+                    .tvStrokeInside(
                         isFocused
                             ? Color.white
                             : Color.white.opacity(isEnabled ? 0.15 : 0.05),
@@ -647,6 +649,7 @@ private struct TVSearchActionBody: View {
                 radius: 16,
                 y: 7
             )
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.82 : 1)
     }
@@ -682,13 +685,14 @@ private struct TVSearchHistoryBody: View {
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(
+                    .tvStrokeInside(
                         isFocused ? Color.white : Color.white.opacity(0.08),
                         lineWidth: isFocused ? 2 : 1
                     )
             }
             .scaleEffect(isFocused ? 1.025 : 1)
             .shadow(color: isFocused ? .black.opacity(0.36) : .clear, radius: 12, y: 5)
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
     }
 }
@@ -701,7 +705,7 @@ private struct SearchResultCardBody: View {
         configuration.label
             .overlay {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(
+                    .tvStrokeInside(
                         isFocused ? Color.white : Color.white.opacity(0.06),
                         lineWidth: isFocused ? 3 : 1
                     )
@@ -712,6 +716,7 @@ private struct SearchResultCardBody: View {
                 radius: isFocused ? 18 : 8,
                 y: 6
             )
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.15), value: isFocused)
     }
 }

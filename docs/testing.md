@@ -14,6 +14,7 @@ The default workflow is change-scoped. A small UI module change must not rebuild
 | Author panel and inline playback | `scripts/test-tv-scope.sh tv-author-ui` |
 | Unauthenticated/authenticated profile | `scripts/test-tv-scope.sh tv-profile-ui` |
 | Feed remote and action rail | `scripts/test-tv-scope.sh tv-feed-ui` |
+| Search layout, keyboard flow, and hot results | `scripts/test-tv-scope.sh tv-search-ui` |
 | Comments and live-chat panel geometry | `scripts/test-tv-scope.sh tv-shared-panel-ui` |
 | Live browser/player/footer/chat | `scripts/test-tv-scope.sh tv-live-ui` |
 | Shared frosted dialog shell | `scripts/test-tv-scope.sh tv-dialog-ui` |
@@ -23,6 +24,8 @@ The default workflow is change-scoped. A small UI module change must not rebuild
 | tvOS layered icon dimensions, transparency, and scale | `scripts/test-tv-scope.sh icon-assets` |
 
 `tv-unit` runs the complete tvOS unit target without UI tests. `all` is release qualification only.
+
+For visual QA iterations, run the individual affected XCUITest with `xcodebuild -only-testing:` instead of replaying a whole scope. Whole-scope and complete-regression runs are reserved for release qualification or a change that genuinely spans every presentation layer.
 
 `mac-api-latency` exercises every safe read endpoint with a real network session, records per-endpoint and per-transport latency, and excludes account-mutating writes. Run it after changing request construction, caching, pagination, bootstrap, or fallback order.
 

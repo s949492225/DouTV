@@ -551,6 +551,40 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testPlaybackSettingsResetToTVDefaults() async {
+        let defaults = UserDefaults.standard
+        let keys = [
+            "doutv.playback_rate",
+            "doutv.muted",
+            "doutv.auto_next"
+        ]
+        defer {
+            for key in keys {
+                defaults.removeObject(forKey: key)
+            }
+        }
+
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        model.setPlaybackRate(1.5)
+        if !model.isMuted {
+            model.toggleMuted()
+        }
+        if !model.autoNext {
+            model.toggleAutoNext()
+        }
+
+        model.resetPlaybackSettings()
+
+        XCTAssertEqual(model.playbackRate, 1)
+        XCTAssertFalse(model.isMuted)
+        XCTAssertFalse(model.autoNext)
+        XCTAssertEqual(defaults.float(forKey: "doutv.playback_rate"), 1)
+        XCTAssertFalse(defaults.bool(forKey: "doutv.muted"))
+        XCTAssertFalse(defaults.bool(forKey: "doutv.auto_next"))
+    }
+
+    @MainActor
     func testLikeIsOptimisticInFixtureMode() async {
         let model = FeedViewModel(usesFixture: true)
         await model.start()

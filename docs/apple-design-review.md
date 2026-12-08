@@ -10,7 +10,7 @@
 
 ## Summary
 
-The interface is content-first and now has a coherent two-state remote model: video focus pages and seeks, while button focus only navigates controls. The review found no remaining critical accessibility issue after removing invisible focus targets and isolating live playback. Several larger type styles and hit areas were raised to TV viewing distances. The direct visual reference is Apple's TV app: smoked-glass navigation, monochrome utility controls, a white-capsule focused row, editorial headings, and cinematic shelves. The design's signature is the portrait video floating in a color-derived ambient field, with a quiet action rail and no permanent comment overlay.
+The interface is content-first and now has a coherent two-state remote model: video focus pages and seeks, while button focus only navigates controls. The review found no remaining critical accessibility issue after removing invisible focus targets and isolating live playback. Several larger type styles and hit areas were raised to TV viewing distances. The direct visual reference is Apple's TV app: smoked-glass navigation, monochrome utility controls, a white-capsule focused row, editorial headings, and cinematic shelves. The design's signature is the portrait video floating in a color-derived ambient field, with a quiet action rail and no permanent comment overlay. The remote play model now separates intentional single-press transport from deliberate double-press feed refresh, and all non-immersive pages share one frosted glass surface.
 
 ## Improvements applied
 
@@ -115,6 +115,36 @@ The signed-in sidebar and login-success state now bind to the network account pr
 Live verification found that the signed public-profile endpoint can return an empty HTTP 200 body. Author detail therefore falls back to the public legacy profile endpoint, which supplies avatar, bio, follow state, and text metrics. Author works retain the native challenge/`a_bogus`/SecSDK fast path; if Douyin rejects it, a hidden WebKit crawler loads the real page so the platform's own security runtime can supply the dynamic session state. The WebView is never shown and never owns focus, so the TV panel hierarchy is unchanged. After a real scanned login, page 1 returned 21 works and page 2 returned 18 works with a forward cursor and no duplicate IDs. Signed-out pagination can still terminate with an empty second page; paging state and local deduplication remain covered by `AuthorWorksPagerTests`.
 
 All user-readable TV text is at least 21 pt for secondary copy, 25 pt for body copy, 36 pt for section and panel titles, and 44 pt for page hero titles. Larger numeric values are glyph-only icons or the author-page initial fallback rather than body labels. The feed's temporary `1/4` position ornament was removed because it no longer serves a focus-boundary purpose.
+
+### High: frosted-page and dialog treatment was inconsistent
+
+`materials.md > Liquid Glass` and `liquid-glass.md > Layer discipline` distinguish floating functional surfaces from content cards, while the repository's tvOS specification requires one shared panel treatment. Search, Profile, and Live Browser previously sat on page-wide dark scrims, and dialogs used centered strokes that could read as a second outer ring around the glass. Focus surfaces also mixed system focus effects with custom outlines, causing some capsules to highlight the inner text rather than the full control frame.
+
+**Applied:** Search, Profile, and Live Browser use `TVPageGlassScaffold` with 60 pt outer clearance and `ultraThinMaterial`. Settings, About, login, and input dialogs no longer use tvOS `.sheet`; they present as in-app full-screen frosted work surfaces, which removes the system card border from the outer edge. All custom button styles disable the system focus effect and draw their own inset outline over the complete padded target. Profile following/follower targets are now at least 180 x 64 pt, and adjacent targets keep 16 pt spacing. The signed-in sidebar nickname is reduced to the 21 pt secondary tier so identity remains legible without competing with the navigation labels.
+
+### High: the play/pause semantic lacked direct state feedback
+
+`feedback.md` asks for feedback in the interface, while `playing-video.md > Best practices` asks a custom player to preserve familiar transport expectations. The previous shorts mapping used Play/Pause only for refresh and exposed state mainly through a small progress icon.
+
+**Applied:** one Play/Pause press now toggles playback and shows a centered glass badge with “播放中” or “已暂停”; a second press within 0.38 seconds restores the prior state and refreshes the current recommendation or following stream. The persistent progress row also includes the current play/pause word, and the accessibility value updates immediately. Live keeps its independent play/pause behavior.
+
+### Medium: page spacing and alignment were uneven
+
+`layout.md > Visual hierarchy` says related items should be grouped and aligned, while unrelated groups need negative space. Several screens mixed centered headings, full-width controls, and tightly stacked groups without a stable module rhythm.
+
+**Applied:** page titles, descriptions, settings groups, Profile shelves, and Search panels are leading-aligned. A 16 pt control rhythm, 28 pt module rhythm, and 36 pt shelf rhythm now separate controls, blocks, and content sections. Settings and About use left-aligned grouped rows rather than a sequence of centered controls. Search occupies the full safe-area content width, removing the 1,420 pt cap that left a large blank trailing region.
+
+### Medium: Settings, About, and Profile were not using the reference app's applicable structure
+
+The reference app groups settings by purpose and exposes version, release notes, repository, and feedback in About. The tvOS implementation need not copy phone-only appearance, cellular, PiP, offline, or payment surfaces, but it should not omit the applicable account and playback actions.
+
+**Applied:** Settings is now grouped into Playback, Recommendations, and Data. It retains rate, seek, previous/next, mute, auto-next, and refresh, and adds actual play/pause, search-history clearing, and reset-to-default playback preferences. About now exposes version, Build, platform, sideload distribution, current release highlights, GPL-3.0 attribution, the MIT crawler runtime, and phone-QR links for the repository and issue tracker. Profile promotes logout to a visible top-right destructive action with confirmation.
+
+### Medium: failure states retained irrelevant controls
+
+`feedback.md` favors actionable error recovery and `alerts.md` asks that unnecessary choices not compete with the next step. The live playback failure overlay still exposed Chat even though the room had not loaded.
+
+**Applied:** live playback failure is now a frosted recovery card with a single “重新连接” action and retry focus. Chat and footer entry points are absent until playback context exists.
 
 ## Craft notes
 

@@ -112,7 +112,7 @@ struct TVLivePlayerScreen: View {
         }
         .defaultFocus($focused, .player)
         .onAppear {
-            focused = .player
+            focused = model.playback.playbackError == nil ? .player : .retry
             model.prepareLiveChat(for: activeRoom)
         }
         .onPlayPauseCommand {
@@ -140,7 +140,7 @@ struct TVLivePlayerScreen: View {
                 }
             }
         }
-        .sheet(
+        .fullScreenCover(
             item: $activeModal,
             onDismiss: {
                 guard loginModalWasPresented else { return }
@@ -325,30 +325,61 @@ struct TVLivePlayerScreen: View {
             Spacer()
             HStack(alignment: .bottom, spacing: 32) {
                 if model.playback.playbackError == nil {
-                    Button {
-                        model.togglePlayback()
-                    } label: {
-                        Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 30, weight: .bold))
-                            .frame(width: 76, height: 76)
-                            .background(.ultraThinMaterial, in: Circle())
-                            .overlay {
-                                Circle().stroke(Color.white.opacity(0.5), lineWidth: 2)
-                            }
-                    }
-                    .buttonStyle(TVLiveControlButtonStyle())
-                    .focused($focused, equals: .playPause)
-                    .onMoveCommand { direction in
-                        if direction == .up {
-                            openFooter()
-                        } else if direction == .right {
-                            focused = .chat
-                        } else if direction == .down {
-                            focused = .browse
+                    HStack(spacing: 14) {
+                        Button {
+                            model.togglePlayback()
+                        } label: {
+                            Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 30, weight: .bold))
+                                .frame(width: 76, height: 76)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .overlay {
+                                    Circle().tvStrokeInside(
+                                        Color.white.opacity(0.5),
+                                        lineWidth: 2
+                                    )
+                                }
                         }
+                        .buttonStyle(TVLiveControlButtonStyle())
+                        .focused($focused, equals: .playPause)
+                        .onMoveCommand { direction in
+                            if direction == .up {
+                                openFooter()
+                            } else if direction == .right {
+                                focused = .chat
+                            } else if direction == .down {
+                                focused = .browse
+                            }
+                        }
+                        .accessibilityLabel(
+                            model.isPlaying ? "暂停直播" : "继续播放直播"
+                        )
+                        .accessibilityIdentifier("doutv.live.playpause")
+
+                        Text(model.isPlaying ? "播放中" : "已暂停")
+                            .font(
+                                .system(
+                                    size: TVDesign.secondarySize,
+                                    weight: .semibold
+                                )
+                            )
+                            .foregroundStyle(.white.opacity(0.86))
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 48)
+                            .background(
+                                .ultraThinMaterial,
+                                in: Capsule()
+                            )
+                            .overlay {
+                                Capsule().tvStrokeInside(
+                                    Color.white.opacity(0.12),
+                                    lineWidth: 1
+                                )
+                            }
+                            .accessibilityIdentifier(
+                                "doutv.live.playback.state"
+                            )
                     }
-                    .accessibilityLabel(model.isPlaying ? "暂停直播" : "继续播放直播")
-                    .accessibilityIdentifier("doutv.live.playpause")
                 }
 
                 Spacer()
@@ -438,29 +469,21 @@ struct TVLivePlayerScreen: View {
                 .onMoveCommand { direction in
                     if direction == .up {
                         openFooter()
-                    } else if direction == .right {
-                        focused = .chat
                     }
                 }
                 .accessibilityIdentifier("doutv.live.retry")
-
-                Button("聊天") {
-                    openChat()
-                }
-                .buttonStyle(TVLiveSecondaryButtonStyle())
-                .focused($focused, equals: .chat)
-                .onMoveCommand { direction in
-                    if direction == .up {
-                        openFooter()
-                    } else if direction == .left {
-                        focused = .retry
-                    }
-                }
-                .accessibilityIdentifier("doutv.live.chat.open")
             }
         }
         .padding(40)
-        .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .tvFrostedPanel(
+            shape: AnyShape(
+                RoundedRectangle(
+                    cornerRadius: 30,
+                    style: .continuous
+                )
+            ),
+            elevated: true
+        )
     }
 
     private var contentFooter: some View {
@@ -529,7 +552,7 @@ struct TVLivePlayerScreen: View {
             }
         }
         .background(.ultraThinMaterial)
-        .background(.black.opacity(0.58))
+        .background(.black.opacity(0.22))
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(Color.white.opacity(0.12))
@@ -572,7 +595,7 @@ struct TVLivePlayerScreen: View {
 
     private func revealControls() {
         model.revealControls()
-        focused = model.playback.playbackError == nil ? .playPause : .chat
+        focused = model.playback.playbackError == nil ? .playPause : .retry
     }
 
     private func openFooter() {
@@ -1037,7 +1060,7 @@ private struct TVLiveChatComposer: View {
             try? await Task.sleep(for: .milliseconds(260))
             focused = .draft
         }
-        .sheet(isPresented: $showPhoneContinuation) {
+        .fullScreenCover(isPresented: $showPhoneContinuation) {
             if let phoneContinuationURL {
                 TVPhoneContinuationSheet(
                     title: room.title.isEmpty ? room.owner : room.title,
@@ -1068,6 +1091,7 @@ private struct TVLiveControlButtonBody: View {
             .foregroundStyle(.white)
             .scaleEffect(isFocused ? 1.065 : 1)
             .shadow(color: isFocused ? .white.opacity(0.5) : .black.opacity(0.65), radius: isFocused ? 18 : 8)
+            .focusEffectDisabled()
             .animation(.easeInOut(duration: 0.15), value: isFocused)
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
@@ -1087,11 +1111,15 @@ private struct TVLiveChatRowBody: View {
         configuration.label
             .overlay {
                 RoundedRectangle(cornerRadius: 18)
-                    .stroke(isFocused ? Color.white : Color.clear, lineWidth: 3)
+                    .tvStrokeInside(
+                        isFocused ? Color.white : Color.clear,
+                        lineWidth: 3
+                    )
             }
             .scaleEffect(isFocused ? 1.025 : 1)
             .brightness(isFocused ? 0.06 : 0)
             .shadow(color: isFocused ? .white.opacity(0.25) : .clear, radius: 12)
+            .focusEffectDisabled()
             .animation(.easeInOut(duration: 0.15), value: isFocused)
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
@@ -1115,9 +1143,13 @@ private struct TVLiveChatReactionBody: View {
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 16)
-                    .stroke(isFocused ? Color.white : Color.white.opacity(0.08), lineWidth: isFocused ? 3 : 1)
+                    .tvStrokeInside(
+                        isFocused ? Color.white : Color.white.opacity(0.08),
+                        lineWidth: isFocused ? 3 : 1
+                    )
             }
             .scaleEffect(isFocused ? 1.04 : 1)
+            .focusEffectDisabled()
             .animation(.easeInOut(duration: 0.15), value: isFocused)
     }
 }

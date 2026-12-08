@@ -76,7 +76,7 @@ struct TVCommentsPanel: View {
                 Task { await model.loadDanmaku() }
             }
         }
-        .sheet(isPresented: $showComposer, onDismiss: {
+        .fullScreenCover(isPresented: $showComposer, onDismiss: {
             replyTarget = nil
             Task { @MainActor in
                 if replyThread != nil {
@@ -95,7 +95,7 @@ struct TVCommentsPanel: View {
                 threadRoot: replyThread
             )
         }
-        .sheet(
+        .fullScreenCover(
             isPresented: $showDanmakuComposer,
             onDismiss: {
                 Task { @MainActor in
@@ -110,7 +110,7 @@ struct TVCommentsPanel: View {
                 isPresented: $showDanmakuComposer
             )
         }
-        .sheet(isPresented: $showLogin, onDismiss: {
+        .fullScreenCover(isPresented: $showLogin, onDismiss: {
             Task { await model.reloadAfterLoginIfNeeded() }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(120))
@@ -851,7 +851,7 @@ private struct TVPanelWideButtonBody: View {
         configuration.label
             .overlay {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(
+                    .tvStrokeInside(
                         isFocused ? Color.white : Color.white.opacity(0.08),
                         lineWidth: isFocused ? 3 : 1
                     )
@@ -862,6 +862,7 @@ private struct TVPanelWideButtonBody: View {
                 color: isFocused ? .white.opacity(0.22) : .clear,
                 radius: 10
             )
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.84 : 1)
     }
@@ -885,12 +886,13 @@ private struct CommentRowButtonBody: View {
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(
+                    .tvStrokeInside(
                         isFocused ? Color.white.opacity(0.8) : Color.white.opacity(0.06),
                         lineWidth: isFocused ? 2 : 1
                     )
             }
             .scaleEffect(isFocused ? 1.012 : 1)
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.84 : 1)
     }
@@ -913,13 +915,14 @@ private struct TVCommentTranslateButtonBody: View {
                 in: Capsule()
             )
             .overlay {
-                Capsule().stroke(
+                Capsule().tvStrokeInside(
                     isFocused ? Color.white : Color.white.opacity(0.08),
                     lineWidth: isFocused ? 2 : 1
                 )
             }
             .scaleEffect(isFocused ? 1.04 : 1)
             .shadow(color: isFocused ? .white.opacity(0.18) : .clear, radius: 8)
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.84 : 1)
     }

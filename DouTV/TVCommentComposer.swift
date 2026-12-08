@@ -141,12 +141,12 @@ struct TVCommentComposer: View {
         .task {
             await model.loadCommentEmojis()
         }
-        .sheet(isPresented: $showLogin, onDismiss: {
+        .fullScreenCover(isPresented: $showLogin, onDismiss: {
             Task { await model.reloadAfterLoginIfNeeded() }
         }) {
             TVLoginView(model: model, login: model.login)
         }
-        .sheet(isPresented: $showPhoneContinuation) {
+        .fullScreenCover(isPresented: $showPhoneContinuation) {
             if let phoneContinuationURL {
                 TVPhoneContinuationSheet(
                     title: model.current?.desc ?? "继续评论",
@@ -220,12 +220,13 @@ private struct TVComposerCapsuleBody: View {
                 in: Capsule()
             )
             .overlay {
-                Capsule().stroke(
+                Capsule().tvStrokeInside(
                     isFocused ? Color.white : Color.white.opacity(0.12),
                     lineWidth: isFocused ? 3 : 1
                 )
             }
             .scaleEffect(isFocused ? 1.05 : 1)
+            .focusEffectDisabled()
     }
 }
 
@@ -250,11 +251,12 @@ private struct TVComposerPrimaryBody: View {
                 in: Capsule()
             )
             .overlay {
-                Capsule().stroke(
+                Capsule().tvStrokeInside(
                     isFocused ? Color.white : Color.white.opacity(0.12),
                     lineWidth: isFocused ? 3 : 1
                 )
             }
             .scaleEffect(isFocused ? 1.05 : 1)
+            .focusEffectDisabled()
     }
 }

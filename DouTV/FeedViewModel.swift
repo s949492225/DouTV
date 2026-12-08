@@ -656,6 +656,19 @@ final class FeedViewModel: ObservableObject {
         showToast(autoNext ? "自动连播已开启" : "自动连播已关闭")
     }
 
+    func resetPlaybackSettings() {
+        playbackRate = 1
+        isMuted = false
+        autoNext = false
+        let defaults = UserDefaults.standard
+        defaults.set(playbackRate, forKey: "doutv.playback_rate")
+        defaults.set(isMuted, forKey: "doutv.muted")
+        defaults.set(autoNext, forKey: "doutv.auto_next")
+        playback.setRate(playbackRate)
+        playback.setMuted(isMuted)
+        showToast("播放设置已恢复默认")
+    }
+
     func toggleLike() {
         guard let item = current else { return }
         let wanted = !liked.contains(item.id)
@@ -1358,6 +1371,15 @@ final class FeedViewModel: ObservableObject {
         playerState.playingDidChange(true)
         revealControls()
         liveUpgradeTask?.cancel()
+        if usesFixture,
+           ProcessInfo.processInfo.environment[
+               "DOUTV_UI_LIVE_PLAYBACK_ERROR"
+           ] == "1" {
+            playback.presentSimulatedPlaybackFailureForUITests(
+                "测试直播暂时无法播放"
+            )
+            return
+        }
         liveUpgradeTask = Task { [weak self] in
             guard let self,
                   let upgraded = await DouyinLiveStreamResolver.shared.resolve(room) else {

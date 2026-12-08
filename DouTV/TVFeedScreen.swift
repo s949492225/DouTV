@@ -32,8 +32,16 @@ struct TVFeedScreen: View {
     @State private var lastHorizontalDirection: FeedDirection?
     @State private var lastHorizontalMoveAt: TimeInterval = 0
     @State private var navigationReopenBlockedUntil: TimeInterval = 0
+    @State private var playPauseRouter = ShortsPlayPauseRouter()
+    @State private var playbackFeedback: PlaybackFeedback?
+    @State private var playbackFeedbackTask: Task<Void, Never>?
     @FocusState private var playbackRecoveryFocused: PlaybackRecoveryFocus?
     private let trailingPanelWidth = TVDesign.trailingPanelWidth
+
+    private struct PlaybackFeedback: Equatable {
+        let symbol: String
+        let title: String
+    }
 
     private enum PlaybackRecoveryFocus: Hashable {
         case retry
@@ -68,6 +76,7 @@ struct TVFeedScreen: View {
             sidePanelLayer
             toastLayer
             seekFeedbackLayer
+            playbackFeedbackLayer
         }
     }
 
@@ -284,9 +293,7 @@ struct TVFeedScreen: View {
             requestFeedFocus()
         }
         .onPlayPauseCommand {
-            Task {
-                await model.refreshCurrentPlaybackPage()
-            }
+            handlePlayPauseCommand()
         }
         .onChange(of: focused) { _, target in
             if let target, isActionRailTarget(target) {
@@ -324,6 +331,7 @@ struct TVFeedScreen: View {
         }
         .onDisappear {
             bufferingIndicatorTask?.cancel()
+            playbackFeedbackTask?.cancel()
         }
     }
 
@@ -356,7 +364,7 @@ struct TVFeedScreen: View {
                 model.endCover()
             }
         }
-        .sheet(
+        .fullScreenCover(
             isPresented: $showLogin,
             onDismiss: {
                 model.endCover()
@@ -466,6 +474,7 @@ struct TVFeedScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .accessibilityLabel("短视频画面")
+        .accessibilityValue(model.isPlaying ? "播放中" : "已暂停")
         .accessibilityHint(playbackAccessibilityHint)
         .accessibilityIdentifier("doutv.playback")
     }
@@ -675,6 +684,8 @@ struct TVFeedScreen: View {
                             : (model.isPlaying ? "pause.fill" : "play.fill")
                     )
                     .font(.system(size: 25, weight: .bold))
+                    Text(model.isPlaying ? "播放中" : "已暂停")
+                        .font(.system(size: TVDesign.secondarySize, weight: .semibold))
                     Text(FeedFormatting.duration(model.playback.currentTime))
                     Spacer()
                     Text(FeedFormatting.duration(total))
@@ -722,14 +733,15 @@ struct TVFeedScreen: View {
         }
         .padding(.horizontal, 34)
         .padding(.vertical, 26)
-        .background(
-            Color.black.opacity(0.76),
-            in: RoundedRectangle(cornerRadius: 26, style: .continuous)
+        .tvFrostedPanel(
+            shape: AnyShape(
+                RoundedRectangle(
+                    cornerRadius: 26,
+                    style: .continuous
+                )
+            ),
+            elevated: true
         )
-        .overlay {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .stroke(Color.white.opacity(0.18), lineWidth: 1)
-        }
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("正在加载视频")
@@ -866,11 +878,15 @@ struct TVFeedScreen: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 34)
         .padding(.vertical, 24)
-        .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.white.opacity(0.22), lineWidth: 1)
-        }
+        .tvFrostedPanel(
+            shape: AnyShape(
+                RoundedRectangle(
+                    cornerRadius: 24,
+                    style: .continuous
+                )
+            ),
+            elevated: true
+        )
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
@@ -919,6 +935,36 @@ struct TVFeedScreen: View {
         .accessibilityIdentifier("doutv.refresh.status")
     }
 
+    @ViewBuilder
+    private var playbackFeedbackLayer: some View {
+        if let playbackFeedback, !sidePanelVisible {
+            VStack(spacing: 12) {
+                Image(systemName: playbackFeedback.symbol)
+                    .font(.system(size: 46, weight: .semibold))
+                Text(playbackFeedback.title)
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 38)
+            .padding(.vertical, 26)
+            .tvFrostedPanel(
+                shape: AnyShape(
+                    RoundedRectangle(
+                        cornerRadius: 26,
+                        style: .continuous
+                    )
+                ),
+                elevated: true
+            )
+            .transition(.scale(scale: 0.94).combined(with: .opacity))
+            .zIndex(5)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(playbackFeedback.title)
+            .accessibilityIdentifier("doutv.playback.state")
+        }
+    }
+
     private var isLiked: Bool {
         model.current.map { model.liked.contains($0.id) } ?? false
     }
@@ -932,7 +978,7 @@ struct TVFeedScreen: View {
     }
 
     private var playbackAccessibilityHint: String {
-        "上下切换视频，左右轻按快退快进 10 秒，长按倍速快退快进；按选择键打开右侧操作栏，按播放暂停键刷新当前视频"
+        "上下切换视频，左右轻按快退快进 10 秒，长按倍速快退快进；按选择键打开右侧操作栏，点按播放暂停键切换播放，快速双击刷新当前视频流"
     }
 
     private func restorePlaybackFocus() {
@@ -1020,6 +1066,60 @@ struct TVFeedScreen: View {
             }
             playbackRecoveryFocused = .retry
             resetFocus(in: preferredFocusNamespace)
+        }
+    }
+
+    private func handlePlayPauseCommand() {
+        guard
+            model.current != nil,
+            model.playback.playbackError == nil
+        else {
+            return
+        }
+        let action = playPauseRouter.action(
+            forPressAt: ProcessInfo.processInfo.systemUptime
+        )
+        switch action {
+        case .togglePlayback:
+            model.togglePlayback()
+            showPlaybackFeedback(
+                model.isPlaying
+                    ? PlaybackFeedback(
+                        symbol: "play.fill",
+                        title: "正在播放"
+                    )
+                    : PlaybackFeedback(
+                        symbol: "pause.fill",
+                        title: "已暂停"
+                    )
+            )
+        case .refreshRecommendations:
+            // The first press already toggled playback. Restore it before a
+            // double press is interpreted as refresh rather than play/pause.
+            model.togglePlayback()
+            showPlaybackFeedback(
+                PlaybackFeedback(
+                    symbol: "arrow.clockwise",
+                    title: "正在刷新推荐"
+                )
+            )
+            Task {
+                await model.refreshCurrentPlaybackPage()
+            }
+        }
+    }
+
+    private func showPlaybackFeedback(_ feedback: PlaybackFeedback) {
+        playbackFeedbackTask?.cancel()
+        withAnimation(.easeOut(duration: 0.12)) {
+            playbackFeedback = feedback
+        }
+        playbackFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(2_400))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.16)) {
+                playbackFeedback = nil
+            }
         }
     }
 
@@ -1309,13 +1409,14 @@ private struct TVFocusableCapsuleBody: View {
                 in: Capsule()
             )
             .overlay {
-                Capsule().stroke(
+                Capsule().tvStrokeInside(
                     isFocused ? Color.white : Color.white.opacity(0.12),
                     lineWidth: isFocused ? 3 : 1
                 )
             }
             .scaleEffect(isFocused ? 1.06 : 1)
             .shadow(color: isFocused ? .white.opacity(0.28) : .clear, radius: 14)
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.15), value: isFocused)
     }
 }

@@ -48,13 +48,38 @@ struct TVRootView: View {
         ZStack {
             rootContent
                 .ignoresSafeArea(.container, edges: .horizontal)
-                .disabled(navigationVisible)
-                .allowsHitTesting(!navigationVisible)
-                .accessibilityHidden(navigationVisible)
+                .disabled(
+                    navigationVisible
+                        || showPlaybackSettings
+                        || showAbout
+                )
+                .allowsHitTesting(
+                    !navigationVisible
+                        && !showPlaybackSettings
+                        && !showAbout
+                )
+                .accessibilityHidden(
+                    navigationVisible
+                        || showPlaybackSettings
+                        || showAbout
+                )
 
             if navigationVisible {
                 navigationOverlay
                     .zIndex(20)
+            }
+
+            if showPlaybackSettings {
+                TVMorePanel(
+                    model: model,
+                    isPresented: $showPlaybackSettings
+                )
+                .zIndex(30)
+            }
+
+            if showAbout {
+                TVAboutPanel(isPresented: $showAbout)
+                    .zIndex(30)
             }
         }
         .focusScope(rootFocusScope)
@@ -72,12 +97,6 @@ struct TVRootView: View {
             case .search, .profile:
                 model.pauseForInactivity()
             }
-        }
-        .sheet(isPresented: $showPlaybackSettings) {
-            TVMorePanel(model: model, isPresented: $showPlaybackSettings)
-        }
-        .sheet(isPresented: $showAbout) {
-            TVAboutPanel(isPresented: $showAbout)
         }
     }
 
@@ -241,7 +260,12 @@ struct TVRootView: View {
                 .clipShape(Circle())
 
                 Text(accountTitle)
-                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                    .font(
+                        .system(
+                            size: TVDesign.secondarySize,
+                            weight: .semibold
+                        )
+                    )
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("doutv.sidebar.profile.name")

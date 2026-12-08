@@ -21,6 +21,7 @@ Scopes:
   tv-profile-guest-ui Signed-out profile login entry and continue watching
   tv-profile-ui       Signed-out, signed-in, and relation profile flows
   tv-feed-ui          Feed remote, menus, seeking, and action rail
+  tv-search-ui        Search page layout, keyboard flow, and hot results
   tv-shared-panel-ui  Comments and live-chat trailing panel geometry
   tv-live-ui          Live browser, player, footer, and chat
   tv-dialog-ui        Shared frosted dialog shell
@@ -131,6 +132,7 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testProfileContinueReturnsToThePlayingFeed" \
             "DouTVUITests/DouTVUITests/testAuthenticatedProfileExposesNetworkLibraryAndUtilityPanels" \
             "DouTVUITests/DouTVUITests/testAuthenticatedSidebarShowsAccountAvatarAndNickname" \
+            "DouTVUITests/DouTVUITests/testAuthenticatedProfileExposesLogoutConfirmation" \
             "DouTVUITests/DouTVUITests/testProfileFollowersPanelClosesWithMenuBeforeNavigation" \
             "DouTVUITests/DouTVUITests/testEmptyRelationsPanelFocusesRetryAndClosesWithMenu"
         ;;
@@ -140,7 +142,8 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testActiveFeedIsImmersiveFullScreen" \
             "DouTVUITests/DouTVUITests/testVerticalDirectionsSwitchVideos" \
             "DouTVUITests/DouTVUITests/testVerticalPagingStillWorksWhenControlsAreHidden" \
-            "DouTVUITests/DouTVUITests/testRemotePlayRefreshesVideoAndShowsProgress" \
+            "DouTVUITests/DouTVUITests/testRemotePlayTogglesPlaybackAndShowsState" \
+            "DouTVUITests/DouTVUITests/testRemotePlayDoublePressRefreshesCurrentFeed" \
             "DouTVUITests/DouTVUITests/testHorizontalSeekKeepsCurrentVideo" \
             "DouTVUITests/DouTVUITests/testVideoSelectOpensActionRailWithoutChangingPlayback" \
             "DouTVUITests/DouTVUITests/testActionRailOwnsDirectionsAndReturnsToVideo" \
@@ -151,9 +154,17 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testCommentsUseFocusableTVPanel" \
             "DouTVUITests/DouTVUITests/testLiveBrowserPlayerAndContentFooterUseSeparateFocus"
         ;;
+    tv-search-ui)
+        run_tv_tests \
+            "DouTVUITests/DouTVUITests/testSearchOpensNativeInputFlow" \
+            "DouTVUITests/DouTVUITests/testSearchFieldOpensShadowKeyboardComposer" \
+            "DouTVUITests/DouTVUITests/testSearchLongHotListKeepsHeaderAndNavigationOnScreen" \
+            "DouTVUITests/DouTVUITests/testMenuOpensSidebarFromSearchWithoutLeavingApp"
+        ;;
     tv-live-ui)
         run_tv_tests \
-            "DouTVUITests/DouTVUITests/testLiveBrowserPlayerAndContentFooterUseSeparateFocus"
+            "DouTVUITests/DouTVUITests/testLiveBrowserPlayerAndContentFooterUseSeparateFocus" \
+            "DouTVUITests/DouTVUITests/testLivePlaybackFailureHidesChatActionAndFocusesRetry"
         ;;
     tv-dialog-ui)
         run_tv_tests \

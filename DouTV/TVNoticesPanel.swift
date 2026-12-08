@@ -348,13 +348,14 @@ private struct TVNoticeRowButtonBody: View {
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(
+                    .tvStrokeInside(
                         isFocused ? Color.white : Color.white.opacity(0.06),
                         lineWidth: isFocused ? 3 : 1
                     )
             }
             .scaleEffect(isFocused ? 1.012 : 1)
             .shadow(color: isFocused ? .white.opacity(0.18) : .clear, radius: 12)
+            .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.84 : 1)
     }
