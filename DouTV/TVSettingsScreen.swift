@@ -303,7 +303,6 @@ private struct TVBlockedKeywordsScreen: View {
     @State private var feedback: String?
 
     private enum Field: Hashable {
-        case input
         case add
         case keyword(String)
     }
@@ -325,23 +324,15 @@ private struct TVBlockedKeywordsScreen: View {
                         subtitle: "一次输入一个词，可省略 #"
                     ) {
                         HStack(spacing: TVDesign.controlSpacing) {
-                            TextField("例如：美食、vlog、旅行", text: $input)
-                                .textFieldStyle(.plain)
-                                .font(.system(size: TVDesign.bodySize, weight: .medium))
-                                .padding(.horizontal, 20)
-                                .frame(maxWidth: .infinity, minHeight: 72)
-                                .background(
-                                    Color.white.opacity(0.07),
-                                    in: RoundedRectangle(
-                                        cornerRadius: 20,
-                                        style: .continuous
-                                    )
-                                )
-                                .focused($focused, equals: .input)
-                                .onSubmit(add)
-                                .accessibilityIdentifier(
-                                    "doutv.blocked-keywords.input"
-                                )
+                            TVShadowTextInput(
+                                text: $input,
+                                prompt: "例如：美食、vlog、旅行",
+                                accessibilityIdentifier:
+                                    "doutv.blocked-keywords.input",
+                                height: TVDesign.inputHeight,
+                                multiline: false,
+                                onSubmit: add
+                            )
 
                             Button("添加") {
                                 add()
@@ -421,19 +412,13 @@ private struct TVBlockedKeywordsScreen: View {
                         }
                     }
                 }
-                .padding(TVDesign.dialogContentInset)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.hidden)
             .frame(maxHeight: 820)
         }
-        .defaultFocus($focused, .input)
         .onExitCommand {
             dismiss()
-        }
-        .task {
-            try? await Task.sleep(for: .milliseconds(180))
-            focused = .input
         }
         .accessibilityIdentifier("doutv.blocked-keywords.panel")
     }

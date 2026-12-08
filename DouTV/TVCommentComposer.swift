@@ -13,7 +13,6 @@ struct TVCommentComposer: View {
     @FocusState private var focused: ComposerFocus?
 
     private enum ComposerFocus: Hashable {
-        case draft
         case emoji(String)
         case phone
         case send
@@ -49,21 +48,21 @@ struct TVCommentComposer: View {
                     Spacer()
                 }
 
-                TextField("写点什么…", text: $draft, axis: .vertical)
-                    .lineLimit(1...3)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: TVDesign.bodySize, weight: .regular))
-                    .padding(20)
-                    .frame(height: 96, alignment: .topLeading)
-                    .background(
-                        .white.opacity(0.08),
-                        in: RoundedRectangle(
-                            cornerRadius: 20,
-                            style: .continuous
-                        )
-                    )
-                    .focused($focused, equals: .draft)
-                    .accessibilityIdentifier("doutv.comment.input")
+                TVShadowTextInput(
+                    text: $draft,
+                    prompt: "写点什么…",
+                    accessibilityIdentifier: "doutv.comment.input",
+                    height: TVDesign.inputHeight,
+                    multiline: true
+                )
+                    .overlay {
+                        Color.clear
+                            .allowsHitTesting(false)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityIdentifier(
+                                "doutv.comment.input.surface"
+                            )
+                    }
 
                 emojiStrip
 
@@ -134,15 +133,14 @@ struct TVCommentComposer: View {
                     .accessibilityIdentifier("doutv.comment.send")
                 }
             }
-            .padding(TVDesign.dialogContentInset)
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity,
+                alignment: .topLeading
+            )
         }
-        .defaultFocus($focused, .draft)
         .onExitCommand {
             dismiss()
-        }
-        .task {
-            try? await Task.sleep(for: .milliseconds(300))
-            focused = .draft
         }
         .task {
             await model.loadCommentEmojis()
@@ -202,6 +200,7 @@ struct TVCommentComposer: View {
             .padding(.vertical, 4)
         }
         .scrollIndicators(.hidden)
+        .frame(height: 84)
         .focusSection()
     }
 }

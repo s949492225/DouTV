@@ -37,7 +37,7 @@ struct TVLivePlayerScreen: View {
 
     var body: some View {
         GeometryReader { geometry in
-            HStack(spacing: 0) {
+            ZStack {
                 VStack(spacing: 0) {
                     playerCanvas
                         .frame(
@@ -57,33 +57,44 @@ struct TVLivePlayerScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
                 if chatVisible {
-                    TVLiveChatPanel(
-                        model: model,
-                        room: activeRoom,
-                        onClose: closeChatFromMenu,
-                        onCompose: openChatComposer,
-                        onRequireLogin: openLiveLogin
-                    )
-                    .frame(
-                        width: TVDesign.trailingPanelWidth,
-                        height: TVDesign.trailingPanelHeight(
-                            for: geometry.size.height
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+
+                        TVLiveChatPanel(
+                            model: model,
+                            room: activeRoom,
+                            onClose: closeChatFromMenu,
+                            onCompose: openChatComposer,
+                            onRequireLogin: openLiveLogin
                         )
-                    )
-                    .clipShape(TVDesign.floatingPageShape)
-                    .overlay {
-                        Color.clear
-                            .frame(
-                                width: TVDesign.trailingPanelWidth,
-                                height: TVDesign.trailingPanelHeight(
-                                    for: geometry.size.height
-                                )
+                        .frame(
+                            width: TVDesign.trailingPanelWidth,
+                            height: TVDesign.trailingPanelHeight(
+                                for: geometry.size.height
                             )
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("直播聊天边栏")
-                            .accessibilityIdentifier("doutv.live.chat.panel.frame")
+                        )
+                        .clipShape(TVDesign.floatingPageShape)
+                        .overlay {
+                            Color.clear
+                                .frame(
+                                    width: TVDesign.trailingPanelWidth,
+                                    height: TVDesign.trailingPanelHeight(
+                                        for: geometry.size.height
+                                    )
+                                )
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("直播聊天边栏")
+                                .accessibilityIdentifier(
+                                    "doutv.live.chat.panel.frame"
+                                )
+                        }
+                        .padding(TVDesign.trailingPanelScreenInset)
                     }
-                    .padding(TVDesign.trailingPanelScreenInset)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .trailing
+                    )
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                     .zIndex(3)
                 }
@@ -447,7 +458,11 @@ struct TVLivePlayerScreen: View {
             Label(title, systemImage: symbol)
                 .font(.system(size: TVDesign.bodySize, weight: .semibold))
                 .padding(.horizontal, 24)
-                .frame(minWidth: 220, minHeight: 64)
+                .frame(
+                    width: 220,
+                    height: 64,
+                    alignment: .leading
+                )
                 .background(.ultraThinMaterial, in: Capsule())
         }
         .buttonStyle(TVLiveControlButtonStyle())
@@ -1092,14 +1107,12 @@ private struct TVLiveChatComposer: View {
     @FocusState private var focused: Field?
 
     private enum Field: Hashable {
-        case draft
         case phone
         case send
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.96).ignoresSafeArea()
+        TVModalScaffold(width: 900) {
             VStack(alignment: .leading, spacing: 24) {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
@@ -1112,15 +1125,21 @@ private struct TVLiveChatComposer: View {
                     Spacer()
                 }
 
-                TextField("写点什么…", text: $draft, axis: .vertical)
-                    .lineLimit(2...5)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: TVDesign.bodySize, weight: .medium))
-                    .padding(22)
-                    .frame(minHeight: 130, alignment: .topLeading)
-                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 22))
-                    .focused($focused, equals: .draft)
-                    .accessibilityIdentifier("doutv.live.chat.input")
+                TVShadowTextInput(
+                    text: $draft,
+                    prompt: "写点什么…",
+                    accessibilityIdentifier: "doutv.live.chat.input",
+                    height: TVDesign.inputHeight,
+                    multiline: true
+                )
+                .overlay {
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityIdentifier(
+                            "doutv.live.chat.input.surface"
+                        )
+                }
 
                 if let error = model.liveChatError, !error.isEmpty {
                     Text(error)
@@ -1168,17 +1187,14 @@ private struct TVLiveChatComposer: View {
                     .accessibilityIdentifier("doutv.live.chat.send")
                 }
             }
-            .padding(TVDesign.dialogContentInset)
-            .frame(width: 900)
-            .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity,
+                alignment: .topLeading
+            )
         }
-        .defaultFocus($focused, .draft)
         .onExitCommand {
             dismiss()
-        }
-        .task {
-            try? await Task.sleep(for: .milliseconds(260))
-            focused = .draft
         }
         .fullScreenCover(isPresented: $showPhoneContinuation) {
             if let phoneContinuationURL {

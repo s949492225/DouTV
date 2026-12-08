@@ -123,7 +123,18 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(app.buttons["doutv.about.feedback"].exists)
         XCTAssertTrue(app.staticTexts["doutv.about.attribution"].exists)
         XCTAssertFalse(app.buttons["doutv.about.close"].exists)
-        attach("about-panel")
+        let release = app.descendants(matching: .any)["doutv.about.release"]
+        XCTAssertTrue(release.waitForExistence(timeout: 3))
+        for _ in 0..<5 where !release.hasFocus {
+            press(.down)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(release, timeout: 3))
+        XCTAssertLessThanOrEqual(
+            release.frame.maxY,
+            aboutPage.frame.maxY - 60
+        )
+        attach("about-release-bottom")
 
         press(.menu)
         pause(0.6)
@@ -391,7 +402,6 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(
             app.buttons.matching(identifier: "doutv.comment.translate").count > 0
         )
-        attach("comments-panel")
         press(.select)
         pause()
         XCTAssertTrue(
@@ -401,10 +411,17 @@ final class DouTVUITests: XCTestCase {
         let commentInput = app.descendants(matching: .any)[
             "doutv.comment.input"
         ]
-        XCTAssertLessThanOrEqual(commentInput.frame.height, 112)
+        XCTAssertTrue(waitUntilFocused(commentInput, timeout: 3))
+        let commentSurface = app.descendants(matching: .any)[
+            "doutv.comment.input.surface"
+        ]
+        XCTAssertTrue(commentSurface.waitForExistence(timeout: 3))
+        XCTAssertGreaterThanOrEqual(commentSurface.frame.height, 68)
+        XCTAssertLessThanOrEqual(commentSurface.frame.height, 76)
         XCTAssertTrue(app.descendants(matching: .any)["doutv.comment.send"].exists)
         XCTAssertTrue(app.buttons.matching(identifier: "doutv.comment.emoji").count > 0)
         XCTAssertFalse(app.buttons["doutv.comment.close"].exists)
+        attach("comment-composer-focused")
         press(.menu)
         pause(0.6)
 
@@ -722,6 +739,8 @@ final class DouTVUITests: XCTestCase {
             page.frame.maxX - bar.frame.maxX,
             accuracy: 2
         )
+        XCTAssertGreaterThanOrEqual(bar.frame.height, 70)
+        XCTAssertLessThanOrEqual(bar.frame.height, 74)
         XCTAssertGreaterThanOrEqual(
             videos.frame.minX - general.frame.maxX,
             20
@@ -822,8 +841,17 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         XCTAssertTrue(submit.exists)
         XCTAssertTrue(waitUntilFocused(input, timeout: 3))
+        XCTAssertGreaterThanOrEqual(input.frame.minX, 120)
+        XCTAssertLessThanOrEqual(input.frame.maxX, app.frame.maxX - 120)
+        let inputSurface = app.descendants(matching: .any)[
+            "doutv.search.keyboard.surface"
+        ]
+        XCTAssertTrue(inputSurface.waitForExistence(timeout: 3))
+        XCTAssertGreaterThanOrEqual(inputSurface.frame.height, 68)
+        XCTAssertLessThanOrEqual(inputSurface.frame.height, 76)
         XCTAssertFalse(app.buttons["doutv.search.keyboard.cancel"].exists)
         XCTAssertFalse(app.buttons["doutv.search.keyboard.close"].exists)
+        attach("search-keyboard-composer-focused")
 
         press(.select)
         pause(0.6)
@@ -1298,8 +1326,6 @@ final class DouTVUITests: XCTestCase {
         ]
         XCTAssertTrue(firstRoom.waitForExistence(timeout: 8))
         XCTAssertTrue(waitUntilFocused(firstRoom, timeout: 5))
-        attach("live-browser")
-
         press(.select)
         pause()
         let title = app.staticTexts["doutv.live.player.title"]
@@ -1307,6 +1333,34 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(title.label.contains("海边的落日直播"))
         XCTAssertFalse(app.buttons["doutv.navigation.搜索"].exists)
         XCTAssertGreaterThan(app.buttons["doutv.live.player.surface"].frame.height, 900)
+        XCTAssertTrue(
+            waitUntilFocused(
+                app.buttons["doutv.live.player.surface"],
+                timeout: 3
+            )
+        )
+
+        press(.select)
+        pause()
+        XCTAssertTrue(
+            waitUntilFocused(
+                app.buttons["doutv.live.playpause"],
+                timeout: 3
+            )
+        )
+        press(.down)
+        let browseChannels = app.buttons["doutv.live.footer.open"]
+        XCTAssertTrue(browseChannels.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(browseChannels, timeout: 3))
+        attach("live-browse-channel-focus")
+        press(.select)
+        XCTAssertTrue(
+            waitUntilFocused(
+                app.buttons["doutv.live.footer.room.live-fixture-1"],
+                timeout: 3
+            )
+        )
+        press(.down)
         XCTAssertTrue(
             waitUntilFocused(
                 app.buttons["doutv.live.player.surface"],
@@ -1358,8 +1412,6 @@ final class DouTVUITests: XCTestCase {
         press(.down)
         pause()
         XCTAssertFalse(app.buttons["doutv.live.footer.room.live-fixture-2"].exists)
-        attach("live-player-footer")
-
         press(.select)
         pause()
         let playPause = app.buttons["doutv.live.playpause"]
@@ -1389,6 +1441,7 @@ final class DouTVUITests: XCTestCase {
         XCTAssertEqual(chatPanelFrame.frame.maxY, app.frame.height - 40, accuracy: 2)
         XCTAssertEqual(chatPanelFrame.frame.width, 560, accuracy: 2)
         XCTAssertEqual(chatPanelFrame.frame.height, app.frame.height - 80, accuracy: 2)
+        attach("live-chat-floating-panel")
         let chatCompose = app.buttons["doutv.live.chat.compose"]
         XCTAssertTrue(chatCompose.exists)
         XCTAssertTrue(waitUntilFocused(chatCompose, timeout: 3))
@@ -1401,6 +1454,13 @@ final class DouTVUITests: XCTestCase {
         let livePhone = app.buttons["doutv.live.chat.phone"]
         XCTAssertTrue(liveInput.waitForExistence(timeout: 5))
         XCTAssertTrue(livePhone.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(liveInput, timeout: 3))
+        let liveSurface = app.descendants(matching: .any)[
+            "doutv.live.chat.input.surface"
+        ]
+        XCTAssertTrue(liveSurface.waitForExistence(timeout: 3))
+        XCTAssertGreaterThanOrEqual(liveSurface.frame.height, 68)
+        XCTAssertLessThanOrEqual(liveSurface.frame.height, 76)
         let phoneNavigation: [XCUIRemote.Button] = [
             .down, .right, .left, .down, .down, .up
         ]

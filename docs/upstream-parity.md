@@ -85,14 +85,19 @@
 | --- | --- | --- |
 | `CachedAsyncImage` 的下载去重、磁盘裁剪和 ImageIO 下采样 | `TVImageCache` / `TVRemoteImage` | 同一 URL 只下载一次；内存缓存 128 MB、磁盘上限 256 MB，启动时按修改时间裁剪到 80%；解码改为后台目标尺寸下采样，避免首帧在主线程解码大图 |
 | `DYCommentMemory` 关闭后恢复评论 | `FeedViewModel` 的评论内存 | 保留最近 20 条作品的评论；重新打开同一作品先显示上次内容，再在后台刷新；刷新失败不清空已显示评论 |
+| 顶层评论游标分页 | `DouyinClient.fetchComments(cursor:)` / `TVCommentsPanel` | 评论第一页、追加页、去重、停滞游标保护、到底提示和分页失败重试与复刻 App 对齐；评论缓存同时保存 cursor 与 hasMore |
 | 消息缓存先显示、再刷新，失败保留旧数据 | `TVNoticeMemory` | 按登录作用域和消息分类缓存最近 12 个页面；账号切换隔离；网络失败保留已有通知，不把旧内容覆盖成空列表 |
 | 搜索排队与安全验证恢复 | `DouyinSearchRequestGate` / `retryingSearchVerification` | 保留 1.2 秒串行间隔与 3/6 秒验证退避，同时不再吞掉 Task 取消；快速切换分类后不会继续占用搜索额度发送过期请求 |
+| 搜索分类结果对象缓存 | `loadedSearchScopes` | 空结果也会标记分类已加载，不再因为数组为空而在每次焦点切换时重复请求；新关键词才清空分类结果 |
 | 原生读取失败后回退网页 | `DouyinClient` | 延续 JavaScriptCore → Swift `URLSession` → 隐藏 WebKit 的读路径；只读请求遇到超时、连接中断或 408/429/5xx 时短退避重试一次，写请求保持单次发送，避免重复评论或互动 |
 | 相邻播放器预加载与失败兜底 | `PlaybackController` | 保留最多两个预热播放器；正常状态预热下一条，系统 Serious 时降为一条，Critical 或内存告警时释放；预热项失败后重建一次 |
 | 直播启动超时后切换线路 | `DouyinLiveRoom.orderedHLSURLs` / `PlaybackController` | 优先原画/蓝光，再依次尝试其余互不重复的 HLS；8 秒未起播或当前线路失败时自动切下一条；全部失败才显示“重新连接” |
+| 关注流刷新安全替换 | `FeedViewModel.loadFollowing` | 关注流刷新失败时恢复同一账号最近成功页和当前逻辑项，不再用错误页覆盖可播放内容；账号名、作者资料和账号库写入都增加请求作用域校验，防止切号后旧响应回写 |
 | 评论与消息错误态焦点 | `TVCommentsPanel` / `TVNoticesPanel` | 目标面板出现即持有焦点；消息空态/失败态禁用分类标签焦点，只保留“重新加载”；关闭评论或作者页后回到视频焦点，不重新展开播放控件 |
 | 动作栏按一次方向键只移动一格 | `TVFeedScreen` | 取消与系统焦点引擎竞争的“重新钉住当前目标”；Author → Like → Collect → Comments → More 每次只前进一步，边界才回到进度轨道 |
 | 作者页两行作品完整显示 | `TVAuthorPanel` | 两列卡片比例调整为 0.86，连同 4% 焦点缩放和描边阴影都能完整落在 1000 pt 侧栏内，不再裁切第二行 |
+| 作者页顶部和统计焦点 | `TVAuthorPanel` | 资料区增加 28 pt 顶部安全内边距；“获赞、关注、粉丝”统一 44 pt 最小高度和纵向内边距，关注/粉丝焦点胶囊上下顶满 |
+| 关于页可滚到底 | `TVAboutScreen` | 页面底部增加 60 pt 滚动留白；“本版更新”成为完整可聚焦区块，方向键可以滚到并完整显示最终条目 |
 
 ### 明确不移植的手机型能力
 

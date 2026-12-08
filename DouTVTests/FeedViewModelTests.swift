@@ -832,6 +832,21 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testFixtureCommentsExposePaginationCompletion() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        await model.loadComments()
+
+        XCTAssertFalse(model.comments.isEmpty)
+        XCTAssertFalse(model.commentHasMore)
+        XCTAssertNil(model.commentLoadError)
+        let initialIDs = model.comments.map(\.id)
+
+        await model.loadComments(reset: false)
+        XCTAssertEqual(model.comments.map(\.id), initialIDs)
+    }
+
+    @MainActor
     func testPlaybackSettingsResetToTVDefaults() async {
         let defaults = UserDefaults.standard
         let keys = [

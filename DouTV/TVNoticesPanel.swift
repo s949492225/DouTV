@@ -514,7 +514,15 @@ struct TVNoticesPanel: View {
                 group: requestedGroup,
                 maxTime: reset ? 0 : maxTime
             )
-            guard requestedGroup == selectedGroup else { return }
+            let activeScope = model.isLoggedIn
+                ? model.currentAccountCacheScope
+                : "guest"
+            guard
+                requestedGroup == selectedGroup,
+                cacheScope == activeScope
+            else {
+                return
+            }
             var seen = Set(items.map(\.id))
             items.append(contentsOf: page.items.filter { seen.insert($0.id).inserted })
             maxTime = page.maxTime
@@ -535,6 +543,10 @@ struct TVNoticesPanel: View {
                 )
             }
         } catch {
+            let activeScope = model.isLoggedIn
+                ? model.currentAccountCacheScope
+                : "guest"
+            guard cacheScope == activeScope else { return }
             errorMessage = error.localizedDescription
         }
     }

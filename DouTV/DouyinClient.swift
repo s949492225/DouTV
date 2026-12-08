@@ -551,19 +551,32 @@ final class DouyinClient: ObservableObject {
     }
     #endif
 
-    func fetchComments(_ item: FeedItem) async throws -> CommentPage {
+    func fetchComments(
+        _ item: FeedItem,
+        cursor: Int = 0
+    ) async throws -> CommentPage {
         try await prepare()
         var lastError: Error?
-        if let page = try? await fetchCommentsUsingBundledScript(item), page.status == 200 {
+        if let page = try? await fetchCommentsUsingBundledScript(
+            item,
+            cursor: cursor
+        ), page.status == 200,
+           !page.items.isEmpty || !page.hasMore {
             return page
         }
         do {
-            return try await fetchCommentsUsingSwiftFallback(item)
+            return try await fetchCommentsUsingSwiftFallback(
+                item,
+                cursor: cursor
+            )
         } catch {
             lastError = error
         }
         do {
-            return try await fetchCommentsUsingWebKitFallback(item)
+            return try await fetchCommentsUsingWebKitFallback(
+                item,
+                cursor: cursor
+            )
         } catch {
             throw lastError ?? error
         }
@@ -594,10 +607,12 @@ final class DouyinClient: ObservableObject {
                 }
             )
             let page = try JSONDecoder().decode(CommentPage.self, from: data)
-            guard page.status == 200 else {
-                throw DouyinClientError.blocked(page.status)
+            if page.status == 200 {
+                if !page.items.isEmpty || !page.hasMore {
+                    return page
+                }
             }
-            return page
+            throw DouyinClientError.blocked(page.status)
         } catch {
             lastError = error
         }
@@ -1160,7 +1175,7 @@ final class DouyinClient: ObservableObject {
                 }
             )
             let page = try JSONDecoder().decode(DouyinHotSearchPage.self, from: data)
-            guard page.status == 200 else {
+            guard page.status == 200, !page.items.isEmpty else {
                 throw DouyinClientError.blocked(page.status)
             }
             return page.items
@@ -1176,7 +1191,7 @@ final class DouyinClient: ObservableObject {
                 arguments: [:]
             )
             let page = try JSONDecoder().decode(DouyinHotSearchPage.self, from: data)
-            guard page.status == 200 else {
+            guard page.status == 200, !page.items.isEmpty else {
                 throw DouyinClientError.blocked(page.status)
             }
             return page.items
@@ -1341,6 +1356,9 @@ final class DouyinClient: ObservableObject {
         guard page.status == 200 else {
             throw DouyinClientError.blocked(page.status)
         }
+        if page.items.isEmpty, page.hasMore {
+            throw DouyinClientError.malformedResponse
+        }
     }
 
     func fetchCollectionTopics(
@@ -1427,10 +1445,15 @@ final class DouyinClient: ObservableObject {
                 }
             )
             let page = try JSONDecoder().decode(FeedPage.self, from: data)
-            guard page.status == 200 else {
-                throw DouyinClientError.blocked(page.status)
+            if page.status == 200 {
+                let message = page.message?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !page.items.isEmpty
+                    || (!page.hasMore && message.isEmpty) {
+                    return page
+                }
             }
-            return page
+            throw DouyinClientError.blocked(page.status)
         } catch {
             lastError = error
         }
@@ -1627,6 +1650,9 @@ final class DouyinClient: ObservableObject {
         guard page.status == 200 else {
             throw DouyinClientError.blocked(page.status)
         }
+        if page.items.isEmpty, page.hasMore {
+            throw DouyinClientError.malformedResponse
+        }
     }
 
     func fetchAuthorPosts(secUid: String, cursor: String = "0") async throws -> FeedPage {
@@ -1649,8 +1675,13 @@ final class DouyinClient: ObservableObject {
                 }
             )
             let page = try JSONDecoder().decode(FeedPage.self, from: data)
-            if page.status == 200, !page.items.isEmpty {
-                return page
+            if page.status == 200 {
+                let message = page.message?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !page.items.isEmpty
+                    || (!page.hasMore && message.isEmpty) {
+                    return page
+                }
             }
             nativeError = DouyinClientError.blocked(page.status)
         } catch {
@@ -1699,10 +1730,15 @@ final class DouyinClient: ObservableObject {
                 }
             )
             let page = try JSONDecoder().decode(FeedPage.self, from: data)
-            guard page.status == 200 else {
-                throw DouyinClientError.blocked(page.status)
+            if page.status == 200 {
+                let message = page.message?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !page.items.isEmpty
+                    || (!page.hasMore && message.isEmpty) {
+                    return page
+                }
             }
-            return page
+            throw DouyinClientError.blocked(page.status)
         } catch {
             lastError = error
         }
@@ -1837,9 +1873,6 @@ final class DouyinClient: ObservableObject {
 
     func fetchAuthorProfile(secUid: String) async throws -> FeedUserProfile {
         try await prepare()
-        if let profile = try? await fetchLegacyAuthorProfile(secUid: secUid) {
-            return profile
-        }
         var lastError: Error?
         do {
             let data = try await scriptEngine.run(
@@ -1862,6 +1895,11 @@ final class DouyinClient: ObservableObject {
             )
         } catch {
             lastError = error
+        }
+        if let profile = try? await fetchLegacyAuthorProfile(
+            secUid: secUid
+        ) {
+            return profile
         }
         do {
             let data = try await webKitRead(
@@ -2043,11 +2081,14 @@ final class DouyinClient: ObservableObject {
         }
     }
 
-    private func fetchCommentsUsingBundledScript(_ item: FeedItem) async throws -> CommentPage {
+    private func fetchCommentsUsingBundledScript(
+        _ item: FeedItem,
+        cursor: Int
+    ) async throws -> CommentPage {
         let data = try await scriptEngine.run(
             prelude: DouyinScripts.prelude,
             body: DouyinScripts.comments,
-            arguments: ["id": item.id, "cursor": "0"],
+            arguments: ["id": item.id, "cursor": String(cursor)],
             requestHandler: { [weak self] request in
                 guard let self else {
                     return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
@@ -2058,10 +2099,13 @@ final class DouyinClient: ObservableObject {
         return try JSONDecoder().decode(CommentPage.self, from: data)
     }
 
-    private func fetchCommentsUsingSwiftFallback(_ item: FeedItem) async throws -> CommentPage {
+    private func fetchCommentsUsingSwiftFallback(
+        _ item: FeedItem,
+        cursor: Int
+    ) async throws -> CommentPage {
         var extra: [(String, String)] = [
             ("aweme_id", item.id),
-            ("cursor", "0"),
+            ("cursor", String(cursor)),
             ("count", "20"),
             ("item_type", "0"),
             ("whale_cut_token", ""),
@@ -2099,13 +2143,16 @@ final class DouyinClient: ObservableObject {
         }
     }
 
-    private func fetchCommentsUsingWebKitFallback(_ item: FeedItem) async throws -> CommentPage {
+    private func fetchCommentsUsingWebKitFallback(
+        _ item: FeedItem,
+        cursor: Int
+    ) async throws -> CommentPage {
         let data = try await webKitRead(
             pageURL: DouyinQueryBuilder.host + "/jingxuan",
             cookies: sessionCookies,
             prelude: DouyinScripts.prelude,
             body: DouyinScripts.comments,
-            arguments: ["id": item.id, "cursor": "0"]
+            arguments: ["id": item.id, "cursor": String(cursor)]
         )
         let page = try JSONDecoder().decode(CommentPage.self, from: data)
         guard page.status == 200 else {

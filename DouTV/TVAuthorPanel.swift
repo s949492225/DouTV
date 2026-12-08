@@ -192,7 +192,7 @@ struct TVAuthorPanel: View {
             }
         }
         .padding(.horizontal, TVDesign.panelContentInset)
-        .padding(.top, 8)
+        .padding(.top, TVDesign.panelTopInset)
         .padding(.bottom, 16)
     }
 
@@ -268,6 +268,10 @@ struct TVAuthorPanel: View {
                 FeedFormatting.compactCount(value),
                 kind.title
             )
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(TVAuthorStatButtonStyle())
         .focused($focused, equals: .relation(kind))
@@ -801,7 +805,6 @@ private struct TVAuthorStatButtonBody: View {
 
     var body: some View {
         configuration.label
-            .padding(.horizontal, 8)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(isFocused ? Color.white.opacity(0.14) : Color.clear)

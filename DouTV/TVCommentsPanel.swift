@@ -33,6 +33,7 @@ struct TVCommentsPanel: View {
         case reply(String)
         case replyRoot
         case replyRetry
+        case commentsRetry
         case danmaku(String)
     }
 
@@ -77,6 +78,15 @@ struct TVCommentsPanel: View {
         .onChange(of: selectedTab) { _, tab in
             if tab == .danmaku {
                 Task { await model.loadDanmaku() }
+            }
+        }
+        .onChange(of: model.commentLoadError) { _, error in
+            guard error != nil, selectedTab == .comments else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(120))
+                guard model.commentLoadError != nil else { return }
+                focused = .commentsRetry
+                resetFocus(in: panelFocusScope)
             }
         }
         .alert(
@@ -434,6 +444,24 @@ struct TVCommentsPanel: View {
             ProgressView("正在加载评论")
                 .controlSize(.large)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let error = model.commentLoadError,
+                  model.comments.isEmpty {
+            VStack(spacing: 18) {
+                Image(systemName: "text.bubble")
+                    .font(.system(size: 48, weight: .light))
+                Text(error)
+                    .font(.system(size: TVDesign.bodySize, weight: .medium))
+                    .foregroundStyle(TVDesign.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 470)
+                Button("重新加载") {
+                    Task { await model.loadComments() }
+                }
+                .buttonStyle(TVPanelWideButtonStyle())
+                .focused($focused, equals: .commentsRetry)
+                .accessibilityIdentifier("doutv.comments.retry")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.comments.isEmpty {
             VStack(spacing: 18) {
                 Image(systemName: "text.bubble")
@@ -448,12 +476,62 @@ struct TVCommentsPanel: View {
                 LazyVStack(spacing: TVDesign.controlSpacing) {
                     ForEach(model.comments) { comment in
                         commentEntry(comment)
+                            .onAppear {
+                                if comment.id == model.comments.last?.id,
+                                   model.commentHasMore,
+                                   !model.commentsLoading {
+                                    Task {
+                                        await model.loadComments(reset: false)
+                                    }
+                                }
+                            }
+                    }
+
+                    if model.commentsLoading {
+                        ProgressView()
+                            .controlSize(.large)
+                            .padding(.vertical, 20)
+                    } else if model.commentLoadError != nil {
+                        Button {
+                            Task {
+                                await model.loadComments(reset: false)
+                            }
+                        } label: {
+                            Text("评论加载失败，点按重试")
+                                .font(
+                                    .system(
+                                        size: TVDesign.secondarySize,
+                                        weight: .semibold
+                                    )
+                                )
+                                .frame(maxWidth: .infinity, minHeight: 56)
+                        }
+                        .buttonStyle(TVPanelWideButtonStyle())
+                        .focused($focused, equals: .commentsRetry)
+                        .accessibilityIdentifier("doutv.comments.retry")
+                    } else if !model.commentHasMore {
+                        Text("到底了")
+                            .font(
+                                .system(
+                                    size: TVDesign.secondarySize,
+                                    weight: .medium
+                                )
+                            )
+                            .foregroundStyle(TVDesign.secondaryText)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 18)
+                            .accessibilityIdentifier(
+                                "doutv.comments.complete"
+                            )
                     }
                 }
                 .padding(.horizontal, TVDesign.panelContentInset)
-                .padding(.vertical, 18)
+                .padding(.top, 18)
+                .padding(.bottom, TVDesign.panelBottomInset)
             }
             .clipped()
+            .scrollIndicators(.hidden)
+            .focusSection()
         }
     }
 
@@ -850,13 +928,11 @@ private struct TVDanmakuComposer: View {
     @FocusState private var focused: Field?
 
     private enum Field: Hashable {
-        case draft
         case send
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.96).ignoresSafeArea()
+        TVModalScaffold(width: 900) {
             VStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("发送弹幕")
@@ -866,18 +942,14 @@ private struct TVDanmakuComposer: View {
                         .foregroundStyle(TVDesign.secondaryText)
                 }
 
-                TextField("写一条弹幕…", text: $draft)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: TVDesign.bodySize, weight: .medium))
-                    .padding(22)
-                    .frame(minHeight: 104)
-                    .background(
-                        .white.opacity(0.08),
-                        in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    )
-                    .focused($focused, equals: .draft)
-                    .onSubmit(submit)
-                    .accessibilityIdentifier("doutv.danmaku.input")
+                TVShadowTextInput(
+                    text: $draft,
+                    prompt: "写一条弹幕…",
+                    accessibilityIdentifier: "doutv.danmaku.input",
+                    height: TVDesign.inputHeight,
+                    multiline: false,
+                    onSubmit: submit
+                )
 
                 if let error = model.danmakuError, !error.isEmpty {
                     Text(error)
@@ -909,17 +981,14 @@ private struct TVDanmakuComposer: View {
                     .accessibilityIdentifier("doutv.danmaku.send")
                 }
             }
-            .padding(TVDesign.dialogContentInset)
-            .frame(width: 900)
-            .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity,
+                alignment: .topLeading
+            )
         }
-        .defaultFocus($focused, .draft)
         .onExitCommand {
             dismiss()
-        }
-        .task {
-            try? await Task.sleep(for: .milliseconds(260))
-            focused = .draft
         }
     }
 

@@ -37,6 +37,10 @@ enum TVDesign {
     static let panelSectionSpacing: CGFloat = 20
     static let dialogContentInset: CGFloat = 32
     static let controlSpacing: CGFloat = 16
+    static let inputHeight: CGFloat = 72
+    static let inputCornerRadius: CGFloat = 20
+    static let inputHorizontalInset: CGFloat = 20
+    static let inputFocusedScale: CGFloat = 1
     static let focusedControlScale: CGFloat = 1.05
     static let focusClearance: CGFloat = 12
     static let floatingPageInset = safeAreaInset
@@ -124,6 +128,113 @@ struct TVRemoteImage<Placeholder: View>: View {
                 url,
                 maxPixel: maxPixel
             )
+        }
+    }
+}
+
+struct TVShadowTextInput: View {
+    @Binding var text: String
+    let prompt: String
+    let accessibilityIdentifier: String
+    let height: CGFloat
+    let multiline: Bool
+    var focusRequest: Int = 0
+    var keyboardType: UIKeyboardType = .default
+    var onSubmit: () -> Void = {}
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        ZStack {
+            Group {
+                if multiline {
+                    TextField("", text: $text, axis: .vertical)
+                        .lineLimit(1...3)
+                } else {
+                    TextField("", text: $text)
+                }
+            }
+            .textFieldStyle(.plain)
+            .font(.system(size: TVDesign.bodySize, weight: .regular))
+            .foregroundStyle(.clear)
+            .tint(.clear)
+            .keyboardType(keyboardType)
+            .onSubmit(onSubmit)
+            .padding(
+                .horizontal,
+                TVDesign.inputHorizontalInset
+            )
+            .padding(.vertical, 14)
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity,
+                alignment: text.isEmpty ? .leading : .topLeading
+            )
+            .focused($editing)
+            .accessibilityLabel(prompt)
+            .accessibilityValue(text)
+            .accessibilityHint("按下打开系统键盘")
+            .accessibilityIdentifier(accessibilityIdentifier)
+
+            RoundedRectangle(
+                cornerRadius: TVDesign.inputCornerRadius,
+                style: .continuous
+            )
+            .fill(
+                Color(
+                    red: editing ? 0.16 : 0.12,
+                    green: editing ? 0.16 : 0.12,
+                    blue: editing ? 0.18 : 0.13
+                )
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+
+            HStack(spacing: 14) {
+                Text(text.isEmpty ? prompt : text)
+                    .font(
+                        .system(
+                            size: TVDesign.bodySize,
+                            weight: text.isEmpty ? .medium : .regular
+                        )
+                    )
+                    .foregroundStyle(
+                        text.isEmpty
+                            ? TVDesign.secondaryText
+                            : Color.white
+                    )
+                    .lineLimit(multiline ? 2 : 1)
+                    .multilineTextAlignment(.leading)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: text.isEmpty
+                            ? .leading
+                            : .topLeading
+                    )
+                Image(systemName: "keyboard")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(TVDesign.secondaryText)
+            }
+            .padding(
+                .horizontal,
+                TVDesign.inputHorizontalInset
+            )
+            .frame(height: height)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .frame(height: height)
+        .tvInputFocusSurface(
+            isFocused: editing,
+            cornerRadius: TVDesign.inputCornerRadius
+        )
+        .task {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !editing else { return }
+            editing = true
+        }
+        .onChange(of: focusRequest) { _, _ in
+            editing = true
         }
     }
 }
@@ -541,6 +652,45 @@ struct TVModalScaffold<Content: View>: View {
     }
 }
 
+struct TVInputFocusSurfaceModifier: ViewModifier {
+    let isFocused: Bool
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(
+            cornerRadius: cornerRadius,
+            style: .continuous
+        )
+        content
+            .background(
+                Color.white.opacity(isFocused ? 0.12 : 0.08),
+                in: shape
+            )
+            .overlay {
+                shape.strokeBorder(
+                    isFocused
+                        ? Color.white
+                        : Color.white.opacity(0.1),
+                    lineWidth: isFocused ? 3 : 1
+                )
+            }
+            .shadow(
+                color: isFocused
+                    ? Color.white.opacity(0.26)
+                    : .clear,
+                radius: 14
+            )
+            .brightness(isFocused ? 0.06 : 0)
+            .scaleEffect(
+                isFocused ? TVDesign.inputFocusedScale : 1
+            )
+            .animation(
+                .easeOut(duration: 0.14),
+                value: isFocused
+            )
+    }
+}
+
 extension View {
     func tvFrostedPanel(
         shape: AnyShape = TVDesign.floatingPageShape,
@@ -565,6 +715,18 @@ extension View {
         )
     ) -> some View {
         modifier(TVModuleSurfaceModifier(shape: shape))
+    }
+
+    func tvInputFocusSurface(
+        isFocused: Bool,
+        cornerRadius: CGFloat = 20
+    ) -> some View {
+        modifier(
+            TVInputFocusSurfaceModifier(
+                isFocused: isFocused,
+                cornerRadius: cornerRadius
+            )
+        )
     }
 }
 
@@ -632,10 +794,7 @@ struct TVPhoneContinuationSheet: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.94)
-                .ignoresSafeArea()
-
+        TVModalScaffold(width: 920) {
             VStack(spacing: 24) {
                 VStack(spacing: 10) {
                     Label("在手机上继续", systemImage: "qrcode")
@@ -679,12 +838,6 @@ struct TVPhoneContinuationSheet: View {
                     .accessibilityLabel("手机打开地址，\(url.absoluteString)")
 
             }
-            .padding(TVDesign.dialogContentInset)
-            .frame(width: 920)
-            .tvFrostedPanel(
-                shape: TVDesign.floatingPageShape,
-                elevated: true
-            )
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("\(accessibilityPrefix).sheet")
         }

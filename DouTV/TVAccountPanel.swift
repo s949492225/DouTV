@@ -44,7 +44,6 @@ struct TVAccountPanel: View {
                     .focused($focused, equals: .logout)
                 }
             }
-            .padding(TVDesign.dialogContentInset)
         }
         .defaultFocus($focused, .refresh)
         .onExitCommand {

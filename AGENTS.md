@@ -81,7 +81,8 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 1. Inspect the affected views, state owners, and tests before editing.
 2. Put reusable navigation and playback rules in `Packages/DouTVCore` where practical, and add unit tests before or with the SwiftUI integration.
 3. Add or update automated tests for every changed remote mapping, focus transition, panel dismissal, channel switch, and preserved feature.
-4. Build for generic tvOS and run only the smallest unit/UI scope affected by the change through `scripts/test-tv-scope.sh`. Prefer one or a few `-only-testing:` cases.
+4. Build for generic tvOS when app code changes, then run only the smallest directly affected test case or cases with `xcodebuild -only-testing:`. Use `scripts/test-tv-scope.sh` only when its predefined scope exactly matches the needed multi-test work; never invoke the script merely to reach one case.
+   - A single SwiftUI visual change requires at most one focused UI test. Do not repeat the same result through both direct `xcodebuild` and the scope script.
    - Never run `tv-unit`, `all`, the complete simulator regression, or a whole cross-layer UI suite merely because several fixes are included in one branch or release.
    - Release qualification uses the generic/Release build and the directly affected tests already recorded for that change; release is not an exception that permits full regression.
 5. Run `DouTVWebKitTests` only when a request fallback, author-page crawler, Cookie bridge, or private-WebKit integration changes. Run macOS JavaScriptCore and live integration suites only when networking, authentication request construction, media discovery, comments transport, or live discovery changes.

@@ -12,7 +12,6 @@ struct TVLoginView: View {
     private enum LoginFocus: Hashable {
         case retry
         case refresh
-        case mfa
         case submitMFA
         case resendMFA
     }
@@ -23,7 +22,6 @@ struct TVLoginView: View {
                 header
                 content
             }
-            .padding(TVDesign.dialogContentInset)
         }
         .defaultFocus($focused, .refresh)
         .task {
@@ -42,7 +40,7 @@ struct TVLoginView: View {
             case .failed:
                 focused = .retry
             case .requiresMFA:
-                focused = .mfa
+                focused = nil
             case .waiting, .scanned:
                 focused = .refresh
             default:
@@ -150,15 +148,15 @@ struct TVLoginView: View {
                 .foregroundStyle(TVDesign.accent)
             Text(login.mfaHint.isEmpty ? "抖音要求短信验证" : login.mfaHint)
                 .font(.system(size: TVDesign.itemTitleSize, weight: .semibold))
-            TextField("短信验证码", text: $mfaCode)
-                .textFieldStyle(.plain)
-                .keyboardType(.numberPad)
-                .font(.system(size: TVDesign.metricSize, weight: .semibold, design: .monospaced))
-                .multilineTextAlignment(.center)
-                .frame(width: 460, height: 76)
-                .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 18))
-                .focused($focused, equals: .mfa)
-                .accessibilityIdentifier("doutv.login.mfa.code")
+            TVShadowTextInput(
+                text: $mfaCode,
+                prompt: "短信验证码",
+                accessibilityIdentifier: "doutv.login.mfa.code",
+                height: TVDesign.inputHeight,
+                multiline: false,
+                keyboardType: .numberPad
+            )
+            .frame(width: 460)
             if !login.mfaError.isEmpty {
                 Text(login.mfaError)
                     .font(.system(size: TVDesign.secondarySize, weight: .medium))

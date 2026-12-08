@@ -104,7 +104,7 @@ The full-page scaffold now positions its glass surface explicitly in the physica
 
 Persistent instructional copy was removed from the sidebar, search, playback settings, live browser, and live player overlays. The same guidance remains in accessibility hints or appears only when an error requires an action, keeping immersive surfaces focused on content.
 
-Side panels now use an explicit focus-and-input gate. Comments, playback More, author detail, relations, notices, collections, and live chat move focus into the newly presented surface on appearance and disable the underlying video or covered panel for directional input. Comments, playback More, and author detail float over a full-size video without changing its frame or layout. Covered relation pages are removed from both focus and accessibility while a nested author page is visible. This keeps every arrow press scoped to what is visually on top, restores the prior layer after one Menu press, and restores feed paging/seeking only after the final panel closes. On shorts screens, one remote Play/Pause press toggles playback and exposes a labeled floating state; a second press within 0.38 seconds refreshes the feed. Live playback retains play/pause.
+Side panels now use an explicit focus-and-input gate. Comments, playback More, author detail, relations, notices, collections, and live chat move focus into the newly presented surface on appearance and disable the underlying video or covered panel for directional input. Comments, playback More, author detail, and live chat float over a full-size video without changing its frame or layout. Covered relation pages are removed from both focus and accessibility while a nested author page is visible. This keeps every arrow press scoped to what is visually on top, restores the prior layer after one Menu press, and restores feed paging/seeking only after the final panel closes. On shorts screens, one remote Play/Pause press toggles playback and exposes a labeled floating state; a second press within 0.38 seconds refreshes the feed. Live playback retains play/pause.
 
 The presentation hierarchy is now explicit and testable: global modal, highest side-panel depth, page overlay, playback controls, then playback surface. A global modal outranks every side panel; a nested side panel owns all focus until dismissed; and directional playback commands are unavailable whenever any higher layer owns focus. `TVPresentationStack` in `DouTVCore` encodes this order, single-layer dismissal, and the playback direction gate.
 
@@ -156,7 +156,7 @@ Focused progress accepts horizontal Siri Remote touch-surface panning through a 
 
 **Applied:** page titles, descriptions, settings groups, Profile metrics/tabs, and Search panels are leading-aligned. A 16 pt control rhythm and 28 pt module rhythm separate controls and blocks; the larger 36 pt rhythm separates content groups. Settings and About use left-aligned grouped rows. Search occupies the full safe-area content width.
 
-The comment composer uses a compact fixed-height input matching the small amount of text expected for a comment. It allows up to three visible lines without turning the field into a mostly empty vertical panel.
+All task inputs use one `TVShadowTextInput` surface: 72 pt height, 20 pt continuous corners, 20 pt horizontal inset, and a single 3 pt white focus outline. Empty prompts are vertically centered; typed text aligns to the upper leading edge. The underlying TextField remains the keyboard owner but is visually hidden, so tvOS does not draw a second white focus pill.
 
 ### Medium: Settings, About, and Profile were not using the reference app's applicable structure
 
@@ -205,7 +205,7 @@ The progress track is 8 pt high and 10 pt focused, with 16 pt separation from st
 - Adjacent short videos are prepared behind the active one and handed to the visible player layer without reopening transport or action chrome.
 - Current live channel is marked, and the footer preserves playback while switching.
 - Loading, buffering, playback failure, and retry states provide feedback in context.
-- Side panels do not resize or pause the video in the comment flow, and compact live chat remains separate from the player image.
+- Side panels do not resize or pause the video in the comment or live-chat flows; both use the same trailing glass overlay.
 
 ## Platform notes
 

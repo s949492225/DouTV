@@ -179,7 +179,7 @@ struct TVSearchScreen: View {
                 .font(.system(size: 29, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.72))
                 .frame(width: 34)
-                .padding(.leading, 18)
+                .padding(.leading, TVDesign.inputHorizontalInset)
 
             Button {
                 showKeyboard = true
@@ -204,8 +204,17 @@ struct TVSearchScreen: View {
                             .foregroundStyle(.white.opacity(0.34))
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .frame(
+                    maxWidth: .infinity,
+                    maxHeight: .infinity,
+                    alignment: .leading
+                )
+                .contentShape(
+                    RoundedRectangle(
+                        cornerRadius: TVDesign.inputCornerRadius,
+                        style: .continuous
+                    )
+                )
             }
             .buttonStyle(TVSearchFieldStyle())
             .focusEffectDisabled()
@@ -227,23 +236,41 @@ struct TVSearchScreen: View {
             .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityIdentifier("doutv.search.submit")
         }
-        .padding(6)
-        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+        .padding(.horizontal, 6)
+        .frame(
+            maxWidth: .infinity,
+            alignment: .leading
+        )
+        .frame(height: TVDesign.inputHeight)
         .background {
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
+            RoundedRectangle(
+                cornerRadius: TVDesign.inputCornerRadius,
+                style: .continuous
+            )
                 .fill(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .clipShape(
+                    RoundedRectangle(
+                        cornerRadius: TVDesign.inputCornerRadius,
+                        style: .continuous
+                    )
+                )
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
+            RoundedRectangle(
+                cornerRadius: TVDesign.inputCornerRadius,
+                style: .continuous
+            )
                 .stroke(
                     isSearchControlFocused
                         ? Color.white.opacity(0.92)
                         : Color.white.opacity(TVDesign.glassBorderOpacity),
-                    lineWidth: isSearchControlFocused ? 2 : 1
+                    lineWidth: isSearchControlFocused ? 3 : 1
                 )
                 .clipShape(
-                    RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    RoundedRectangle(
+                        cornerRadius: TVDesign.inputCornerRadius,
+                        style: .continuous
+                    )
                 )
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("搜索栏")
@@ -256,7 +283,11 @@ struct TVSearchScreen: View {
             radius: isSearchControlFocused ? 24 : 16,
             y: 10
         )
-        .scaleEffect(isSearchControlFocused ? 1.006 : 1)
+        .scaleEffect(
+            isSearchControlFocused
+                ? TVDesign.inputFocusedScale
+                : 1
+        )
         .animation(.easeOut(duration: 0.14), value: isSearchControlFocused)
     }
 
@@ -1059,10 +1090,10 @@ private struct TVSearchInput: View {
     let onSearch: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var draft: String
+    @State private var inputFocusRequest = 0
     @FocusState private var focused: Field?
 
     private enum Field: Hashable {
-        case draft
         case suggestion(String)
         case submit
     }
@@ -1078,9 +1109,7 @@ private struct TVSearchInput: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.96).ignoresSafeArea()
-
+        TVModalScaffold(width: 900) {
             VStack(alignment: .leading, spacing: 28) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -1093,19 +1122,24 @@ private struct TVSearchInput: View {
                     Spacer()
                 }
 
-                TextField("搜索抖音内容", text: $draft)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: TVDesign.bodySize, weight: .medium))
-                    .padding(.horizontal, 24)
-                    .frame(minHeight: 104)
-                    .background(
-                        .white.opacity(0.08),
-                        in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    )
-                    .focused($focused, equals: .draft)
-                    .submitLabel(.search)
-                    .onSubmit(submit)
-                    .accessibilityIdentifier("doutv.search.keyboard.field")
+                TVShadowTextInput(
+                    text: $draft,
+                    prompt: "搜索抖音内容",
+                    accessibilityIdentifier:
+                        "doutv.search.keyboard.field",
+                    height: TVDesign.inputHeight,
+                    multiline: false,
+                    focusRequest: inputFocusRequest,
+                    onSubmit: submit
+                )
+                .overlay {
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityIdentifier(
+                            "doutv.search.keyboard.surface"
+                        )
+                }
 
                 if !model.searchSuggestions.isEmpty {
                     ScrollView(.horizontal) {
@@ -1114,7 +1148,7 @@ private struct TVSearchInput: View {
                                 _, suggestion in
                                 Button {
                                     draft = suggestion
-                                    focused = .draft
+                                    inputFocusRequest += 1
                                 } label: {
                                     Label(suggestion, systemImage: "magnifyingglass")
                                         .font(.system(size: TVDesign.bodySize, weight: .semibold))
@@ -1147,14 +1181,11 @@ private struct TVSearchInput: View {
                 )
                 .accessibilityIdentifier("doutv.search.keyboard.submit")
             }
-            .padding(TVDesign.dialogContentInset)
-            .frame(width: 900)
-            .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
-        }
-        .defaultFocus($focused, .draft)
-        .task {
-            try? await Task.sleep(for: .milliseconds(260))
-            focused = .draft
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity,
+                alignment: .topLeading
+            )
         }
         .task(id: draft) {
             await model.loadSearchSuggestions(draft)

@@ -8,6 +8,7 @@ struct TVAboutScreen: View {
     private enum AboutFocus: Hashable {
         case repository
         case feedback
+        case release
     }
 
     private struct AboutPhoneDestination: Identifiable {
@@ -28,6 +29,10 @@ struct TVAboutScreen: View {
                     projectSection
                     releaseSection
                 }
+                .padding(
+                    .bottom,
+                    TVDesign.safeAreaInset + TVDesign.focusClearance
+                )
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.hidden)
@@ -122,6 +127,35 @@ struct TVAboutScreen: View {
                 }
             }
         }
+        .focusable()
+        .accessibilityElement(children: .combine)
+        .focused($focused, equals: .release)
+        .focusEffectDisabled()
+        .overlay {
+            RoundedRectangle(
+                cornerRadius: TVDesign.innerControlCornerRadius,
+                style: .continuous
+            )
+            .tvStrokeInside(
+                focused == .release
+                    ? Color.white
+                    : Color.clear,
+                lineWidth: focused == .release ? 3 : 0
+            )
+        }
+        .shadow(
+            color: focused == .release
+                ? Color.white.opacity(0.24)
+                : .clear,
+            radius: 8
+        )
+        .animation(
+            .easeOut(duration: 0.14),
+            value: focused == .release
+        )
+        .accessibilityLabel("本版更新，\(releaseHighlights.joined(separator: "；"))")
+        .accessibilityHint("继续向下滚动可查看完整内容")
+        .accessibilityIdentifier("doutv.about.release")
     }
 
     private var projectSection: some View {

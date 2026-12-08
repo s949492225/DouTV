@@ -31,6 +31,8 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var accountProfile: FeedUserProfile?
     @Published private(set) var comments: [CommentItem] = []
     @Published private(set) var commentsLoading = false
+    @Published private(set) var commentLoadError: String?
+    @Published private(set) var commentHasMore = false
     @Published private(set) var commentsPosting = false
     @Published private(set) var commentError: String?
     @Published private(set) var translatedComments: [String: String] = [:]
@@ -108,6 +110,9 @@ final class FeedViewModel: ObservableObject {
     private var recommendationSequence: FeedSequencer?
     private var followCursor = "0"
     private var followHasMore = false
+    private var followRecoveryItems: [FeedItem] = []
+    private var followRecoveryCurrentID: String?
+    private var followRecoveryScope = ""
     private var liveRoomsLoaded = false
     private var fixturePlaybackStatusInjected = false
     private var preserveSequenceOnNextRecommendationSelection = false
@@ -115,10 +120,13 @@ final class FeedViewModel: ObservableObject {
     private var liveUpgradeTask: Task<Void, Never>?
     private var hotSearchLoaded = false
     private var searchRequestGeneration = 0
+    private var loadedSearchScopes: Set<DouyinSearchScope> = []
     private var commentEmojisLoaded = false
     private var loadedDanmakuItemID: String?
     private var commentsItemID: String?
-    private var commentMemory: [String: [CommentItem]] = [:]
+    private var commentCursor = 0
+    private var commentRequestGeneration = 0
+    private var commentMemory: [String: CommentMemoryEntry] = [:]
     private var commentMemoryOrder: [String] = []
     private var libraryCursors: [DouyinLibraryKind: String] = [:]
     private var libraryHasMore: [DouyinLibraryKind: Bool] = [:]
@@ -133,6 +141,12 @@ final class FeedViewModel: ObservableObject {
         let selectedChannel: FeedChannel
         let currentTime: Double
         let wasPlaying: Bool
+    }
+
+    private struct CommentMemoryEntry {
+        let items: [CommentItem]
+        let cursor: Int
+        let hasMore: Bool
     }
 
     init(
@@ -196,6 +210,9 @@ final class FeedViewModel: ObservableObject {
                     self.clearProfileLibraryState(removeCache: false)
                     self.followedLiveRooms = []
                     self.followedLiveLoaded = false
+                    self.followRecoveryItems = []
+                    self.followRecoveryCurrentID = nil
+                    self.followRecoveryScope = ""
                     self.removeAccountProfileCache(scope: self.cacheScope)
                     self.feedStartupCache.remove(scope: self.cacheScope)
                     self.cacheScope = nextScope
@@ -1055,41 +1072,102 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
-    func loadComments() async {
-        guard let item = current, !commentsLoading else { return }
+    func loadComments(reset: Bool = true) async {
+        guard let item = current else { return }
         let itemID = item.id
+        let requestedScope = cacheScope
         let cacheKey = commentMemoryKey(itemID)
+        if commentsLoading, commentsItemID == cacheKey {
+            return
+        }
         if commentsItemID != cacheKey {
+            guard reset else { return }
             commentsItemID = cacheKey
             comments = []
+            commentCursor = 0
+            commentHasMore = false
+            commentLoadError = nil
             translatedComments.removeAll()
             translationErrors.removeAll()
             commentActionErrors.removeAll()
             commentLikeOverrides.removeAll()
         }
         let cached = commentMemory[cacheKey]
-        if let cached {
-            comments = cached
+        if reset, let cached {
+            comments = cached.items
+            commentCursor = cached.cursor
+            commentHasMore = cached.hasMore
+            commentLoadError = nil
+        } else if !reset {
+            guard commentsItemID == cacheKey, commentHasMore else {
+                return
+            }
+        } else {
+            commentLoadError = nil
         }
         if usesFixture {
-            comments = Self.fixtureComments
+            if reset {
+                comments = Self.fixtureComments
+            }
+            commentCursor = 0
+            commentHasMore = false
+            commentLoadError = nil
             rememberComments(cacheKey)
             return
         }
+        commentRequestGeneration &+= 1
+        let generation = commentRequestGeneration
         commentsLoading = true
-        defer { commentsLoading = false }
+        defer {
+            if generation == commentRequestGeneration {
+                commentsLoading = false
+            }
+        }
         do {
-            let loaded = try await client.fetchComments(item).items
-            guard current?.id == itemID else { return }
-            comments = loaded
+            let requestedCursor = reset ? 0 : commentCursor
+            let page = try await client.fetchComments(
+                item,
+                cursor: requestedCursor
+            )
+            guard
+                generation == commentRequestGeneration,
+                current?.id == itemID,
+                requestedScope == cacheScope
+            else {
+                return
+            }
+            if reset {
+                comments = page.items
+            } else {
+                var seen = Set(comments.map(\.id))
+                comments.append(
+                    contentsOf: page.items.filter {
+                        seen.insert($0.id).inserted
+                    }
+                )
+            }
+            commentCursor = page.cursor
+            commentHasMore = page.hasMore
+                && !page.items.isEmpty
+                && page.cursor != requestedCursor
+            commentLoadError = nil
             rememberComments(cacheKey)
         } catch {
-            guard current?.id == itemID else { return }
+            guard
+                generation == commentRequestGeneration,
+                current?.id == itemID,
+                requestedScope == cacheScope
+            else {
+                return
+            }
+            commentLoadError = error.localizedDescription
             if cached == nil {
-                comments = []
+                if reset {
+                    comments = []
+                }
             }
             showToast(
-                cached == nil
+                comments.isEmpty
                     ? "评论加载失败：\(error.localizedDescription)"
                     : "评论刷新失败，继续显示上次内容"
             )
@@ -1106,7 +1184,11 @@ final class FeedViewModel: ObservableObject {
             commentMemoryOrder.removeAll { $0 == cacheKey }
             return
         }
-        commentMemory[cacheKey] = comments
+        commentMemory[cacheKey] = CommentMemoryEntry(
+            items: comments,
+            cursor: commentCursor,
+            hasMore: commentHasMore
+        )
         commentMemoryOrder.removeAll { $0 == cacheKey }
         commentMemoryOrder.append(cacheKey)
         while commentMemoryOrder.count > 20 {
@@ -1398,29 +1480,29 @@ final class FeedViewModel: ObservableObject {
 
     func loadSelectedSearchScope() async {
         guard !searchKeyword.isEmpty else { return }
+        guard !loadedSearchScopes.contains(searchScope) else { return }
         switch searchScope {
         case .general:
-            if searchResults.isEmpty, generalSearchUsers.isEmpty {
-                await searchGeneral(searchKeyword)
-            }
+            await searchGeneral(searchKeyword)
         case .videos:
-            if searchVideoResults.isEmpty {
-                await search(searchKeyword)
-            }
+            await search(searchKeyword)
         case .users:
-            if searchUsers.isEmpty {
-                await searchUsers(searchKeyword)
-            }
+            await searchUsers(searchKeyword)
         case .live:
-            if searchLiveRooms.isEmpty {
-                await searchLive(searchKeyword)
-            }
+            await searchLive(searchKeyword)
         }
     }
 
     func searchGeneral(_ keyword: String) async {
         let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return }
+        guard !(
+            searchLoading
+                && searchKeyword == keyword
+                && searchScope == .general
+        ) else {
+            return
+        }
         let generation = beginSearchRequest(keyword: keyword, scope: .general)
         defer { finishSearchRequest(generation) }
         if usesFixture {
@@ -1447,6 +1529,7 @@ final class FeedViewModel: ObservableObject {
             guard isCurrentSearchRequest(generation) else { return }
             generalSearchUsers = users
             searchResults = results
+            loadedSearchScopes.insert(.general)
             rememberSearch(keyword)
             return
         }
@@ -1457,6 +1540,7 @@ final class FeedViewModel: ObservableObject {
             generalSearchUsers = page.users ?? []
             searchCursor = page.cursor
             searchHasMore = page.hasMore
+            loadedSearchScopes.insert(.general)
             rememberSearch(keyword)
         } catch {
             guard isCurrentSearchRequest(generation) else { return }
@@ -1467,6 +1551,13 @@ final class FeedViewModel: ObservableObject {
     func search(_ keyword: String) async {
         let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return }
+        guard !(
+            searchLoading
+                && searchKeyword == keyword
+                && searchScope == .videos
+        ) else {
+            return
+        }
         let generation = beginSearchRequest(keyword: keyword, scope: .videos)
         defer { finishSearchRequest(generation) }
         if usesFixture {
@@ -1480,6 +1571,7 @@ final class FeedViewModel: ObservableObject {
             guard isCurrentSearchRequest(generation) else { return }
             searchVideoResults = results
             searchVideoHasMore = false
+            loadedSearchScopes.insert(.videos)
             rememberSearch(keyword)
             return
         }
@@ -1489,6 +1581,7 @@ final class FeedViewModel: ObservableObject {
             searchVideoResults = page.items
             searchVideoCursor = page.cursor
             searchVideoHasMore = page.hasMore
+            loadedSearchScopes.insert(.videos)
             rememberSearch(keyword)
         } catch {
             guard isCurrentSearchRequest(generation) else { return }
@@ -1513,6 +1606,13 @@ final class FeedViewModel: ObservableObject {
     func searchUsers(_ keyword: String) async {
         let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return }
+        guard !(
+            searchLoading
+                && searchKeyword == keyword
+                && searchScope == .users
+        ) else {
+            return
+        }
         let generation = beginSearchRequest(keyword: keyword, scope: .users)
         defer { finishSearchRequest(generation) }
         if usesFixture {
@@ -1530,6 +1630,7 @@ final class FeedViewModel: ObservableObject {
             }
             guard isCurrentSearchRequest(generation) else { return }
             searchUsers = users
+            loadedSearchScopes.insert(.users)
             rememberSearch(keyword)
             return
         }
@@ -1539,6 +1640,7 @@ final class FeedViewModel: ObservableObject {
             searchUsers = page.items
             searchUsersCursor = page.cursor
             searchUsersHasMore = page.hasMore
+            loadedSearchScopes.insert(.users)
             rememberSearch(keyword)
         } catch {
             guard isCurrentSearchRequest(generation) else { return }
@@ -1549,11 +1651,19 @@ final class FeedViewModel: ObservableObject {
     func searchLive(_ keyword: String) async {
         let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return }
+        guard !(
+            searchLoading
+                && searchKeyword == keyword
+                && searchScope == .live
+        ) else {
+            return
+        }
         let generation = beginSearchRequest(keyword: keyword, scope: .live)
         defer { finishSearchRequest(generation) }
         if usesFixture {
             guard isCurrentSearchRequest(generation) else { return }
             searchLiveRooms = Self.fixtureLiveRooms
+            loadedSearchScopes.insert(.live)
             rememberSearch(keyword)
             return
         }
@@ -1563,6 +1673,7 @@ final class FeedViewModel: ObservableObject {
             searchLiveRooms = page.items
             searchLiveCursor = page.cursor
             searchLiveHasMore = page.hasMore
+            loadedSearchScopes.insert(.live)
             rememberSearch(keyword)
         } catch {
             guard isCurrentSearchRequest(generation) else { return }
@@ -1581,6 +1692,7 @@ final class FeedViewModel: ObservableObject {
         searchKeyword = keyword
         searchScope = scope
         if startsNewQuery {
+            loadedSearchScopes.removeAll()
             searchResults = []
             generalSearchUsers = []
             searchVideoResults = []
@@ -1755,7 +1867,18 @@ final class FeedViewModel: ObservableObject {
             searchSuggestions = [keyword, "\(keyword) 风景", "\(keyword) 现场"]
             return
         }
-        searchSuggestions = (try? await client.fetchSearchSuggestions(keyword)) ?? []
+        do {
+            let suggestions = try await client.fetchSearchSuggestions(
+                keyword
+            )
+            guard !Task.isCancelled else { return }
+            searchSuggestions = suggestions
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            searchSuggestions = []
+        }
     }
 
     func playSearchResult(_ item: FeedItem) {
@@ -1813,6 +1936,7 @@ final class FeedViewModel: ObservableObject {
 
     func loadAccountProfile() async {
         guard client.isLoggedIn, !accountProfileLoading else { return }
+        let requestedScope = cacheScope
         accountProfileLoading = true
         defer { accountProfileLoading = false }
         if usesFixture {
@@ -1835,9 +1959,16 @@ final class FeedViewModel: ObservableObject {
         }
         do {
             let profile = try await client.fetchSelfProfile()
+            guard
+                requestedScope == cacheScope,
+                client.isLoggedIn
+            else {
+                return
+            }
             accountProfile = profile
             persistAccountProfile(profile)
         } catch {
+            guard requestedScope == cacheScope else { return }
             if accountProfile == nil {
                 showToast("账号资料更新失败：\(error.localizedDescription)")
             }
@@ -1850,6 +1981,7 @@ final class FeedViewModel: ObservableObject {
     ) async {
         guard client.isLoggedIn, !libraryLoading.contains(kind) else { return }
         if !reset, !libraryHasMore(kind) { return }
+        let requestedScope = cacheScope
 
         let cursor = reset ? "0" : (libraryCursors[kind] ?? "0")
         libraryLoading.insert(kind)
@@ -1896,6 +2028,12 @@ final class FeedViewModel: ObservableObject {
 
         do {
             let page = try await client.fetchLibraryPage(kind, cursor: cursor)
+            guard
+                requestedScope == cacheScope,
+                client.isLoggedIn
+            else {
+                return
+            }
             let incoming = reset ? page.items : (libraryItems[kind] ?? []) + page.items
             var seen = Set<String>()
             let deduplicated = incoming.filter { seen.insert($0.id).inserted }
@@ -1909,6 +2047,7 @@ final class FeedViewModel: ObservableObject {
                 hasMore: page.hasMore
             )
         } catch {
+            guard requestedScope == cacheScope else { return }
             libraryErrors[kind] = error.localizedDescription
         }
     }
@@ -2009,6 +2148,9 @@ final class FeedViewModel: ObservableObject {
                 return
             }
             sequence = next
+            followRecoveryItems = next.items
+            followRecoveryCurrentID = next.currentID
+            followRecoveryScope = cacheScope
             followCursor = page.cursor
             followHasMore = page.hasMore
             if let item = sequence.current {
@@ -2016,6 +2158,25 @@ final class FeedViewModel: ObservableObject {
             }
             revealControls()
         } catch {
+            if followRecoveryScope == cacheScope,
+               let recoveredID = followRecoveryCurrentID,
+               followRecoveryItems.contains(where: {
+                   $0.id == recoveredID
+               }) {
+                var recovered = FeedSequencer(
+                    items: followRecoveryItems,
+                    currentID: recoveredID
+                )
+                recovered.select(id: recoveredID)
+                sequence = recovered
+                channelMessage = nil
+                if let item = recovered.current {
+                    loadPlayback(item)
+                }
+                revealControls(autoHide: false)
+                showToast("关注流刷新失败，继续显示上次内容")
+                return
+            }
             channelMessage = error.localizedDescription
             revealControls(autoHide: false)
         }
@@ -2081,6 +2242,7 @@ final class FeedViewModel: ObservableObject {
             followedLiveLoaded = false
             return
         }
+        let requestedScope = cacheScope
         guard reset || !followedLiveLoaded else { return }
         guard !followedLiveLoading else { return }
         followedLiveLoading = true
@@ -2091,11 +2253,18 @@ final class FeedViewModel: ObservableObject {
             return
         }
         do {
-            followedLiveRooms = try await client.fetchFollowedLiveRooms().items
+            let rooms = try await client.fetchFollowedLiveRooms().items
+            guard
+                requestedScope == cacheScope,
+                client.isLoggedIn
+            else {
+                return
+            }
+            followedLiveRooms = rooms
             followedLiveLoaded = true
         } catch {
-            followedLiveRooms = []
-            followedLiveLoaded = false
+            guard requestedScope == cacheScope else { return }
+            followedLiveLoaded = !followedLiveRooms.isEmpty
         }
     }
 
