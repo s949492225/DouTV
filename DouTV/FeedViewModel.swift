@@ -244,6 +244,13 @@ final class FeedViewModel: ObservableObject {
         guard !started else { return }
         started = true
         if usesFixture {
+            if let rawDelay = ProcessInfo.processInfo.environment[
+                "DOUTV_UI_STARTUP_DELAY_MS"
+            ], let delay = Int(rawDelay), delay > 0 {
+                try? await Task.sleep(
+                    for: .milliseconds(delay)
+                )
+            }
             applyInitialItems(TVDemoData.items)
             comments = Self.fixtureComments
             initialLoadFinished = true

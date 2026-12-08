@@ -58,9 +58,9 @@ enum DouyinScripts {
         }
       }
       return Object.keys(best)
-        .map(size => ({ res: Number(size), url: best[size].url }))
+        .map(size => ({ resolution: Number(size), url: best[size].url }))
         .filter(item => item.url)
-        .sort((a, b) => b.res - a.res);
+        .sort((a, b) => b.resolution - a.resolution);
     };
     const mapAweme = aweme => {
       const video = aweme.video || {};

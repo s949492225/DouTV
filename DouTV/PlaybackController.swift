@@ -144,6 +144,12 @@ final class PlaybackController: ObservableObject {
             isPlaying = false
             return
         }
+        if url.host == "example.invalid" {
+            player.replaceCurrentItem(with: nil)
+            isBuffering = false
+            isPlaying = autoplay
+            return
+        }
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
         }

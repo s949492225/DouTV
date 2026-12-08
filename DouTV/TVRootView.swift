@@ -70,7 +70,7 @@ struct TVRootView: View {
         .task {
             await model.start()
         }
-        .onChange(of: selection, initial: true) { _, section in
+        .onChange(of: selection) { _, section in
             switch section {
             case .following, .recommended:
                 if let channel = section.channel {

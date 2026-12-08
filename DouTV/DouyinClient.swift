@@ -19,7 +19,7 @@ enum DouyinClientError: LocalizedError {
         case .emptyFeed(let message):
             return message?.isEmpty == false ? message : "暂时没有可播放的推荐"
         case .malformedResponse:
-            return "抖音返回了无法识别的数据"
+            return "连接抖音时遇到异常，请稍后重试"
         case .actionDenied(let reason):
             return reason
         case .network(let reason):
@@ -414,7 +414,15 @@ final class DouyinClient: ObservableObject {
                 return await self.performScriptRequest(request)
             }
         )
-        return try JSONDecoder().decode(FeedPage.self, from: data)
+        do {
+            return try JSONDecoder().decode(FeedPage.self, from: data)
+        } catch {
+            #if DEBUG
+            logFeedShape(data, source: "javascript-core")
+            print("[DouTV] feed javascript-core decode failed: \(error)")
+            #endif
+            throw error
+        }
     }
 
     private func fetchFeedUsingSwiftFallback() async throws -> FeedPage {
@@ -453,6 +461,10 @@ final class DouyinClient: ObservableObject {
         do {
             raw = try JSONDecoder().decode(RawFeedPage.self, from: data)
         } catch {
+            #if DEBUG
+            logFeedShape(data, source: "swift-urlsession")
+            print("[DouTV] feed swift-urlsession decode failed: \(error)")
+            #endif
             throw DouyinClientError.malformedResponse
         }
         let items = (raw.awemeList ?? []).compactMap(\.feedItem)
@@ -479,7 +491,16 @@ final class DouyinClient: ObservableObject {
                 "pull": refreshIndex <= 2 ? "0" : "2"
             ]
         )
-        let page = try JSONDecoder().decode(FeedPage.self, from: data)
+        let page: FeedPage
+        do {
+            page = try JSONDecoder().decode(FeedPage.self, from: data)
+        } catch {
+            #if DEBUG
+            logFeedShape(data, source: "webkit")
+            print("[DouTV] feed webkit decode failed: \(error)")
+            #endif
+            throw error
+        }
         guard page.status == 200 else {
             throw DouyinClientError.blocked(page.status)
         }
@@ -488,6 +509,28 @@ final class DouyinClient: ObservableObject {
         }
         return page
     }
+
+    #if DEBUG
+    private func logFeedShape(_ data: Data, source: String) {
+        guard
+            let object = try? JSONSerialization.jsonObject(with: data),
+            let dictionary = object as? [String: Any]
+        else {
+            print(
+                "[DouTV] feed \(source) shape=non-object bytes=\(data.count)"
+            )
+            return
+        }
+        let keys = dictionary.keys.sorted().joined(separator: ",")
+        let status = dictionary["status"] as? Int ?? -1
+        let items = (dictionary["items"] as? [Any])?.count ?? -1
+        let message = dictionary["msg"] as? String ?? "-"
+        print(
+            "[DouTV] feed \(source) status=\(status) items=\(items) " +
+            "msg=\(message.isEmpty ? "-" : "present") keys=\(keys)"
+        )
+    }
+    #endif
 
     func fetchComments(_ item: FeedItem) async throws -> CommentPage {
         try await prepare()

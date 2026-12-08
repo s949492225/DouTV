@@ -114,6 +114,10 @@ struct TVFeedScreen: View {
                 playbackFailureView(error)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(3)
+            } else if isInitialLoading {
+                loadingView
+                    .transition(.opacity)
+                    .zIndex(2)
             } else if showBufferingIndicator, model.isFeedContentVisible {
                 bufferingBadge
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -159,8 +163,6 @@ struct TVFeedScreen: View {
             feedChrome(item)
                 .id(item.id)
                 .transition(.opacity)
-        } else if model.loading || !model.initialLoadFinished {
-            loadingView
         } else if let error = model.errorMessage {
             errorView(error)
         }
@@ -169,11 +171,17 @@ struct TVFeedScreen: View {
             channelMessageView(message)
         }
 
-        if model.refreshing {
+        if model.refreshing,
+           model.initialLoadFinished,
+           model.isFeedContentVisible {
             refreshStatusBadge
         } else if model.channelLoading {
             channelLoadingBadge
         }
+    }
+
+    private var isInitialLoading: Bool {
+        !model.initialLoadFinished || (model.current == nil && model.loading)
     }
 
     @ViewBuilder

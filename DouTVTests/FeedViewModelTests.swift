@@ -926,7 +926,16 @@ final class FeedViewModelTests: XCTestCase {
               "height": 1920,
               "duration": 32000,
               "play_addr": {"url_list": ["https://cdn.example/video.mp4"]},
-              "origin_cover": {"url_list": ["https://cdn.example/cover.jpg"]}
+              "origin_cover": {"url_list": ["https://cdn.example/cover.jpg"]},
+              "bit_rate": [{
+                "gear_name": "normal_720_0",
+                "bit_rate": 800000,
+                "play_addr": {
+                  "width": 720,
+                  "height": 1280,
+                  "url_list": ["https://cdn.example/video-720.mp4"]
+                }
+              }]
             },
             "author": {
               "nickname": "bridge-author",
@@ -966,7 +975,15 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertEqual(page.items.first?.id, "7123456789012345678")
         XCTAssertEqual(page.items.first?.duration, 32)
         XCTAssertEqual(page.items.first?.author.name, "bridge-author")
-        XCTAssertEqual(page.items.first?.play, "https://cdn.example/video.mp4")
+        XCTAssertEqual(
+            page.items.first?.play,
+            "https://cdn.example/video-720.mp4"
+        )
+        XCTAssertEqual(page.items.first?.gears?.first?.resolution, 720)
+        XCTAssertEqual(
+            page.items.first?.gears?.first?.url,
+            "https://cdn.example/video-720.mp4"
+        )
     }
 
     @MainActor

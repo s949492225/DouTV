@@ -106,6 +106,8 @@ The presentation hierarchy is now explicit and testable: global modal, highest s
 
 Shorts playback now exposes both initial item loading and playback stalls through `AVPlayerItem.status` and `AVPlayer.timeControlStatus`. A compact buffering badge appears only after 350 ms. Playback failure presents a focus-isolated recovery page with Retry and Next; the video surface is removed from directional focus until recovery.
 
+Startup status now has one owner. The former initial navigation callback and startup task could both start a feed refresh, producing a central “正在连接抖音” state and a separate top “正在刷新视频” badge at the same time. The navigation callback no longer runs an extra refresh on its initial recommendation value, and the feed view defensively gives startup connection, video buffering, and explicit refresh a strict single-prompt priority. A fixture-backed UI test holds the startup state long enough to assert that no duplicate refresh or buffering indicator is present.
+
 The author page's `作品 / 相关` switch is one full-capsule focus target rather than two competing custom buttons. On tvOS, the work grid's remembered geometric focus could otherwise skip those buttons entirely; making the mode switch a single target keeps the vertical path from the profile metrics into content predictable and gives the control a stable 280×60 pt focus surface.
 
 Visible playback controls are also treated as a Menu-owning layer even when video focus has not yet moved into the action rail. One Menu now dismisses the controls and restores video focus; a short navigation-reopen guard absorbs duplicate Menu events from a real remote. Only a subsequent Menu press opens the leading navigation panel.

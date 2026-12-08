@@ -357,29 +357,31 @@ struct TVLivePlayerScreen: View {
                         )
                         .accessibilityIdentifier("doutv.live.playpause")
 
-                        Text(model.isPlaying ? "播放中" : "已暂停")
-                            .font(
-                                .system(
-                                    size: TVDesign.secondarySize,
-                                    weight: .semibold
+                        if !model.playback.isBuffering {
+                            Text(model.isPlaying ? "播放中" : "已暂停")
+                                .font(
+                                    .system(
+                                        size: TVDesign.secondarySize,
+                                        weight: .semibold
+                                    )
                                 )
-                            )
-                            .foregroundStyle(.white.opacity(0.86))
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 48)
-                            .background(
-                                .ultraThinMaterial,
-                                in: Capsule()
-                            )
-                            .overlay {
-                                Capsule().tvStrokeInside(
-                                    Color.white.opacity(0.12),
-                                    lineWidth: 1
+                                .foregroundStyle(.white.opacity(0.86))
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 48)
+                                .background(
+                                    .ultraThinMaterial,
+                                    in: Capsule()
                                 )
-                            }
-                            .accessibilityIdentifier(
-                                "doutv.live.playback.state"
-                            )
+                                .overlay {
+                                    Capsule().tvStrokeInside(
+                                        Color.white.opacity(0.12),
+                                        lineWidth: 1
+                                    )
+                                }
+                                .accessibilityIdentifier(
+                                    "doutv.live.playback.state"
+                                )
+                        }
                     }
                 }
 

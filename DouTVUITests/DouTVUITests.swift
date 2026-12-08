@@ -60,6 +60,34 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    func testStartupLoadingShowsSinglePrompt() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_STARTUP_DELAY_MS"] = "6000"
+        app.launch()
+
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.loading"]
+                .waitForExistence(timeout: 3)
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.refresh.status"].exists
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.playback.buffering"].exists
+        )
+        attach("startup-single-loading")
+
+        XCTAssertTrue(
+            app.buttons["doutv.playback"].waitForExistence(timeout: 6)
+        )
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.loading"]
+                .waitForNonExistence(timeout: 3)
+        )
+    }
+
+    @MainActor
     func testAboutScreenClosesWithMenuAndRestoresSidebarFocus() {
         enterVideo()
         openSidebar()
@@ -976,11 +1004,14 @@ final class DouTVUITests: XCTestCase {
             app.descendants(matching: .any)["doutv.live.browser.title"]
                 .waitForExistence(timeout: 8)
         )
-        XCTAssertLessThanOrEqual(
+        XCTAssertEqual(
             app.descendants(matching: .any)["doutv.live.browser.title"].frame.minX,
-            72
+            92,
+            accuracy: 2
         )
-        let firstRoom = app.buttons["doutv.live.featured.live-fixture-1"]
+        let firstRoom = app.buttons[
+            "doutv.live.followed.live-fixture-1"
+        ]
         XCTAssertTrue(firstRoom.waitForExistence(timeout: 8))
         XCTAssertTrue(waitUntilFocused(firstRoom, timeout: 5))
         attach("live-browser")
