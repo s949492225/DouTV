@@ -1,25 +1,111 @@
 import DouTVCore
 import SwiftUI
 
+struct TVMessagesScreen: View {
+    @ObservedObject var model: FeedViewModel
+    let onShowNavigation: () -> Void
+    let onOpenCurrentVideo: () -> Void
+    @State private var friendAuthor: FeedRelationUser?
+
+    var body: some View {
+        ZStack {
+            TVAmbientBackdrop(item: model.current)
+            TVNoticesPanel(
+                model: model,
+                isCovered: friendAuthor != nil,
+                onClose: onShowNavigation,
+                onPlay: onOpenCurrentVideo,
+                onOpenFriend: { friendAuthor = $0 }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(TVDesign.safeAreaInset)
+            .disabled(friendAuthor != nil)
+            .accessibilityHidden(friendAuthor != nil)
+            .opacity(friendAuthor == nil ? 1 : 0)
+
+            if let friendAuthor {
+                GeometryReader { proxy in
+                    TVAuthorPanel(
+                        model: model,
+                        item: friendAuthorItem(friendAuthor),
+                        onClose: { self.friendAuthor = nil }
+                    )
+                    .frame(
+                        width: min(
+                            TVDesign.authorPageWidth,
+                            max(0, proxy.size.width - TVDesign.floatingPageInset * 2)
+                        ),
+                        height: min(
+                            TVDesign.authorPageHeight,
+                            max(0, proxy.size.height - TVDesign.floatingPageInset * 2)
+                        )
+                    )
+                    .padding(.trailing, TVDesign.floatingPageInset)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .trailing
+                    )
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                .zIndex(2)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .overlay {
+            Color.clear
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("消息页面")
+                .accessibilityIdentifier("doutv.messages.screen")
+        }
+    }
+
+    private func friendAuthorItem(_ friend: FeedRelationUser) -> FeedItem {
+        FeedItem(
+            id: "messages-friend-\(friend.id)",
+            desc: "",
+            width: 0,
+            height: 0,
+            duration: 0,
+            cover: friend.avatar,
+            author: friend.author,
+            stats: FeedStats()
+        )
+    }
+}
+
 struct TVNoticesPanel: View {
     @ObservedObject var model: FeedViewModel
+    var isCovered = false
     let onClose: () -> Void
     let onPlay: () -> Void
+    var onOpenFriend: ((FeedRelationUser) -> Void)?
 
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: NoticeFocus?
     @Namespace private var panelFocusScope
     @State private var items: [DouyinNoticeItem] = []
+    @State private var friends: [FeedRelationUser] = []
     @State private var maxTime: Double = 0
     @State private var hasMore = false
     @State private var loading = false
     @State private var errorMessage: String?
     @State private var openingNoticeID: String?
+    @State private var markingRead = false
     @State private var selectedGroup = DouyinNoticeGroup.all
+    @State private var lastFocused: NoticeFocus?
+    @State private var ignoreFocusChangesUntil: TimeInterval = 0
+    private let columns = [
+        GridItem(.flexible(), spacing: TVDesign.controlSpacing),
+        GridItem(.flexible(), spacing: TVDesign.controlSpacing)
+    ]
 
     private enum NoticeFocus: Hashable {
         case group(DouyinNoticeGroup)
+        case friend(String)
         case notice(String)
+        case markRead
         case retry
     }
 
@@ -27,6 +113,10 @@ struct TVNoticesPanel: View {
         VStack(spacing: 0) {
             header
             Divider().overlay(Color.white.opacity(0.12))
+            if !friends.isEmpty {
+                friendStrip
+                Divider().overlay(Color.white.opacity(0.1))
+            }
             groupSelector
             Divider().overlay(Color.white.opacity(0.1))
             content
@@ -35,13 +125,41 @@ struct TVNoticesPanel: View {
         .focusSection()
         .focusScope(panelFocusScope)
         .defaultFocus($focused, .group(.all))
+        .disabled(isCovered)
+        .accessibilityHidden(isCovered)
         .onExitCommand(perform: onClose)
         .onAppear {
-            focused = .group(selectedGroup)
-            resetFocus(in: panelFocusScope)
+            guard !isCovered else { return }
+            focusCurrentControl()
+        }
+        .onChange(of: focused) { _, target in
+            if let target,
+               ProcessInfo.processInfo.systemUptime
+                >= ignoreFocusChangesUntil {
+                lastFocused = target
+            }
+        }
+        .onChange(of: isCovered) { wasCovered, covered in
+            if covered {
+                ignoreFocusChangesUntil =
+                    ProcessInfo.processInfo.systemUptime + 5
+                focused = nil
+                return
+            }
+            guard wasCovered else { return }
+            ignoreFocusChangesUntil =
+                ProcessInfo.processInfo.systemUptime + 0.8
+            focused = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(180))
+                focusCurrentControl()
+            }
         }
         .task {
             await load(reset: true)
+        }
+        .task(id: model.isLoggedIn) {
+            await loadFriends()
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("消息与互动")
@@ -58,10 +176,98 @@ struct TVNoticesPanel: View {
                     .foregroundStyle(TVDesign.secondaryText)
             }
             Spacer()
+            if hasUnread {
+                Button {
+                    Task { await markAllRead() }
+                } label: {
+                    Label(
+                        markingRead ? "正在标记" : "全部标为已读",
+                        systemImage: markingRead
+                            ? "clock.arrow.circlepath"
+                            : "checkmark.circle"
+                    )
+                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 54)
+                }
+                .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
+                .focused($focused, equals: .markRead)
+                .disabled(markingRead || loading)
+                .accessibilityIdentifier("doutv.notices.mark-read")
+            }
         }
         .padding(.horizontal, TVDesign.panelHeaderInset)
         .padding(.top, TVDesign.panelTopInset)
         .padding(.bottom, TVDesign.panelSectionSpacing)
+    }
+
+    private var friendStrip: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: TVDesign.controlSpacing) {
+                ForEach(friends) { friend in
+                    Button {
+                        onOpenFriend?(friend)
+                    } label: {
+                        VStack(spacing: 10) {
+                            TVRemoteImage(
+                                url: friend.avatar.flatMap(
+                                    validatedHTTPURL
+                                )
+                            ) {
+                                Circle()
+                                    .fill(.white.opacity(0.12))
+                                    .overlay {
+                                        Text(String(friend.name.prefix(1)))
+                                            .font(
+                                                .system(
+                                                    size: 30,
+                                                    weight: .bold
+                                                )
+                                            )
+                                    }
+                            }
+                            .frame(width: 88, height: 88)
+                            .clipShape(Circle())
+                            .overlay {
+                                Circle().stroke(
+                                    Color.white.opacity(0.16),
+                                    lineWidth: 1
+                                )
+                            }
+
+                            Text(friend.name)
+                                .font(
+                                    .system(
+                                        size: TVDesign.secondarySize,
+                                        weight: .semibold
+                                    )
+                                )
+                                .lineLimit(1)
+                                .frame(width: 124)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 12)
+                        .frame(minWidth: 144, minHeight: 150)
+                    }
+                    .buttonStyle(TVNoticeFriendButtonStyle())
+                    .focused($focused, equals: .friend(friend.id))
+                    .accessibilityLabel("好友 \(friend.name)")
+                    .accessibilityHint("打开作者主页")
+                    .accessibilityIdentifier("doutv.notices.friend")
+                }
+            }
+            .padding(.horizontal, TVDesign.panelContentInset)
+            .padding(.vertical, 12)
+        }
+        .scrollIndicators(.hidden)
+        .focusSection()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("好友")
+        .accessibilityIdentifier("doutv.notices.friends")
+    }
+
+    private var hasUnread: Bool {
+        !items.isEmpty && items.contains { $0.hasRead != true }
     }
 
     private var headerSubtitle: String {
@@ -140,7 +346,11 @@ struct TVNoticesPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVStack(spacing: TVDesign.controlSpacing) {
+                LazyVGrid(
+                    columns: columns,
+                    alignment: .leading,
+                    spacing: TVDesign.controlSpacing
+                ) {
                     ForEach(items) { notice in
                         noticeEntry(notice)
                             .onAppear {
@@ -210,6 +420,12 @@ struct TVNoticesPanel: View {
 
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 9) {
+                    if notice.hasRead == false {
+                        Circle()
+                            .fill(TVDesign.accent)
+                            .frame(width: 8, height: 8)
+                            .accessibilityLabel("未读")
+                    }
                     if !notice.name.isEmpty {
                         Text(notice.name)
                             .font(.system(size: TVDesign.bodySize, weight: .semibold))
@@ -287,6 +503,33 @@ struct TVNoticesPanel: View {
         }
     }
 
+    private func loadFriends() async {
+        guard model.isLoggedIn, friends.isEmpty else {
+            if !model.isLoggedIn {
+                friends = []
+            }
+            return
+        }
+        if model.accountProfile == nil {
+            await model.loadAccountProfile()
+        }
+        guard let profile = model.accountProfile else { return }
+        do {
+            let page = try await model.fetchRelationUsers(
+                .following,
+                for: profile
+            )
+            friends = Array(page.items.prefix(20))
+        } catch {
+            friends = []
+        }
+    }
+
+    private func focusCurrentControl() {
+        focused = lastFocused ?? .group(selectedGroup)
+        resetFocus(in: panelFocusScope)
+    }
+
     private func focusRetry() async {
         try? await Task.sleep(for: .milliseconds(120))
         focused = .retry
@@ -301,6 +544,28 @@ struct TVNoticesPanel: View {
         hasMore = false
         errorMessage = nil
         Task { await load(reset: true) }
+    }
+
+    private func markAllRead() async {
+        guard !markingRead else { return }
+        markingRead = true
+        defer { markingRead = false }
+        do {
+            let page = try await model.fetchNotices(
+                group: selectedGroup,
+                markRead: true
+            )
+            var seen = Set<String>()
+            items = page.items.filter {
+                seen.insert($0.id).inserted
+            }
+            maxTime = page.maxTime
+            hasMore = page.hasMore
+            errorMessage = nil
+            model.showToast("当前消息已标为已读")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private func noticeAccessibilityLabel(_ notice: DouyinNoticeItem) -> String {
@@ -333,6 +598,47 @@ struct TVNoticesPanel: View {
 private struct TVNoticeRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         TVNoticeRowButtonBody(configuration: configuration)
+    }
+}
+
+private struct TVNoticeFriendButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVNoticeFriendButtonBody(configuration: configuration)
+    }
+}
+
+private struct TVNoticeFriendButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .background(
+                isFocused
+                    ? Color.white.opacity(0.14)
+                    : Color.white.opacity(0.035),
+                in: RoundedRectangle(
+                    cornerRadius: 24,
+                    style: .continuous
+                )
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .tvStrokeInside(
+                        isFocused
+                            ? Color.white
+                            : Color.white.opacity(0.06),
+                        lineWidth: isFocused ? 3 : 1
+                    )
+            }
+            .scaleEffect(isFocused ? 1.025 : 1)
+            .shadow(
+                color: isFocused ? .white.opacity(0.18) : .clear,
+                radius: 12
+            )
+            .focusEffectDisabled()
+            .animation(.easeOut(duration: 0.14), value: isFocused)
+            .opacity(configuration.isPressed ? 0.84 : 1)
     }
 }
 

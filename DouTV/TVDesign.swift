@@ -60,7 +60,7 @@ enum TVDesign {
     static let glassBorderOpacity: Double = 0.09
     static let glassHighlightOpacity: Double = 0.055
     static let modalBackdropOpacity: Double = 0.30
-    static let modalSmokeOpacity: Double = 0.24
+    static let modalSurfaceOpacity: Double = 0.76
 
     static var floatingPageShape: AnyShape {
         AnyShape(
@@ -254,7 +254,7 @@ struct TVModalScaffold<Content: View>: View {
                 Rectangle()
                     .fill(
                         TVDesign.panel.opacity(
-                            TVDesign.modalSmokeOpacity
+                            TVDesign.modalSurfaceOpacity
                         )
                     )
                     .ignoresSafeArea()
@@ -406,6 +406,7 @@ struct TVPhoneContinuationSheet: View {
                     .foregroundStyle(TVDesign.secondaryText)
                     .lineLimit(1)
                     .accessibilityLabel("手机打开地址，\(url.absoluteString)")
+
             }
             .padding(TVDesign.dialogContentInset)
             .frame(width: 920)

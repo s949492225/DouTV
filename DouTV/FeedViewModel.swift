@@ -36,6 +36,9 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var translatedComments: [String: String] = [:]
     @Published private(set) var translationLoading: Set<String> = []
     @Published private(set) var translationErrors: [String: String] = [:]
+    @Published private(set) var commentActionLoading: Set<String> = []
+    @Published private(set) var commentActionErrors: [String: String] = [:]
+    @Published private(set) var commentLikeOverrides: [String: CommentItem] = [:]
     @Published private(set) var commentEmojis: [DouyinCommentEmoji] = []
     @Published private(set) var commentEmojisLoading = false
     @Published private(set) var danmakuItems: [DouyinDanmakuItem] = []
@@ -48,6 +51,13 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var searchCursor = "0"
     @Published private(set) var searchHasMore = false
     @Published private(set) var searchKeyword = ""
+    @Published private(set) var searchScope: DouyinSearchScope = .general
+    @Published private(set) var searchUsers: [DouyinSearchUser] = []
+    @Published private(set) var searchLiveRooms: [DouyinLiveRoom] = []
+    @Published private(set) var searchUsersCursor = "0"
+    @Published private(set) var searchLiveCursor = "0"
+    @Published private(set) var searchUsersHasMore = false
+    @Published private(set) var searchLiveHasMore = false
     @Published private(set) var searchHistory: [String]
     @Published private(set) var hotSearchWords: [DouyinHotSearchWord] = []
     @Published private(set) var hotSearchLoading = false
@@ -57,6 +67,8 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var channelLoading = false
     @Published private(set) var liveRoomsLoading = false
     @Published private(set) var liveRooms: [DouyinLiveRoom] = []
+    @Published private(set) var followedLiveRooms: [DouyinLiveRoom] = []
+    @Published private(set) var followedLiveLoading = false
     @Published private(set) var currentLiveRoom: DouyinLiveRoom?
     @Published private(set) var liveChatMessages: [LiveChatMessage] = []
     @Published private(set) var liveChatPosting = false
@@ -68,8 +80,15 @@ final class FeedViewModel: ObservableObject {
     @Published var channelMessage: String?
     @Published var playbackRate: Float = 1
     @Published private(set) var isMuted = false
+    @Published private(set) var startsMuted = false
     @Published private(set) var autoNext = false
     @Published private(set) var watchLaterMutatingItemID: String?
+    @Published private(set) var videoQuality: FeedVideoQuality = .auto
+    @Published private(set) var ambientEnabled = true
+    @Published private(set) var danmakuDensity: FeedDanmakuDensity = .standard
+    @Published private(set) var blockedKeywords: [String] = []
+    @Published private(set) var showsAds = true
+    @Published private(set) var cacheBytes: Int64 = 0
 
     let client: DouyinClient
     let playback: PlaybackController
@@ -97,6 +116,7 @@ final class FeedViewModel: ObservableObject {
     private var libraryHasMore: [DouyinLibraryKind: Bool] = [:]
     private var cacheScope = "guest"
     private var accountProfileLoading = false
+    private var followedLiveLoaded = false
 
     private struct AuthorPlaybackSnapshot {
         let sequence: FeedSequencer
@@ -129,10 +149,29 @@ final class FeedViewModel: ObservableObject {
             usesFixture: usesFixture ?? (environment["DOUTV_UI_FIXTURE"] == "1")
         )
         let defaults = UserDefaults.standard
+        let startsMuted = defaults.bool(forKey: "doutv.starts_muted")
+        self.startsMuted = startsMuted
         self.isMuted = defaults.bool(forKey: "doutv.muted")
+            || startsMuted
         self.autoNext = defaults.bool(forKey: "doutv.auto_next")
         let savedRate = defaults.float(forKey: "doutv.playback_rate")
         self.playbackRate = savedRate > 0 ? savedRate : 1
+        self.videoQuality = defaults.string(
+            forKey: "doutv.video_quality"
+        ).flatMap(FeedVideoQuality.init(rawValue:)) ?? .auto
+        self.ambientEnabled = defaults.object(
+            forKey: "doutv.ambient_enabled"
+        ) as? Bool ?? true
+        self.danmakuDensity = defaults.string(
+            forKey: "doutv.danmaku_density"
+        ).flatMap(FeedDanmakuDensity.init(rawValue:)) ?? .standard
+        self.blockedKeywords = defaults.stringArray(
+            forKey: "doutv.blocked_keywords"
+        ) ?? []
+        self.showsAds = defaults.object(
+            forKey: "doutv.shows_ads"
+        ) as? Bool ?? true
+        self.cacheBytes = Int64(URLCache.shared.currentDiskUsage)
         self.isLoggedIn = client.isLoggedIn
         self.searchHistory = defaults.stringArray(forKey: "doutv.search_history") ?? []
         playback.setMuted(isMuted)
@@ -143,6 +182,8 @@ final class FeedViewModel: ObservableObject {
                 let nextScope = self.client.sessionCookies.accountCacheScope
                 if nextScope != self.cacheScope {
                     self.clearProfileLibraryState(removeCache: false)
+                    self.followedLiveRooms = []
+                    self.followedLiveLoaded = false
                     self.removeAccountProfileCache(scope: self.cacheScope)
                     self.feedStartupCache.remove(scope: self.cacheScope)
                     self.cacheScope = nextScope
@@ -279,6 +320,8 @@ final class FeedViewModel: ObservableObject {
         let previousScope = cacheScope
         login.logout()
         clearProfileLibraryState(removeCache: false)
+        followedLiveRooms = []
+        followedLiveLoaded = false
         accountProfile = nil
         removeLibraryCache(scope: previousScope)
         removeAccountProfileCache(scope: previousScope)
@@ -410,7 +453,8 @@ final class FeedViewModel: ObservableObject {
 
     func fetchNotices(
         group: DouyinNoticeGroup = .all,
-        maxTime: Double = 0
+        maxTime: Double = 0,
+        markRead: Bool = false
     ) async throws -> DouyinNoticePage {
         if usesFixture {
             let item = current ?? TVDemoData.items[0]
@@ -425,7 +469,8 @@ final class FeedViewModel: ObservableObject {
                     cover: item.cover,
                     images: nil,
                     awemeID: item.id,
-                    time: 1_765_000_000
+                    time: 1_765_000_000,
+                    hasRead: false
                 ),
                 DouyinNoticeItem(
                     id: "notice-fixture-digg",
@@ -437,18 +482,26 @@ final class FeedViewModel: ObservableObject {
                     cover: item.cover,
                     images: nil,
                     awemeID: item.id,
-                    time: 1_765_003_600
+                    time: 1_765_003_600,
+                    hasRead: true
                 )
             ]
+            let visible = fixtures.filter { group.includes($0.type) }
             return DouyinNoticePage(
                 status: 200,
-                items: fixtures.filter { group.includes($0.type) },
+                items: markRead
+                    ? visible.map { $0.settingRead() }
+                    : visible,
                 maxTime: maxTime > 0 ? 0 : 1_765_003_600,
                 hasMore: false,
                 message: nil
             )
         }
-        return try await client.fetchNotices(group: group, maxTime: maxTime)
+        return try await client.fetchNotices(
+            group: group,
+            maxTime: maxTime,
+            markRead: markRead
+        )
     }
 
     func fetchNoticeVideo(_ notice: DouyinNoticeItem) async throws -> FeedItem {
@@ -650,6 +703,17 @@ final class FeedViewModel: ObservableObject {
         showToast(isMuted ? "已静音" : "已恢复声音")
     }
 
+    func toggleStartsMuted() {
+        startsMuted.toggle()
+        UserDefaults.standard.set(
+            startsMuted,
+            forKey: "doutv.starts_muted"
+        )
+        showToast(
+            startsMuted ? "下次打开时默认静音" : "下次打开时恢复声音"
+        )
+    }
+
     func toggleAutoNext() {
         autoNext.toggle()
         UserDefaults.standard.set(autoNext, forKey: "doutv.auto_next")
@@ -659,14 +723,194 @@ final class FeedViewModel: ObservableObject {
     func resetPlaybackSettings() {
         playbackRate = 1
         isMuted = false
+        startsMuted = false
         autoNext = false
+        videoQuality = .auto
+        ambientEnabled = true
+        danmakuDensity = .standard
+        showsAds = true
         let defaults = UserDefaults.standard
         defaults.set(playbackRate, forKey: "doutv.playback_rate")
         defaults.set(isMuted, forKey: "doutv.muted")
+        defaults.set(startsMuted, forKey: "doutv.starts_muted")
         defaults.set(autoNext, forKey: "doutv.auto_next")
+        defaults.set(videoQuality.rawValue, forKey: "doutv.video_quality")
+        defaults.set(ambientEnabled, forKey: "doutv.ambient_enabled")
+        defaults.set(danmakuDensity.rawValue, forKey: "doutv.danmaku_density")
+        defaults.set(showsAds, forKey: "doutv.shows_ads")
         playback.setRate(playbackRate)
         playback.setMuted(isMuted)
+        if selectedChannel != .live, let item = current {
+            loadPlayback(item)
+        }
         showToast("播放设置已恢复默认")
+    }
+
+    func setVideoQuality(_ quality: FeedVideoQuality) {
+        guard videoQuality != quality else { return }
+        let wasPlaying = playback.isPlaying
+        let position = playback.currentTime
+        videoQuality = quality
+        UserDefaults.standard.set(
+            quality.rawValue,
+            forKey: "doutv.video_quality"
+        )
+        guard
+            selectedChannel != .live,
+            let item = current
+        else {
+            showToast("清晰度已设为\(quality.title)")
+            return
+        }
+        loadPlayback(item)
+        if position > 0 {
+            playback.seek(to: position)
+        }
+        if !wasPlaying {
+            playback.pause()
+            playerState.playingDidChange(false)
+        }
+        showToast("清晰度已设为\(quality.title)")
+    }
+
+    func toggleAmbient() {
+        ambientEnabled.toggle()
+        UserDefaults.standard.set(
+            ambientEnabled,
+            forKey: "doutv.ambient_enabled"
+        )
+        showToast(ambientEnabled ? "环境光已开启" : "环境光已关闭")
+    }
+
+    func setDanmakuDensity(_ density: FeedDanmakuDensity) {
+        danmakuDensity = density
+        UserDefaults.standard.set(
+            density.rawValue,
+            forKey: "doutv.danmaku_density"
+        )
+        showToast("弹幕显示已设为\(density.title)")
+    }
+
+    func toggleShowsAds() {
+        showsAds.toggle()
+        UserDefaults.standard.set(showsAds, forKey: "doutv.shows_ads")
+        showToast(showsAds ? "将显示广告内容" : "已隐藏广告内容")
+    }
+
+    func addBlockedKeyword(_ raw: String) {
+        let keyword = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return }
+        guard !blockedKeywords.contains(where: {
+            $0.caseInsensitiveCompare(keyword) == .orderedSame
+        }) else {
+            showToast("这个关键词已经屏蔽")
+            return
+        }
+        blockedKeywords.append(keyword)
+        saveBlockedKeywords()
+        showToast("已屏蔽关键词：\(keyword)")
+    }
+
+    func removeBlockedKeyword(_ keyword: String) {
+        blockedKeywords.removeAll { $0 == keyword }
+        saveBlockedKeywords()
+        showToast("已取消屏蔽：\(keyword)")
+    }
+
+    func refreshCacheUsage() {
+        cacheBytes = Int64(URLCache.shared.currentDiskUsage)
+    }
+
+    func clearMediaCache() {
+        URLCache.shared.removeAllCachedResponses()
+        cacheBytes = 0
+        showToast("媒体缓存已清除")
+    }
+
+    func dislikeCurrent() {
+        guard selectedChannel == .recommended, let item = current else {
+            showToast("只有推荐流支持不感兴趣")
+            return
+        }
+        let oldItems = sequence.items
+        guard let index = oldItems.firstIndex(where: { $0.id == item.id }) else {
+            return
+        }
+        let nextID = oldItems.indices.contains(index + 1)
+            ? oldItems[index + 1].id
+            : (index > 0 ? oldItems[index - 1].id : nil)
+        let remaining = oldItems.filter { $0.id != item.id }
+        sequence = FeedSequencer(items: remaining, currentID: nextID)
+        liked.remove(item.id)
+        collected.remove(item.id)
+        if let next = sequence.current {
+            loadPlayback(next)
+        } else {
+            playback.load(
+                FeedItem(
+                    id: "",
+                    desc: "",
+                    width: 0,
+                    height: 0,
+                    duration: 0,
+                    author: FeedAuthor(name: "")
+                )
+            )
+        }
+        revealControls()
+        showToast("将减少此类推荐")
+        Task {
+            if sequence.needsMore {
+                await loadMore()
+            }
+            guard client.isLoggedIn, !usesFixture else { return }
+            do {
+                try await client.markNotInterested(item)
+            } catch {
+                showToast(
+                    "不感兴趣已在本地生效，账号同步失败：\(error.localizedDescription)"
+                )
+            }
+        }
+    }
+
+    func toggleLiveHostFollow() async {
+        guard let room = currentLiveRoom else { return }
+        guard client.isLoggedIn else {
+            showToast("请先登录抖音再关注主播")
+            return
+        }
+        guard let uid = room.ownerUID, !uid.isEmpty else {
+            showToast("暂时没有找到主播账号信息")
+            return
+        }
+        let next = !room.isFollowing
+        if !usesFixture {
+            do {
+                try await client.setFollowed(
+                    uid: uid,
+                    secUid: room.ownerSec ?? "",
+                    followed: next
+                )
+            } catch {
+                showToast("关注主播失败：\(error.localizedDescription)")
+                return
+            }
+        }
+        let updated = room.updatingFollowing(next)
+        currentLiveRoom = updated
+        liveRooms = liveRooms.map { $0.id == updated.id ? updated : $0 }
+        followedLiveRooms = followedLiveRooms.map {
+            $0.id == updated.id ? updated : $0
+        }
+        showToast(next ? "已关注主播" : "已取消关注")
+    }
+
+    private func saveBlockedKeywords() {
+        UserDefaults.standard.set(
+            blockedKeywords,
+            forKey: "doutv.blocked_keywords"
+        )
     }
 
     func toggleLike() {
@@ -770,6 +1014,8 @@ final class FeedViewModel: ObservableObject {
         guard let item = current, !commentsLoading else { return }
         translatedComments.removeAll()
         translationErrors.removeAll()
+        commentActionErrors.removeAll()
+        commentLikeOverrides.removeAll()
         if usesFixture {
             comments = Self.fixtureComments
             return
@@ -781,6 +1027,83 @@ final class FeedViewModel: ObservableObject {
         } catch {
             comments = []
             showToast("评论加载失败：\(error.localizedDescription)")
+        }
+    }
+
+    func displayedComment(_ comment: CommentItem) -> CommentItem {
+        commentLikeOverrides[comment.id] ?? comment
+    }
+
+    func isCommentActionLoading(_ commentID: String) -> Bool {
+        commentActionLoading.contains(commentID)
+    }
+
+    func commentActionError(for commentID: String) -> String? {
+        commentActionErrors[commentID]
+    }
+
+    func canDeleteComment(_ comment: CommentItem) -> Bool {
+        guard let mine = accountProfile?.uid, !mine.isEmpty else {
+            return false
+        }
+        return comment.uid == mine
+    }
+
+    func toggleCommentLike(_ comment: CommentItem) async {
+        guard !commentActionLoading.contains(comment.id) else { return }
+        guard client.isLoggedIn else {
+            showToast("请先登录抖音再点赞评论")
+            return
+        }
+        guard let item = current else { return }
+        let displayed = displayedComment(comment)
+        let nextLiked = !displayed.likedByViewer
+        let optimistic = displayed.updatingLiked(nextLiked)
+        commentLikeOverrides[comment.id] = optimistic
+        commentActionLoading.insert(comment.id)
+        commentActionErrors[comment.id] = nil
+        defer { commentActionLoading.remove(comment.id) }
+        if usesFixture {
+            return
+        }
+        do {
+            try await client.setCommentLiked(
+                displayed,
+                on: item,
+                liked: nextLiked
+            )
+        } catch {
+            commentLikeOverrides[comment.id] = displayed
+            commentActionErrors[comment.id] = error.localizedDescription
+        }
+    }
+
+    @discardableResult
+    func deleteComment(_ comment: CommentItem) async -> Bool {
+        guard !commentActionLoading.contains(comment.id) else { return false }
+        guard client.isLoggedIn else {
+            showToast("请先登录抖音再删除评论")
+            return false
+        }
+        guard let item = current else { return false }
+        commentActionLoading.insert(comment.id)
+        commentActionErrors[comment.id] = nil
+        defer { commentActionLoading.remove(comment.id) }
+        if usesFixture {
+            comments.removeAll { $0.id == comment.id }
+            commentLikeOverrides[comment.id] = nil
+            showToast("评论已删除")
+            return true
+        }
+        do {
+            try await client.deleteComment(comment, on: item)
+            comments.removeAll { $0.id == comment.id }
+            commentLikeOverrides[comment.id] = nil
+            showToast("评论已删除")
+            return true
+        } catch {
+            commentActionErrors[comment.id] = error.localizedDescription
+            return false
         }
     }
 
@@ -978,6 +1301,79 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
+    func selectSearchScope(_ scope: DouyinSearchScope) async {
+        searchScope = scope
+        searchError = nil
+        guard !searchKeyword.isEmpty else { return }
+        switch scope {
+        case .general:
+            if searchResults.isEmpty, searchUsers.isEmpty {
+                await searchGeneral(searchKeyword)
+            }
+        case .videos:
+            if searchResults.isEmpty {
+                await search(searchKeyword)
+            }
+        case .users:
+            if searchUsers.isEmpty {
+                await searchUsers(searchKeyword)
+            }
+        case .live:
+            if searchLiveRooms.isEmpty {
+                await searchLive(searchKeyword)
+            }
+        }
+    }
+
+    func searchGeneral(_ keyword: String) async {
+        let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty, !searchLoading else { return }
+        searchLoading = true
+        searchError = nil
+        searchKeyword = keyword
+        searchScope = .general
+        searchResults = []
+        searchUsers = []
+        searchLiveRooms = []
+        searchCursor = "0"
+        searchHasMore = false
+        defer { searchLoading = false }
+        if usesFixture {
+            searchUsers = TVDemoData.items.prefix(2).enumerated().map {
+                index, item in
+                DouyinSearchUser(
+                    uid: item.author.uid ?? "fixture-general-\(index)",
+                    secUid: item.author.secUid ?? "fixture-general-sec-\(index)",
+                    name: item.author.name,
+                    avatar: item.author.avatar,
+                    signature: item.author.signature,
+                    followers: item.author.followers,
+                    ip: item.author.ip,
+                    liveRoomID: nil
+                )
+            }
+            searchResults = TVDemoData.items.filter {
+                $0.desc.localizedCaseInsensitiveContains(keyword)
+                    || $0.author.name.localizedCaseInsensitiveContains(keyword)
+            }
+            if searchResults.isEmpty {
+                searchResults = Array(TVDemoData.items.prefix(3))
+            }
+            rememberSearch(keyword)
+            return
+        }
+        do {
+            let page = try await client.search(keyword)
+            searchResults = page.items
+            searchUsers = page.users ?? []
+            searchCursor = page.cursor
+            searchHasMore = page.hasMore
+            rememberSearch(keyword)
+        } catch {
+            searchError = error.localizedDescription
+        }
+    }
+
     func search(_ keyword: String) async {
         let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty, !searchLoading else { return }
@@ -986,6 +1382,7 @@ final class FeedViewModel: ObservableObject {
         defer { searchLoading = false }
         if usesFixture {
             searchKeyword = keyword
+            searchScope = .videos
             searchResults = TVDemoData.items.filter {
                 $0.desc.localizedCaseInsensitiveContains(keyword)
                     || $0.author.name.localizedCaseInsensitiveContains(keyword)
@@ -997,9 +1394,19 @@ final class FeedViewModel: ObservableObject {
             rememberSearch(keyword)
             return
         }
+        searchKeyword = keyword
+        searchScope = .videos
+        searchResults = []
+        searchUsers = []
+        searchLiveRooms = []
+        searchCursor = "0"
+        searchUsersCursor = "0"
+        searchLiveCursor = "0"
+        searchHasMore = false
+        searchUsersHasMore = false
+        searchLiveHasMore = false
         do {
             let page = try await client.search(keyword)
-            searchKeyword = keyword
             searchResults = page.items
             searchCursor = page.cursor
             searchHasMore = page.hasMore
@@ -1009,18 +1416,156 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
+    func searchCurrentScope() async {
+        guard !searchKeyword.isEmpty else { return }
+        switch searchScope {
+        case .general:
+            await searchGeneral(searchKeyword)
+        case .videos:
+            await search(searchKeyword)
+        case .users:
+            await searchUsers(searchKeyword)
+        case .live:
+            await searchLive(searchKeyword)
+        }
+    }
+
+    func searchUsers(_ keyword: String) async {
+        let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty, !searchLoading else { return }
+        searchLoading = true
+        searchError = nil
+        searchKeyword = keyword
+        searchScope = .users
+        searchUsers = []
+        searchUsersCursor = "0"
+        searchUsersHasMore = false
+        defer { searchLoading = false }
+        if usesFixture {
+            searchUsers = TVDemoData.items.map { item in
+                DouyinSearchUser(
+                    uid: item.author.uid ?? "fixture-user-\(item.id)",
+                    secUid: item.author.secUid ?? "fixture-sec-\(item.id)",
+                    name: item.author.name,
+                    avatar: item.author.avatar,
+                    signature: item.author.signature,
+                    followers: item.author.followers,
+                    ip: item.author.ip,
+                    liveRoomID: nil
+                )
+            }
+            rememberSearch(keyword)
+            return
+        }
+        do {
+            let page = try await client.searchUsers(keyword)
+            searchUsers = page.items
+            searchUsersCursor = page.cursor
+            searchUsersHasMore = page.hasMore
+            rememberSearch(keyword)
+        } catch {
+            searchError = error.localizedDescription
+        }
+    }
+
+    func searchLive(_ keyword: String) async {
+        let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty, !searchLoading else { return }
+        searchLoading = true
+        searchError = nil
+        searchKeyword = keyword
+        searchScope = .live
+        searchLiveRooms = []
+        searchLiveCursor = "0"
+        searchLiveHasMore = false
+        defer { searchLoading = false }
+        if usesFixture {
+            searchLiveRooms = Self.fixtureLiveRooms
+            rememberSearch(keyword)
+            return
+        }
+        do {
+            let page = try await client.searchLive(keyword)
+            searchLiveRooms = page.items
+            searchLiveCursor = page.cursor
+            searchLiveHasMore = page.hasMore
+            rememberSearch(keyword)
+        } catch {
+            searchError = error.localizedDescription
+        }
+    }
+
     func loadMoreSearch() async {
-        guard !usesFixture, !searchLoading, searchHasMore, !searchKeyword.isEmpty else {
+        guard !usesFixture, !searchLoading, !searchKeyword.isEmpty else {
             return
         }
         searchLoading = true
         defer { searchLoading = false }
         do {
-            let page = try await client.search(searchKeyword, cursor: searchCursor)
-            var existing = Set(searchResults.map(\.id))
-            searchResults.append(contentsOf: page.items.filter { existing.insert($0.id).inserted })
-            searchCursor = page.cursor
-            searchHasMore = page.hasMore
+            switch searchScope {
+            case .general:
+                guard searchHasMore else { return }
+                let page = try await client.search(
+                    searchKeyword,
+                    cursor: searchCursor
+                )
+                var existingItems = Set(searchResults.map(\.id))
+                searchResults.append(
+                    contentsOf: page.items.filter {
+                        existingItems.insert($0.id).inserted
+                    }
+                )
+                var existingUsers = Set(searchUsers.map(\.id))
+                searchUsers.append(
+                    contentsOf: (page.users ?? []).filter {
+                        existingUsers.insert($0.id).inserted
+                    }
+                )
+                searchCursor = page.cursor
+                searchHasMore = page.hasMore
+            case .videos:
+                guard searchHasMore else { return }
+                let page = try await client.search(
+                    searchKeyword,
+                    cursor: searchCursor
+                )
+                var existing = Set(searchResults.map(\.id))
+                searchResults.append(
+                    contentsOf: page.items.filter {
+                        existing.insert($0.id).inserted
+                    }
+                )
+                searchCursor = page.cursor
+                searchHasMore = page.hasMore
+            case .users:
+                guard searchUsersHasMore else { return }
+                let page = try await client.searchUsers(
+                    searchKeyword,
+                    cursor: searchUsersCursor
+                )
+                var existing = Set(searchUsers.map(\.id))
+                searchUsers.append(
+                    contentsOf: page.items.filter {
+                        existing.insert($0.id).inserted
+                    }
+                )
+                searchUsersCursor = page.cursor
+                searchUsersHasMore = page.hasMore
+            case .live:
+                guard searchLiveHasMore else { return }
+                let page = try await client.searchLive(
+                    searchKeyword,
+                    cursor: searchLiveCursor
+                )
+                var existing = Set(searchLiveRooms.map(\.id))
+                searchLiveRooms.append(
+                    contentsOf: page.items.filter {
+                        existing.insert($0.id).inserted
+                    }
+                )
+                searchLiveCursor = page.cursor
+                searchLiveHasMore = page.hasMore
+            }
         } catch {
             searchError = error.localizedDescription
         }
@@ -1174,8 +1719,26 @@ final class FeedViewModel: ObservableObject {
         if usesFixture {
             let all = TVDemoData.items
             let offset = kind.rawValue.count % max(all.count, 1)
-            let rotated = Array(all[offset...]) + Array(all[..<offset])
-            let items = Array(rotated.prefix(min(6, rotated.count)))
+            let items = (0..<12).map { index -> FeedItem in
+                let source = all[(index + offset) % all.count]
+                return FeedItem(
+                    id: "\(source.id)-\(kind.rawValue)-fixture-\(index)",
+                    desc: source.desc,
+                    width: source.width,
+                    height: source.height,
+                    duration: source.duration,
+                    play: source.play,
+                    cover: source.cover,
+                    author: source.author,
+                    stats: source.stats,
+                    music: source.music,
+                    isAd: source.isAd,
+                    publishedAt: source.publishedAt,
+                    userDigged: source.userDigged,
+                    isCollect: source.isCollect,
+                    gears: source.gears
+                )
+            }
             let merged = reset ? items : libraryItems(for: kind) + items
             var seen = Set<String>()
             let deduplicated = merged.filter { seen.insert($0.id).inserted }
@@ -1333,6 +1896,7 @@ final class FeedViewModel: ObservableObject {
         if liveRoomsLoaded, !reset { return }
         liveRoomsLoading = true
         channelMessage = nil
+        async let followedLoad: Void = loadFollowedLiveRooms(reset: reset)
         if reset {
             liveRoomsLoaded = false
         }
@@ -1340,6 +1904,7 @@ final class FeedViewModel: ObservableObject {
         if usesFixture {
             liveRooms = Self.fixtureLiveRooms
             liveRoomsLoaded = true
+            _ = await followedLoad
             if let currentLiveRoom, !liveRooms.contains(currentLiveRoom) {
                 self.currentLiveRoom = nil
             }
@@ -1352,12 +1917,38 @@ final class FeedViewModel: ObservableObject {
             if let currentLiveRoom, !liveRooms.contains(currentLiveRoom) {
                 self.currentLiveRoom = nil
             }
+            _ = await followedLoad
             guard liveRooms.contains(where: { $0.bestHLS != nil }) else {
                 channelMessage = "暂时没有可播放的直播"
                 return
             }
         } catch {
+            _ = await followedLoad
             channelMessage = error.localizedDescription
+        }
+    }
+
+    private func loadFollowedLiveRooms(reset: Bool) async {
+        guard client.isLoggedIn else {
+            followedLiveRooms = []
+            followedLiveLoaded = false
+            return
+        }
+        guard reset || !followedLiveLoaded else { return }
+        guard !followedLiveLoading else { return }
+        followedLiveLoading = true
+        defer { followedLiveLoading = false }
+        if usesFixture {
+            followedLiveRooms = Array(Self.fixtureLiveRooms.prefix(2))
+            followedLiveLoaded = true
+            return
+        }
+        do {
+            followedLiveRooms = try await client.fetchFollowedLiveRooms().items
+            followedLiveLoaded = true
+        } catch {
+            followedLiveRooms = []
+            followedLiveLoaded = false
         }
     }
 
@@ -1551,7 +2142,7 @@ final class FeedViewModel: ObservableObject {
         }
         do {
             let page = try await client.fetchFeed()
-            let items = page.items
+            let items = preferredFeedItems(page.items)
             guard !items.isEmpty else {
                 throw DouyinClientError.emptyFeed(page.message)
             }
@@ -1581,7 +2172,7 @@ final class FeedViewModel: ObservableObject {
         do {
             let page = try await client.fetchFeed()
             var next = sequence
-            next.append(page.items)
+            next.append(preferredFeedItems(page.items))
             sequence = next
             rememberFeedStartupSnapshot()
         } catch {
@@ -1598,9 +2189,10 @@ final class FeedViewModel: ObservableObject {
     }
 
     private func applyInitialItems(_ items: [FeedItem]) {
-        sequence = FeedSequencer(items: items)
-        liked = Set(items.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
-        collected = Set(items.filter { ($0.isCollect ?? 0) == 1 }.map(\.id))
+        let filteredItems = preferredFeedItems(items)
+        sequence = FeedSequencer(items: filteredItems)
+        liked = Set(filteredItems.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
+        collected = Set(filteredItems.filter { ($0.isCollect ?? 0) == 1 }.map(\.id))
         guard let item = sequence.current else {
             playback.load(
                 FeedItem(id: "", desc: "", width: 0, height: 0, duration: 0, author: FeedAuthor(name: ""))
@@ -1657,13 +2249,36 @@ final class FeedViewModel: ObservableObject {
     }
 
     private func loadPlayback(_ item: FeedItem) {
-        playback.load(item)
+        playback.load(
+            item,
+            playbackURL: item.playbackURL(
+                maxResolution: videoQuality.maxResolution
+            )
+        )
         playback.setMuted(isMuted)
         playback.setRate(playbackRate)
         playerState.playingDidChange(playbackRate > 0)
         revealFixturePlaybackStatusIfNeeded()
         Task {
             await client.reportWatch(item)
+        }
+    }
+
+    private func preferredFeedItems(_ items: [FeedItem]) -> [FeedItem] {
+        items.filter { item in
+            if !showsAds, item.isAd == true {
+                return false
+            }
+            guard !blockedKeywords.isEmpty else { return true }
+            let searchable = [
+                item.desc,
+                item.music,
+                item.author.name,
+                item.author.signature
+            ].joined(separator: "\n")
+            return !blockedKeywords.contains {
+                searchable.localizedCaseInsensitiveContains($0)
+            }
         }
     }
 
@@ -1790,7 +2405,9 @@ final class FeedViewModel: ObservableObject {
             digg: 2_381,
             time: 1_765_000_000,
             replies: 18,
-            ip: "上海"
+            ip: "上海",
+            uid: "doutv-fixture-self-uid",
+            isDigged: 0
         ),
         CommentItem(
             id: "comment-2",

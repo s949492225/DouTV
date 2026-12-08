@@ -53,7 +53,7 @@ struct TVAuthorPanel: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            VStack(spacing: 0) {
+            VStack(spacing: TVDesign.controlSpacing) {
                 profileSection
                 stats
                 profileBioSection
@@ -193,13 +193,13 @@ struct TVAuthorPanel: View {
         }
         .padding(.horizontal, TVDesign.panelContentInset)
         .padding(.top, 8)
-        .padding(.bottom, 32)
+        .padding(.bottom, 16)
     }
 
     private var profileBioSection: some View {
         profileBio
             .padding(.horizontal, TVDesign.panelContentInset)
-            .padding(.vertical, 10)
+            .padding(.vertical, 4)
     }
 
     @ViewBuilder
@@ -418,7 +418,6 @@ struct TVAuthorPanel: View {
             }
         }
         .padding(.horizontal, TVDesign.panelContentInset)
-        .padding(.top, 6)
     }
 
     @ViewBuilder

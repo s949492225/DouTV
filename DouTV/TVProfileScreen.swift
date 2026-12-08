@@ -8,22 +8,20 @@ struct TVProfileScreen: View {
     @State private var showLogin = false
     @State private var confirmLogout = false
     @State private var showCollections = false
-    @State private var showNotices = false
     @State private var relationTarget: RelationTarget?
     @State private var relationAuthorItem: FeedItem?
+    @State private var selectedLibraryKind: DouyinLibraryKind = .posts
     @State private var navigationReopenBlockedUntil: TimeInterval = 0
     @FocusState private var focused: ProfileFocus?
 
     private enum ProfileFocus: Hashable {
         case login
-        case continueWatching
         case relation(FeedRelationKind)
         case collectionTopics
-        case notices
+        case libraryTab(DouyinLibraryKind)
         case libraryAction(DouyinLibraryKind)
         case libraryItem(DouyinLibraryKind, String)
         case libraryLoadMore(DouyinLibraryKind)
-        case watchLaterToggle
         case logout
     }
 
@@ -50,11 +48,7 @@ struct TVProfileScreen: View {
                             alignment: .leading,
                             spacing: TVDesign.shelfSpacing
                         ) {
-                            if model.isLoggedIn {
-                                profileQuickActions
-                            }
-                            continueShelf
-                            libraryShelves
+                            librarySection
                         }
                         .padding(.top, TVDesign.pageSectionSpacing)
                         .padding(.bottom, 24)
@@ -76,21 +70,6 @@ struct TVProfileScreen: View {
             .opacity(
                 relationTarget == nil && relationAuthorItem == nil ? 1 : 0
             )
-
-            if showNotices {
-                floatingPage(
-                    width: TVDesign.noticesPageWidth,
-                    height: TVDesign.noticesPageHeight
-                ) {
-                    TVNoticesPanel(
-                        model: model,
-                        onClose: closeNotices,
-                        onPlay: openNoticePlayback
-                    )
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.97)))
-                .zIndex(18)
-            }
 
             if showCollections {
                 floatingPage(
@@ -125,6 +104,15 @@ struct TVProfileScreen: View {
                 await model.loadProfileLibraries()
             }
         }
+        .onChange(of: selectedLibraryKind) { _, kind in
+            guard model.isLoggedIn else { return }
+            Task {
+                await model.loadLibrary(kind)
+                if kind == .collections {
+                    focused = .collectionTopics
+                }
+            }
+        }
         .alert("退出抖音账号？", isPresented: $confirmLogout) {
             Button("退出登录", role: .destructive) {
                 model.logout()
@@ -137,8 +125,7 @@ struct TVProfileScreen: View {
     }
 
     private var profileOverlayVisible: Bool {
-        showNotices
-            || showCollections
+        showCollections
             || relationTarget != nil
             || relationAuthorItem != nil
     }
@@ -154,10 +141,6 @@ struct TVProfileScreen: View {
         }
         if showCollections {
             closeCollections()
-            return
-        }
-        if showNotices {
-            closeNotices()
             return
         }
         guard ProcessInfo.processInfo.systemUptime >= navigationReopenBlockedUntil else {
@@ -265,65 +248,81 @@ struct TVProfileScreen: View {
     }
 
     private var profileHeaderContent: some View {
-        HStack(alignment: .top, spacing: 24) {
-            TVRemoteImage(
-                url: model.accountProfile?.avatar.flatMap(URL.init(string:))
-            ) {
-                ZStack {
-                    LinearGradient(
-                        colors: [
-                            Color(red: 1.0, green: 0.46, blue: 0.68),
-                            Color(red: 1.0, green: 0.72, blue: 0.50)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    Image(systemName: model.isLoggedIn ? "person.fill" : "person")
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 24) {
+                TVRemoteImage(
+                    url: model.accountProfile?.avatar.flatMap(URL.init(string:))
+                ) {
+                    ZStack {
+                        LinearGradient(
+                            colors: [
+                                Color(red: 1.0, green: 0.46, blue: 0.68),
+                                Color(red: 1.0, green: 0.72, blue: 0.50)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        Image(
+                            systemName: model.isLoggedIn
+                                ? "person.fill"
+                                : "person"
+                        )
                         .font(.system(size: 34, weight: .semibold))
                         .foregroundStyle(Color.black.opacity(0.78))
-                }
-            }
-            .frame(width: 76, height: 76)
-            .clipShape(Circle())
-            .overlay {
-                Circle().stroke(Color.white.opacity(0.18), lineWidth: 1)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text(profileTitle)
-                    .font(.system(size: TVDesign.heroSize, weight: .bold))
-                    .accessibilityIdentifier("profile.header.title")
-                Text(profileSubtitle)
-                    .font(.system(size: TVDesign.bodySize, weight: .medium))
-                    .foregroundStyle(TVDesign.secondaryText)
-
-                if model.isLoggedIn, let profile = model.accountProfile {
-                    HStack(spacing: TVDesign.controlSpacing) {
-                        profileMetric(
-                            .following,
-                            value: profile.following,
-                            profile: profile
-                        )
-                        profileMetric(
-                            .followers,
-                            value: profile.followers,
-                            profile: profile
-                        )
-                        Spacer(minLength: 20)
-                        logoutButton
                     }
-                    .padding(.top, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(width: 76, height: 76)
+                .clipShape(Circle())
+                .overlay {
+                    Circle().stroke(Color.white.opacity(0.18), lineWidth: 1)
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(profileTitle)
+                        .font(.system(size: TVDesign.heroSize, weight: .bold))
+                        .accessibilityIdentifier("profile.header.title")
+                    Text(profileSubtitle)
+                        .font(.system(size: TVDesign.bodySize, weight: .medium))
+                        .foregroundStyle(TVDesign.secondaryText)
+                }
+                Spacer()
+                if !model.isLoggedIn {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                        .foregroundStyle(TVDesign.secondaryText)
+                        .accessibilityHidden(true)
                 }
             }
-            Spacer()
-            if !model.isLoggedIn {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
-                    .foregroundStyle(TVDesign.secondaryText)
-                    .accessibilityHidden(true)
+
+            if model.isLoggedIn, let profile = model.accountProfile {
+                HStack(spacing: 12) {
+                    profileStaticMetric(
+                        title: "获赞",
+                        value: profile.likes,
+                        identifier: "profile.metrics.likes"
+                    )
+                    profileMetric(
+                        .following,
+                        value: profile.following,
+                        profile: profile
+                    )
+                    profileMetric(
+                        .followers,
+                        value: profile.followers,
+                        profile: profile
+                    )
+                    profileStaticMetric(
+                        title: "作品",
+                        value: profile.works,
+                        identifier: "profile.metrics.works"
+                    )
+                    Spacer(minLength: 24)
+                    logoutButton
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .focusSection()
     }
 
@@ -346,23 +345,52 @@ struct TVProfileScreen: View {
             HStack(spacing: 8) {
                 Text(FeedFormatting.compactCount(value))
                     .font(.system(size: TVDesign.secondarySize, weight: .bold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 Text(kind.title)
                     .font(.system(size: TVDesign.secondarySize, weight: .medium))
-                    .foregroundStyle(TVDesign.secondaryText)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.horizontal, 20)
-            .frame(minWidth: 180, minHeight: 64)
+            .padding(.trailing, 16)
+            .frame(
+                minWidth: 150,
+                alignment: .leading
+            )
+            .frame(minHeight: 64)
         }
         .buttonStyle(TVProfileMetricStyle())
         .focused($focused, equals: .relation(kind))
-        .onMoveCommand { direction in
-            if direction == .up {
-                focused = .logout
-            }
-        }
         .accessibilityLabel("\(kind.title) \(value)")
         .accessibilityHint("查看\(kind.title)列表")
         .accessibilityIdentifier("profile.relations.\(kind.rawValue)")
+    }
+
+    private func profileStaticMetric(
+        title: String,
+        value: Int,
+        identifier: String
+    ) -> some View {
+        HStack(spacing: 8) {
+            Text(FeedFormatting.compactCount(value))
+                .font(.system(size: TVDesign.secondarySize, weight: .bold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Text(title)
+                .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                .foregroundStyle(TVDesign.secondaryText)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.trailing, 16)
+        .frame(
+            minWidth: 150,
+            alignment: .leading
+        )
+        .frame(minHeight: 64)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title) \(value)")
+        .accessibilityIdentifier(identifier)
     }
 
     private var logoutButton: some View {
@@ -380,8 +408,10 @@ struct TVProfileScreen: View {
         .buttonStyle(TVProfileLogoutStyle())
         .focused($focused, equals: .logout)
         .onMoveCommand { direction in
-            if direction == .down || direction == .left {
+            if direction == .left {
                 focused = .relation(.followers)
+            } else if direction == .down {
+                focused = .libraryTab(selectedLibraryKind)
             }
         }
         .accessibilityHint("清除本机登录状态并继续匿名浏览")
@@ -398,79 +428,53 @@ struct TVProfileScreen: View {
         return profile.signature.isEmpty ? "抖音账号" : profile.signature
     }
 
-    private var continueShelf: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("继续观看")
+    private var librarySection: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Text("内容库")
                 .font(.system(size: TVDesign.sectionTitleSize, weight: .bold))
-            if let item = model.current {
-                Button {
-                    onOpenCurrentVideo()
-                } label: {
-                    ZStack(alignment: .bottomLeading) {
-                        TVRemoteImage(
-                            url: item.coverURL,
-                            loadedAccessibilityIdentifier: "profile.continue.cover"
-                        ) {
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.12, green: 0.19, blue: 0.28),
-                                    Color(red: 0.30, green: 0.10, blue: 0.20),
-                                    .black
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        }
-                        .frame(width: 880, height: 360)
-                        .clipped()
-
-                        LinearGradient(
-                            colors: [.clear, .black.opacity(0.16), .black.opacity(0.86)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-
-                        HStack(alignment: .bottom, spacing: 28) {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Text(item.desc.isEmpty ? item.author.name : item.desc)
-                                    .font(.system(size: TVDesign.itemTitleSize, weight: .bold))
-                                    .lineLimit(2)
-                                Text("@\(item.author.name)")
-                                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
-                                    .foregroundStyle(TVDesign.secondaryText)
-                            }
-                            Spacer()
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 28, weight: .bold))
-                                .frame(width: 64, height: 64)
-                                .background(.white, in: Circle())
-                                .foregroundStyle(.black)
-                        }
-                        .padding(34)
-                    }
-                    .frame(width: 880, height: 360)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                }
-                .buttonStyle(TVProfileCardStyle())
-                .focused($focused, equals: .continueWatching)
-                .accessibilityHint("返回播放器并继续播放")
-                .accessibilityLabel("继续播放，\(item.desc.isEmpty ? item.author.name : item.desc)，作者 \(item.author.name)")
-                .accessibilityIdentifier("profile.continue")
-            } else {
-                Text("还没有观看记录")
-                    .font(.system(size: TVDesign.bodySize, weight: .medium))
-                    .foregroundStyle(TVDesign.secondaryText)
-            }
+            libraryTabBar
+            libraryShelf(selectedLibraryKind)
         }
     }
 
-    private var libraryShelves: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            Text("内容库")
-                .font(.system(size: TVDesign.sectionTitleSize, weight: .bold))
+    private var libraryTabBar: some View {
+        HStack(spacing: 26) {
             ForEach(DouyinLibraryKind.allCases) { kind in
-                libraryShelf(kind)
+                Button {
+                    selectedLibraryKind = kind
+                } label: {
+                    VStack(spacing: 7) {
+                        Text(kind.title)
+                            .font(
+                                .system(
+                                    size: TVDesign.secondarySize,
+                                    weight: selectedLibraryKind == kind
+                                        ? .semibold
+                                        : .regular
+                                )
+                            )
+                        Capsule()
+                            .fill(
+                                selectedLibraryKind == kind
+                                    ? Color.white
+                                    : Color.clear
+                            )
+                            .frame(width: 28, height: 4)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 58)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(TVProfileLibraryTabStyle())
+                .focused($focused, equals: .libraryTab(kind))
+                .accessibilityAddTraits(
+                    selectedLibraryKind == kind ? .isSelected : []
+                )
+                .accessibilityIdentifier(
+                    "profile.library.tab.\(kind.rawValue)"
+                )
             }
+            Spacer(minLength: 0)
         }
     }
 
@@ -485,6 +489,21 @@ struct TVProfileScreen: View {
                 Text(libraryStatusText(kind, items: items))
                     .font(.system(size: TVDesign.secondarySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
+            }
+
+            if kind == .collections, model.isLoggedIn {
+                Button {
+                    showCollections = true
+                } label: {
+                    Label(
+                        "音乐、合集与短剧",
+                        systemImage: "rectangle.stack.fill"
+                    )
+                }
+                .buttonStyle(TVProfileActionStyle())
+                .focused($focused, equals: .collectionTopics)
+                .accessibilityHint("查看收藏的音乐、合集与短剧")
+                .accessibilityIdentifier("profile.collections.open")
             }
 
             if !model.isLoggedIn {
@@ -517,8 +536,14 @@ struct TVProfileScreen: View {
                     }
                 }
             } else {
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: 20) {
+                LazyVGrid(
+                    columns: Array(
+                        repeating: GridItem(.flexible(), spacing: 20),
+                        count: 6
+                    ),
+                    alignment: .leading,
+                    spacing: 24
+                ) {
                         ForEach(items) { item in
                             Button {
                                 model.playLibraryItem(item, kind: kind)
@@ -545,7 +570,8 @@ struct TVProfileScreen: View {
                                     Text("加载更多")
                                         .font(.system(size: TVDesign.bodySize, weight: .semibold))
                                 }
-                                .frame(width: 220, height: 300)
+                                .frame(maxWidth: .infinity)
+                                .aspectRatio(230.0 / 300.0, contentMode: .fit)
                                 .background(
                                     Color.white.opacity(0.06),
                                     in: RoundedRectangle(
@@ -559,10 +585,8 @@ struct TVProfileScreen: View {
                             .accessibilityIdentifier("profile.library.more.\(kind.rawValue)")
                         }
                     }
-                    .padding(.vertical, 4)
-                    .focusSection()
-                }
-                .scrollIndicators(.hidden)
+                .padding(.vertical, 4)
+                .focusSection()
 
                 if let error = model.libraryError(for: kind) {
                     Text("网络更新失败，正在显示缓存：\(error)")
@@ -635,56 +659,13 @@ struct TVProfileScreen: View {
             }
             .padding(16)
         }
-        .frame(width: 230, height: 300)
+        .aspectRatio(230.0 / 300.0, contentMode: .fit)
         .clipShape(
             RoundedRectangle(
                 cornerRadius: TVDesign.cardCornerRadius,
                 style: .continuous
             )
         )
-    }
-
-    private var profileQuickActions: some View {
-        HStack(spacing: 14) {
-            Button {
-                showNotices = true
-            } label: {
-                Label("消息与互动", systemImage: "bell.fill")
-            }
-            .buttonStyle(TVProfileActionStyle())
-            .focused($focused, equals: .notices)
-            .accessibilityHint("查看评论、点赞和关注消息")
-            .accessibilityIdentifier("profile.notices.open")
-
-            Button {
-                showCollections = true
-            } label: {
-                Label("音乐、合集与短剧", systemImage: "rectangle.stack.fill")
-            }
-            .buttonStyle(TVProfileActionStyle())
-            .focused($focused, equals: .collectionTopics)
-            .accessibilityHint("查看收藏的音乐、合集与短剧")
-            .accessibilityIdentifier("profile.collections.open")
-
-            Button {
-                Task { await model.toggleCurrentWatchLater() }
-            } label: {
-                Label(
-                    model.currentIsInWatchLater ? "移出稍后再看" : "加入稍后再看",
-                    systemImage: model.currentIsInWatchLater
-                        ? "clock.badge.xmark"
-                        : "clock.badge.checkmark"
-                )
-            }
-            .buttonStyle(TVProfileActionStyle())
-            .focused($focused, equals: .watchLaterToggle)
-            .disabled(
-                model.current == nil
-                    || model.watchLaterMutatingItemID != nil
-            )
-            .accessibilityIdentifier("profile.watchlater.toggle")
-        }
-        .focusSection()
     }
 
     private func closeRelations() {
@@ -707,22 +688,6 @@ struct TVProfileScreen: View {
             try? await Task.sleep(for: .milliseconds(180))
             focused = .collectionTopics
         }
-    }
-
-    private func closeNotices() {
-        blockNavigationReopen()
-        withAnimation(.easeInOut(duration: 0.2)) {
-            showNotices = false
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(180))
-            focused = .notices
-        }
-    }
-
-    private func openNoticePlayback() {
-        showNotices = false
-        onOpenCurrentVideo()
     }
 
     private func openCollectionPlayback() {
@@ -752,10 +717,7 @@ struct TVProfileScreen: View {
         if !model.isLoggedIn {
             return .login
         }
-        if model.current != nil {
-            return .continueWatching
-        }
-        return .logout
+        return .libraryTab(selectedLibraryKind)
     }
 }
 
@@ -797,6 +759,45 @@ private struct TVProfileHeaderBody: View {
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .focusEffectDisabled()
             .opacity(configuration.isPressed ? 0.84 : 1)
+    }
+}
+
+private struct TVProfileLibraryTabStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVProfileLibraryTabBody(configuration: configuration)
+    }
+}
+
+private struct TVProfileLibraryTabBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .foregroundStyle(.white)
+            .background(
+                isFocused
+                    ? Color.white.opacity(0.14)
+                    : Color.clear,
+                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .tvStrokeInside(
+                        isFocused
+                            ? Color.white.opacity(0.92)
+                            : Color.clear,
+                        lineWidth: isFocused ? 3 : 1
+                    )
+            }
+            .scaleEffect(isFocused ? 1.035 : 1)
+            .shadow(
+                color: isFocused ? .white.opacity(0.16) : .clear,
+                radius: 12
+            )
+            .focusEffectDisabled()
+            .animation(.easeOut(duration: 0.14), value: isFocused)
+            .opacity(configuration.isPressed ? 0.82 : 1)
     }
 }
 
@@ -909,17 +910,18 @@ private struct TVProfileMetricBody: View {
     var body: some View {
         configuration.label
             .background(
-                isFocused ? Color.white.opacity(0.18) : Color.white.opacity(0.06),
+                isFocused ? Color.white.opacity(0.94) : Color.clear,
                 in: Capsule()
             )
             .overlay {
                 Capsule().tvStrokeInside(
-                    isFocused ? Color.white : Color.white.opacity(0.08),
+                    isFocused ? Color.white : Color.clear,
                     lineWidth: isFocused ? 2 : 1
                 )
             }
-            .scaleEffect(isFocused ? 1.05 : 1)
-            .shadow(color: isFocused ? .white.opacity(0.16) : .clear, radius: 10)
+            .foregroundStyle(isFocused ? Color.black : Color.white)
+            .scaleEffect(isFocused ? 1.035 : 1)
+            .shadow(color: isFocused ? .white.opacity(0.18) : .clear, radius: 12)
             .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.84 : 1)

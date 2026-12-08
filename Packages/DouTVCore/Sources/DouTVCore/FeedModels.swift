@@ -197,6 +197,62 @@ public struct FeedStats: Codable, Equatable, Sendable {
     }
 }
 
+public struct FeedVideoGear: Codable, Equatable, Sendable {
+    public let resolution: Int
+    public let url: String
+
+    public init(resolution: Int, url: String) {
+        self.resolution = resolution
+        self.url = url
+    }
+}
+
+public enum FeedVideoQuality: String, CaseIterable, Identifiable, Sendable {
+    case auto
+    case p1080 = "1080"
+    case p720 = "720"
+    case p540 = "540"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .auto: "自动"
+        case .p1080: "1080p"
+        case .p720: "720p"
+        case .p540: "540p"
+        }
+    }
+
+    public var maxResolution: Int? {
+        self == .auto ? nil : Int(rawValue)
+    }
+}
+
+public enum FeedDanmakuDensity: String, CaseIterable, Identifiable, Sendable {
+    case light
+    case standard
+    case high
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .light: "精简"
+        case .standard: "标准"
+        case .high: "丰富"
+        }
+    }
+
+    public var visibleLimit: Int {
+        switch self {
+        case .light: 20
+        case .standard: 60
+        case .high: 200
+        }
+    }
+}
+
 public struct FeedItem: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let desc: String
@@ -212,6 +268,7 @@ public struct FeedItem: Codable, Equatable, Identifiable, Sendable {
     public let publishedAt: TimeInterval?
     public let userDigged: Int?
     public let isCollect: Int?
+    public let gears: [FeedVideoGear]?
 
     public init(
         id: String,
@@ -227,7 +284,8 @@ public struct FeedItem: Codable, Equatable, Identifiable, Sendable {
         isAd: Bool? = nil,
         publishedAt: TimeInterval? = nil,
         userDigged: Int? = nil,
-        isCollect: Int? = nil
+        isCollect: Int? = nil,
+        gears: [FeedVideoGear]? = nil
     ) {
         self.id = id
         self.desc = desc
@@ -243,6 +301,7 @@ public struct FeedItem: Codable, Equatable, Identifiable, Sendable {
         self.publishedAt = publishedAt
         self.userDigged = userDigged
         self.isCollect = isCollect
+        self.gears = gears
     }
 
     public var playbackURL: URL? {
@@ -266,6 +325,17 @@ public struct FeedItem: Codable, Equatable, Identifiable, Sendable {
 
     public var isPlayable: Bool {
         playbackURL != nil
+    }
+
+    public func playbackURL(maxResolution: Int?) -> URL? {
+        guard let maxResolution, let gears, !gears.isEmpty else {
+            return playbackURL
+        }
+        let candidates = gears
+            .filter { $0.resolution > 0 && $0.resolution <= maxResolution }
+            .sorted { $0.resolution > $1.resolution }
+        return candidates.first.flatMap { URL(string: $0.url) }
+            ?? playbackURL
     }
 }
 
@@ -310,6 +380,8 @@ public struct CommentItem: Codable, Equatable, Identifiable, Sendable {
     public let ip: String?
     public let replyToName: String?
     public let images: [String]?
+    public let uid: String?
+    public let isDigged: Int?
 
     public init(
         id: String,
@@ -321,7 +393,9 @@ public struct CommentItem: Codable, Equatable, Identifiable, Sendable {
         replies: Int = 0,
         ip: String? = nil,
         replyToName: String? = nil,
-        images: [String]? = nil
+        images: [String]? = nil,
+        uid: String? = nil,
+        isDigged: Int? = nil
     ) {
         self.id = id
         self.text = text
@@ -333,6 +407,29 @@ public struct CommentItem: Codable, Equatable, Identifiable, Sendable {
         self.ip = ip
         self.replyToName = replyToName
         self.images = images
+        self.uid = uid
+        self.isDigged = isDigged
+    }
+
+    public var likedByViewer: Bool {
+        (isDigged ?? 0) != 0
+    }
+
+    public func updatingLiked(_ liked: Bool) -> CommentItem {
+        CommentItem(
+            id: id,
+            text: text,
+            name: name,
+            avatar: avatar,
+            digg: max(0, digg + (liked == likedByViewer ? 0 : (liked ? 1 : -1))),
+            time: time,
+            replies: replies,
+            ip: ip,
+            replyToName: replyToName,
+            images: images,
+            uid: uid,
+            isDigged: liked ? 1 : 0
+        )
     }
 }
 

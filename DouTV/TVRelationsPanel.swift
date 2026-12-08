@@ -20,6 +20,10 @@ struct TVRelationsPanel: View {
     @State private var pendingRemove: FeedRelationUser?
     @State private var removeBusy = false
     @State private var removeError: String?
+    private let columns = [
+        GridItem(.flexible(), spacing: TVDesign.controlSpacing),
+        GridItem(.flexible(), spacing: TVDesign.controlSpacing)
+    ]
 
     private enum RelationFocus: Hashable {
         case user(String)
@@ -178,7 +182,11 @@ struct TVRelationsPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVStack(spacing: 10) {
+                LazyVGrid(
+                    columns: columns,
+                    alignment: .leading,
+                    spacing: TVDesign.controlSpacing
+                ) {
                     ForEach(pager.items) { user in
                         HStack(spacing: 10) {
                             Button {

@@ -11,6 +11,7 @@ struct TVLiveBrowserScreen: View {
     @Namespace private var browserFocusScope
 
     private enum LiveBrowserFocus: Hashable {
+        case followed(String)
         case featured(String)
         case grid(String)
     }
@@ -67,6 +68,9 @@ struct TVLiveBrowserScreen: View {
                         } else if model.liveRooms.isEmpty {
                             emptyState
                         } else {
+                            if !model.followedLiveRooms.isEmpty {
+                                followedShelf
+                            }
                             featuredShelf
                             allRoomsGrid
                         }
@@ -80,6 +84,9 @@ struct TVLiveBrowserScreen: View {
         .preferredColorScheme(.dark)
         .defaultFocus($focused, defaultFocus)
         .onChange(of: model.liveRooms) { _, _ in
+            restoreDefaultFocus()
+        }
+        .onChange(of: model.followedLiveRooms) { _, _ in
             restoreDefaultFocus()
         }
         .accessibilityIdentifier("doutv.live.browser")
@@ -133,6 +140,97 @@ struct TVLiveBrowserScreen: View {
                 }
                 .padding(.vertical, 20)
                 .padding(.horizontal, 4)
+            }
+            .scrollIndicators(.hidden)
+            .focusSection()
+        }
+    }
+
+    private var followedShelf: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                Text("关注的直播")
+                    .font(.system(size: TVDesign.sectionTitleSize, weight: .bold))
+                Text("\(model.followedLiveRooms.count) 位正在直播")
+                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                    .foregroundStyle(TVDesign.secondaryText)
+                if model.followedLiveLoading {
+                    ProgressView().controlSize(.small)
+                }
+            }
+
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 18) {
+                    ForEach(model.followedLiveRooms) { room in
+                        Button {
+                            open(room)
+                        } label: {
+                            VStack(spacing: 7) {
+                                ZStack(alignment: .bottom) {
+                                    TVRemoteImage(
+                                        url: room.avatar.flatMap(
+                                            URL.init(string:)
+                                        )
+                                    ) {
+                                        Circle()
+                                            .fill(.white.opacity(0.12))
+                                            .overlay {
+                                                Text(String(room.owner.prefix(1)))
+                                                    .font(
+                                                        .system(
+                                                            size: 28,
+                                                            weight: .bold
+                                                        )
+                                                    )
+                                            }
+                                    }
+                                    .frame(width: 76, height: 76)
+                                    .clipShape(Circle())
+                                    .padding(4)
+                                    .overlay {
+                                        Circle().stroke(
+                                            TVDesign.live,
+                                            lineWidth: 3
+                                        )
+                                    }
+
+                                    Text("直播中")
+                                        .font(
+                                            .system(
+                                                size: 17,
+                                                weight: .bold
+                                            )
+                                        )
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(TVDesign.live, in: Capsule())
+                                        .offset(y: 9)
+                                }
+
+                                Text(room.owner)
+                                    .font(
+                                        .system(
+                                            size: TVDesign.secondarySize,
+                                            weight: .semibold
+                                        )
+                                    )
+                                    .lineLimit(1)
+                                    .frame(width: 112)
+                                    .padding(.top, 6)
+                            }
+                            .frame(width: 126, height: 132)
+                        }
+                        .buttonStyle(TVLiveCardButtonStyle())
+                        .focused($focused, equals: .followed(room.id))
+                        .accessibilityLabel(accessibilityLabel(room))
+                        .accessibilityIdentifier(
+                            "doutv.live.followed.\(room.id)"
+                        )
+                    }
+                }
+                .padding(.vertical, 8)
+                .padding(.horizontal, 2)
             }
             .scrollIndicators(.hidden)
             .focusSection()
@@ -213,6 +311,9 @@ struct TVLiveBrowserScreen: View {
     }
 
     private var defaultFocus: LiveBrowserFocus {
+        if let id = model.followedLiveRooms.first?.id {
+            return .followed(id)
+        }
         if let currentID = model.currentLiveRoom?.id,
            model.liveRooms.contains(where: { $0.id == currentID }) {
             return .grid(currentID)

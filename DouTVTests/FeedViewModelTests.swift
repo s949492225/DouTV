@@ -87,6 +87,32 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertTrue(DouyinNoticeGroup.all.includes(41))
     }
 
+    @MainActor
+    func testFixtureSearchScopesPopulateReferenceTabs() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+
+        await model.searchGeneral("夜色")
+        XCTAssertEqual(model.searchScope, .general)
+        XCTAssertFalse(model.searchResults.isEmpty)
+        XCTAssertFalse(model.searchUsers.isEmpty)
+
+        await model.searchUsers("夜色")
+        XCTAssertEqual(model.searchScope, .users)
+        XCTAssertFalse(model.searchUsers.isEmpty)
+
+        await model.searchLive("夜色")
+        XCTAssertEqual(model.searchScope, .live)
+        XCTAssertFalse(model.searchLiveRooms.isEmpty)
+    }
+
+    func testLibraryKindsIncludeOwnAndPrivateWorks() {
+        XCTAssertTrue(DouyinLibraryKind.allCases.contains(.posts))
+        XCTAssertTrue(DouyinLibraryKind.allCases.contains(.privatePosts))
+        XCTAssertEqual(DouyinLibraryKind.posts.title, "作品")
+        XCTAssertEqual(DouyinLibraryKind.privatePosts.title, "私密作品")
+    }
+
     func testAccountCacheScopeIsStableAndDoesNotExposeSessionValues() {
         let suite = "FeedViewModelTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

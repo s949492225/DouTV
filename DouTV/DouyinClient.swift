@@ -38,6 +38,8 @@ struct DouyinRequestLatency: Equatable, Sendable {
 }
 
 enum DouyinLibraryKind: String, CaseIterable, Identifiable, Sendable {
+    case posts
+    case privatePosts
     case likes
     case collections
     case history
@@ -47,6 +49,8 @@ enum DouyinLibraryKind: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
+        case .posts: "作品"
+        case .privatePosts: "私密作品"
         case .likes: "喜欢"
         case .collections: "收藏"
         case .history: "观看历史"
@@ -56,6 +60,8 @@ enum DouyinLibraryKind: String, CaseIterable, Identifiable, Sendable {
 
     var symbol: String {
         switch self {
+        case .posts: "rectangle.stack.person.crop.fill"
+        case .privatePosts: "lock.rectangle.stack.fill"
         case .likes: "heart.fill"
         case .collections: "bookmark.fill"
         case .history: "clock.arrow.circlepath"
@@ -63,6 +69,33 @@ enum DouyinLibraryKind: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+}
+
+enum DouyinSearchScope: String, CaseIterable, Identifiable, Sendable {
+    case general
+    case videos
+    case users
+    case live
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: "综合"
+        case .videos: "视频"
+        case .users: "用户"
+        case .live: "直播"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: "rectangle.grid.2x2.fill"
+        case .videos: "play.rectangle.fill"
+        case .users: "person.2.fill"
+        case .live: "dot.radiowaves.left.and.right"
+        }
+    }
 }
 
 enum DouyinNoticeGroup: Int, CaseIterable, Identifiable, Sendable {
@@ -164,6 +197,23 @@ struct DouyinNoticeItem: Decodable, Equatable, Identifiable, Sendable {
     let images: [String]?
     let awemeID: String?
     let time: Double
+    let hasRead: Bool?
+
+    func settingRead(_ read: Bool = true) -> DouyinNoticeItem {
+        DouyinNoticeItem(
+            id: id,
+            type: type,
+            name: name,
+            avatar: avatar,
+            action: action,
+            detail: detail,
+            cover: cover,
+            images: images,
+            awemeID: awemeID,
+            time: time,
+            hasRead: read
+        )
+    }
 }
 
 struct DouyinNoticePage: Decodable, Equatable, Sendable {
@@ -188,6 +238,59 @@ struct DouyinHotSearchWord: Decodable, Equatable, Identifiable, Sendable {
     let position: Int?
 
     var id: String { word }
+}
+
+struct DouyinSearchUser: Decodable, Equatable, Identifiable, Sendable {
+    let uid: String
+    let secUid: String
+    let name: String
+    let avatar: String?
+    let signature: String
+    let followers: Int
+    let ip: String?
+    let liveRoomID: String?
+
+    var id: String { secUid.isEmpty ? uid : secUid }
+}
+
+struct DouyinSearchUserPage: Decodable, Equatable, Sendable {
+    let status: Int
+    let code: Int?
+    let items: [DouyinSearchUser]
+    let cursor: String
+    let hasMore: Bool
+    let message: String?
+    let verify: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case code
+        case items
+        case cursor
+        case hasMore
+        case message = "msg"
+        case verify
+    }
+}
+
+struct DouyinSearchLivePage: Decodable, Equatable, Sendable {
+    let status: Int
+    let code: Int?
+    let items: [DouyinLiveRoom]
+    let cursor: String
+    let hasMore: Bool
+    let message: String?
+    let verify: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case code
+        case items
+        case cursor
+        case hasMore
+        case message = "msg"
+        case verify
+    }
 }
 
 struct DouyinCommentEmoji: Decodable, Equatable, Identifiable, Sendable {
@@ -705,6 +808,147 @@ final class DouyinClient: ObservableObject {
         return page
     }
 
+    func searchUsers(
+        _ keyword: String,
+        cursor: String = "0"
+    ) async throws -> DouyinSearchUserPage {
+        try await prepare()
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.searchUsers,
+                arguments: ["keyword": keyword, "cursor": cursor],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(
+                            status: -1,
+                            body: "",
+                            url: "",
+                            headers: ""
+                        )
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(
+                DouyinSearchUserPage.self,
+                from: data
+            )
+            try validateSearchPage(
+                status: page.status,
+                code: page.code,
+                message: page.message,
+                verify: page.verify
+            )
+            return page
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.searchUsers,
+                arguments: ["keyword": keyword, "cursor": cursor]
+            )
+            let page = try JSONDecoder().decode(
+                DouyinSearchUserPage.self,
+                from: data
+            )
+            try validateSearchPage(
+                status: page.status,
+                code: page.code,
+                message: page.message,
+                verify: page.verify
+            )
+            return page
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    func searchLive(
+        _ keyword: String,
+        cursor: String = "0"
+    ) async throws -> DouyinSearchLivePage {
+        try await prepare()
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.searchLive,
+                arguments: ["keyword": keyword, "cursor": cursor],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(
+                            status: -1,
+                            body: "",
+                            url: "",
+                            headers: ""
+                        )
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(
+                DouyinSearchLivePage.self,
+                from: data
+            )
+            try validateSearchPage(
+                status: page.status,
+                code: page.code,
+                message: page.message,
+                verify: page.verify
+            )
+            return page
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.searchLive,
+                arguments: ["keyword": keyword, "cursor": cursor]
+            )
+            let page = try JSONDecoder().decode(
+                DouyinSearchLivePage.self,
+                from: data
+            )
+            try validateSearchPage(
+                status: page.status,
+                code: page.code,
+                message: page.message,
+                verify: page.verify
+            )
+            return page
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
+    private func validateSearchPage(
+        status: Int,
+        code: Int?,
+        message: String?,
+        verify: Bool?
+    ) throws {
+        if code == 8 || (message ?? "").contains("未登录") {
+            throw DouyinClientError.actionDenied("请先登录抖音再搜索")
+        }
+        if verify == true {
+            throw DouyinClientError.actionDenied(
+                "抖音要求完成安全验证，请稍后重试"
+            )
+        }
+        guard status == 200 else {
+            throw DouyinClientError.blocked(status)
+        }
+    }
+
     func fetchHotSearch() async throws -> [DouyinHotSearchWord] {
         try await prepare()
         var lastError: Error?
@@ -1021,7 +1265,9 @@ final class DouyinClient: ObservableObject {
         guard sessionCookies.isLoggedIn else {
             throw DouyinClientError.actionDenied("请先登录抖音再查看\(kind.title)")
         }
-        let secUid = kind == .likes ? try await fetchSelfSecUid() : ""
+        let secUid = [.posts, .likes].contains(kind)
+            ? try await fetchSelfSecUid()
+            : ""
         let arguments: [String: String] = [
             "kind": kind.rawValue,
             "cursor": cursor,
@@ -1285,7 +1531,8 @@ final class DouyinClient: ObservableObject {
 
     func fetchNotices(
         group: DouyinNoticeGroup = .all,
-        maxTime: Double = 0
+        maxTime: Double = 0,
+        markRead: Bool = false
     ) async throws -> DouyinNoticePage {
         try await prepare()
         guard sessionCookies.isLoggedIn else {
@@ -1294,6 +1541,7 @@ final class DouyinClient: ObservableObject {
         let arguments = [
             "group": String(group.rawValue),
             "maxTime": String(Int(maxTime)),
+            "markRead": markRead ? "1" : "0",
             "dtrait": DYDtrait.session
         ]
         var lastError: Error?
@@ -1545,6 +1793,61 @@ final class DouyinClient: ObservableObject {
         }
     }
 
+    func fetchFollowedLiveRooms() async throws -> DouyinLivePage {
+        try await prepare()
+        guard sessionCookies.isLoggedIn else {
+            return DouyinLivePage(status: 200, items: [], message: nil)
+        }
+        var lastError: Error?
+        do {
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.followedLive,
+                arguments: [:],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(
+                            status: -1,
+                            body: "",
+                            url: "",
+                            headers: ""
+                        )
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(
+                DouyinLivePage.self,
+                from: data
+            )
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            lastError = error
+        }
+        do {
+            let data = try await webKitRead(
+                pageURL: "https://live.douyin.com/",
+                cookies: sessionCookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.followedLive,
+                arguments: [:]
+            )
+            let page = try JSONDecoder().decode(
+                DouyinLivePage.self,
+                from: data
+            )
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+            return page
+        } catch {
+            throw lastError ?? error
+        }
+    }
+
     private func fetchCommentsUsingBundledScript(_ item: FeedItem) async throws -> CommentPage {
         let data = try await scriptEngine.run(
             prelude: DouyinScripts.prelude,
@@ -1639,6 +1942,58 @@ final class DouyinClient: ObservableObject {
                 ("aweme_id", item.id),
                 ("action", collected ? "1" : "0")
             ],
+            form: [],
+            referer: DouyinQueryBuilder.host + "/video/" + item.id
+        )
+        try validateAction(data: data, status: status)
+    }
+
+    func setCommentLiked(
+        _ comment: CommentItem,
+        on item: FeedItem,
+        liked: Bool
+    ) async throws {
+        try requireLogin()
+        let (data, status) = try await signedPostForm(
+            path: "/aweme/v1/web/comment/digg",
+            extra: [
+                ("cid", comment.id),
+                ("aweme_id", item.id),
+                ("digg_type", liked ? "1" : "0"),
+                ("channel_id", "0"),
+                ("app_name", "aweme"),
+                ("item_type", "0")
+            ],
+            form: [],
+            referer: DouyinQueryBuilder.host + "/video/" + item.id
+        )
+        try validateAction(data: data, status: status)
+    }
+
+    func deleteComment(
+        _ comment: CommentItem,
+        on item: FeedItem
+    ) async throws {
+        try requireLogin()
+        let (data, status) = try await signedPost(
+            path: "/aweme/v1/web/comment/delete",
+            extra: [
+                ("cid", comment.id),
+                ("channel_id", "0"),
+                ("app_name", "aweme")
+            ],
+            body: Data(),
+            contentType: "application/x-www-form-urlencoded; charset=UTF-8",
+            referer: DouyinQueryBuilder.host + "/video/" + item.id
+        )
+        try validateAction(data: data, status: status)
+    }
+
+    func markNotInterested(_ item: FeedItem) async throws {
+        try requireLogin()
+        let (data, status) = try await signedPostForm(
+            path: "/aweme/v1/web/commit/dislike/item/",
+            extra: [("aweme_id", item.id)],
             form: [],
             referer: DouyinQueryBuilder.host + "/video/" + item.id
         )
@@ -2903,6 +3258,7 @@ struct DouyinSearchPage: Decodable {
     let status: Int
     let code: Int?
     let items: [FeedItem]
+    let users: [DouyinSearchUser]?
     let cursor: String
     let hasMore: Bool
     let message: String?
@@ -2912,6 +3268,7 @@ struct DouyinSearchPage: Decodable {
         case status
         case code
         case items
+        case users
         case cursor
         case hasMore
         case message = "msg"
@@ -3131,6 +3488,68 @@ struct DouyinLiveRoom: Identifiable, Decodable, Hashable {
     let viewers: String
     let likes: String?
     let hls: [String: String]
+    let ownerSec: String?
+    let ownerUID: String?
+    let isFollowing: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case webRID
+        case title
+        case owner
+        case avatar
+        case cover
+        case viewers
+        case likes
+        case hls
+        case ownerSec
+        case ownerUID
+        case ownerFollow
+    }
+
+    init(
+        id: String,
+        webRID: String,
+        title: String,
+        owner: String,
+        avatar: String?,
+        cover: String?,
+        viewers: String,
+        likes: String?,
+        hls: [String: String],
+        ownerSec: String? = nil,
+        ownerUID: String? = nil,
+        isFollowing: Bool = false
+    ) {
+        self.id = id
+        self.webRID = webRID
+        self.title = title
+        self.owner = owner
+        self.avatar = avatar
+        self.cover = cover
+        self.viewers = viewers
+        self.likes = likes
+        self.hls = hls
+        self.ownerSec = ownerSec
+        self.ownerUID = ownerUID
+        self.isFollowing = isFollowing
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        webRID = try values.decode(String.self, forKey: .webRID)
+        title = try values.decode(String.self, forKey: .title)
+        owner = try values.decode(String.self, forKey: .owner)
+        avatar = try values.decodeIfPresent(String.self, forKey: .avatar)
+        cover = try values.decodeIfPresent(String.self, forKey: .cover)
+        viewers = try values.decodeIfPresent(String.self, forKey: .viewers) ?? ""
+        likes = try values.decodeIfPresent(String.self, forKey: .likes)
+        hls = try values.decodeIfPresent([String: String].self, forKey: .hls) ?? [:]
+        ownerSec = try values.decodeIfPresent(String.self, forKey: .ownerSec)
+        ownerUID = try values.decodeIfPresent(String.self, forKey: .ownerUID)
+        isFollowing = (try values.decodeIfPresent(Int.self, forKey: .ownerFollow) ?? 0) > 0
+    }
 
     var bestHLS: URL? {
         for key in ["HD1", "FULL_HD1", "SD2", "SD1"] {
@@ -3151,7 +3570,27 @@ struct DouyinLiveRoom: Identifiable, Decodable, Hashable {
             cover: cover,
             viewers: viewers,
             likes: likes,
-            hls: streams
+            hls: streams,
+            ownerSec: ownerSec,
+            ownerUID: ownerUID,
+            isFollowing: isFollowing
+        )
+    }
+
+    func updatingFollowing(_ following: Bool) -> DouyinLiveRoom {
+        DouyinLiveRoom(
+            id: id,
+            webRID: webRID,
+            title: title,
+            owner: owner,
+            avatar: avatar,
+            cover: cover,
+            viewers: viewers,
+            likes: likes,
+            hls: hls,
+            ownerSec: ownerSec,
+            ownerUID: ownerUID,
+            isFollowing: following
         )
     }
 }
@@ -3448,7 +3887,8 @@ private struct RawAweme: Decodable {
             music: music?.title ?? "",
             publishedAt: createTime,
             userDigged: userDigged,
-            isCollect: isCollect ?? isCollected ?? collectStat
+            isCollect: isCollect ?? isCollected ?? collectStat,
+            gears: video.gears
         )
     }
 }
@@ -3460,6 +3900,7 @@ private struct RawVideo: Decodable {
     let playAddr: RawURLList?
     let cover: RawURLList?
     let originCover: RawURLList?
+    let bitRate: [RawVideoGear]?
 
     enum CodingKeys: String, CodingKey {
         case width
@@ -3468,20 +3909,51 @@ private struct RawVideo: Decodable {
         case playAddr = "play_addr"
         case cover
         case originCover = "origin_cover"
+        case bitRate = "bit_rate"
     }
 
     var playURL: String? {
         let urls = playAddr?.urlList ?? []
         return urls.first(where: { $0.contains("/aweme/v1/play/") }) ?? urls.first
     }
+
+    var gears: [FeedVideoGear]? {
+        let mapped = (bitRate ?? []).compactMap(\.feedGear)
+        return mapped.isEmpty ? nil : mapped
+    }
+}
+
+private struct RawVideoGear: Decodable {
+    let playAddr: RawURLList?
+
+    enum CodingKeys: String, CodingKey {
+        case playAddr = "play_addr"
+    }
+
+    var feedGear: FeedVideoGear? {
+        guard
+            let resolution = playAddr?.width ?? playAddr?.height,
+            resolution > 0,
+            let url = playAddr?.urlList?.first(where: {
+                $0.contains("/aweme/v1/play/")
+            }) ?? playAddr?.urlList?.first
+        else {
+            return nil
+        }
+        return FeedVideoGear(resolution: Int(resolution), url: url)
+    }
 }
 
 private struct RawURLList: Decodable {
     let urlList: [String]?
+    let width: Double?
+    let height: Double?
     var firstURL: String? { urlList?.first }
 
     enum CodingKeys: String, CodingKey {
         case urlList = "url_list"
+        case width
+        case height
     }
 }
 
@@ -3579,6 +4051,7 @@ private struct RawComment: Decodable {
     let ip: String?
     let replyToName: String?
     let images: [RawCommentImage]?
+    let userDigged: Int?
 
     enum CodingKeys: String, CodingKey {
         case id = "cid"
@@ -3590,6 +4063,7 @@ private struct RawComment: Decodable {
         case ip = "ip_label"
         case replyToName = "reply_to_username"
         case images = "image_list"
+        case userDigged = "user_digged"
     }
 
     var commentItem: CommentItem? {
@@ -3604,7 +4078,9 @@ private struct RawComment: Decodable {
             replies: replyCount ?? 0,
             ip: ip,
             replyToName: replyToName,
-            images: images?.compactMap(\.bestURL).filter { !$0.isEmpty }
+            images: images?.compactMap(\.bestURL).filter { !$0.isEmpty },
+            uid: user?.uid?.value,
+            isDigged: userDigged
         )
     }
 }

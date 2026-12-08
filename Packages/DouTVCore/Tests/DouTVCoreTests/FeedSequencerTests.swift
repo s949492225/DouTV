@@ -53,6 +53,64 @@ final class FeedSequencerTests: XCTestCase {
         XCTAssertTrue(sequence.needsMore)
     }
 
+    func testQualityUsesHighestGearAtOrBelowPreference() {
+        let item = FeedItem(
+            id: "quality",
+            desc: "",
+            width: 1_080,
+            height: 1_920,
+            duration: 20,
+            play: "https://example.com/default.mp4",
+            author: FeedAuthor(name: "author"),
+            gears: [
+                FeedVideoGear(
+                    resolution: 1_080,
+                    url: "https://example.com/1080.mp4"
+                ),
+                FeedVideoGear(
+                    resolution: 720,
+                    url: "https://example.com/720.mp4"
+                ),
+                FeedVideoGear(
+                    resolution: 540,
+                    url: "https://example.com/540.mp4"
+                )
+            ]
+        )
+
+        XCTAssertEqual(
+            item.playbackURL(maxResolution: 720)?.lastPathComponent,
+            "720.mp4"
+        )
+        XCTAssertEqual(
+            item.playbackURL(maxResolution: 1_080)?.lastPathComponent,
+            "1080.mp4"
+        )
+        XCTAssertEqual(
+            item.playbackURL(maxResolution: 360)?.lastPathComponent,
+            "default.mp4"
+        )
+    }
+
+    func testCommentLikeMutationUpdatesCountAndState() {
+        let comment = CommentItem(
+            id: "c1",
+            text: "不错",
+            name: "用户",
+            digg: 8,
+            uid: "u1",
+            isDigged: 0
+        )
+
+        let liked = comment.updatingLiked(true)
+        XCTAssertTrue(liked.likedByViewer)
+        XCTAssertEqual(liked.digg, 9)
+
+        let unlikedAgain = liked.updatingLiked(true)
+        XCTAssertEqual(unlikedAgain.digg, 9)
+        XCTAssertEqual(unlikedAgain.updatingLiked(false).digg, 8)
+    }
+
     private func item(_ id: String) -> FeedItem {
         FeedItem(
             id: id,

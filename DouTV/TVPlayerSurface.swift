@@ -33,6 +33,7 @@ final class PlayerLayerView: UIView {
 
 struct TVAmbientBackdrop: View {
     let coverURL: URL?
+    @AppStorage("doutv.ambient_enabled") private var ambientEnabled = true
 
     init(item: FeedItem?) {
         coverURL = item?.coverURL
@@ -46,27 +47,32 @@ struct TVAmbientBackdrop: View {
         GeometryReader { geometry in
             ZStack {
                 Color.black
-                if let url = coverURL {
-                    TVRemoteImage(url: url) {
+                if ambientEnabled {
+                    if let url = coverURL {
+                        TVRemoteImage(url: url) {
+                            fallbackGradient
+                        }
+                        .frame(
+                            width: geometry.size.width,
+                            height: geometry.size.height
+                        )
+                        .clipped()
+                        .blur(radius: 44)
+                        .saturation(1.35)
+                        .opacity(0.58)
+                    } else {
                         fallbackGradient
                     }
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                    .clipped()
-                    .blur(radius: 44)
-                    .saturation(1.35)
-                    .opacity(0.58)
-                } else {
-                    fallbackGradient
+                    LinearGradient(
+                        colors: [
+                            .black.opacity(0.24),
+                            .black.opacity(0.14),
+                            .black.opacity(0.74)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 }
-                LinearGradient(
-                    colors: [
-                        .black.opacity(0.24),
-                        .black.opacity(0.14),
-                        .black.opacity(0.74)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
             }
         }
         .ignoresSafeArea()

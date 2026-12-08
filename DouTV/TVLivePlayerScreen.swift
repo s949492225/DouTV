@@ -20,6 +20,7 @@ struct TVLivePlayerScreen: View {
     private enum LivePlayerFocus: Hashable {
         case player
         case playPause
+        case followHost
         case chat
         case browse
         case returnLive
@@ -346,7 +347,7 @@ struct TVLivePlayerScreen: View {
                             if direction == .up {
                                 openFooter()
                             } else if direction == .right {
-                                focused = .chat
+                                focused = canFollowHost ? .followHost : .chat
                             } else if direction == .down {
                                 focused = .browse
                             }
@@ -385,6 +386,19 @@ struct TVLivePlayerScreen: View {
                 Spacer()
 
                 VStack(spacing: 16) {
+                    if canFollowHost {
+                        liveActionButton(
+                            activeRoom.isFollowing ? "已关注" : "关注主播",
+                            symbol: activeRoom.isFollowing
+                                ? "checkmark.circle.fill"
+                                : "person.badge.plus",
+                            focus: .followHost,
+                            identifier: "doutv.live.host.follow"
+                        ) {
+                            Task { await model.toggleLiveHostFollow() }
+                        }
+                    }
+
                     liveActionButton(
                         "聊天",
                         symbol: "text.bubble.fill",
@@ -419,6 +433,12 @@ struct TVLivePlayerScreen: View {
             .padding(.horizontal, TVDesign.contentInset)
             .padding(.bottom, 60)
         }
+    }
+
+    private var canFollowHost: Bool {
+        model.isLoggedIn
+            && activeRoom.ownerUID?.isEmpty == false
+            && model.playback.playbackError == nil
     }
 
     private func liveActionButton(

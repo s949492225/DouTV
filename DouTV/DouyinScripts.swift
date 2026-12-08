@@ -103,6 +103,7 @@ enum DouyinScripts {
           share: stats.share_count || 0
         },
         music: music.title || '',
+        gears: gearList(video),
         isAd: (aweme.is_ads || aweme.raw_ad_data) ? true : null,
         publishedAt: typeof aweme.create_time === 'number' ? aweme.create_time : null,
         userDigged: aweme.user_digged ? 1 : 0,
@@ -191,6 +192,8 @@ enum DouyinScripts {
         replies: comment.reply_comment_total || 0,
         ip: comment.ip_label || null,
         replyToName: comment.reply_to_username || null,
+        uid: user.uid ? String(user.uid) : null,
+        isDigged: comment.user_digged || 0,
         images: (comment.image_list || [])
           .map(image =>
             first(image.medium_url)
@@ -225,6 +228,8 @@ enum DouyinScripts {
         replies: comment.reply_comment_total || 0,
         ip: comment.ip_label || null,
         replyToName: comment.reply_to_username || null,
+        uid: user.uid ? String(user.uid) : null,
+        isDigged: comment.user_digged || 0,
         images: (comment.image_list || [])
           .map(image =>
             first(image.medium_url)
@@ -409,6 +414,166 @@ enum DouyinScripts {
       .filter(entry => entry && entry.type === 1 && entry.aweme_info)
       .map(entry => mapAweme(entry.aweme_info))
       .filter(item => item.play);
+    const users = entries
+      .filter(entry => entry && entry.type === 4)
+      .flatMap(entry => entry.user_list || [])
+      .map(entry => {
+        const user = entry && entry.user_info;
+        if (!user) return null;
+        return {
+          uid: user.uid ? String(user.uid) : '',
+          secUid: user.sec_uid || '',
+          name: user.nickname || '抖音用户',
+          avatar: first(user.avatar_thumb) || first(user.avatar_medium),
+          signature: user.signature || '',
+          followers: user.follower_count || 0,
+          ip: user.ip_location || null,
+          liveRoomID: user.room_id_str || (user.room_id ? String(user.room_id) : null)
+        };
+      })
+      .filter(user => user && (user.secUid || user.uid));
+    const nextSearchID = searchID
+      || (decoded.log_pb && decoded.log_pb.impr_id)
+      || (decoded.extra && decoded.extra.logid)
+      || '';
+    return JSON.stringify({
+      status: response.s,
+      code: decoded.status_code ?? null,
+      items,
+      users,
+      cursor: String(decoded.cursor ?? 0) + '|' + nextSearchID,
+      hasMore: !!decoded.has_more,
+      msg: decoded.status_msg || null,
+      verify: !!(
+        decoded.search_nil_info
+        && decoded.search_nil_info.search_nil_type === 'verify_check'
+      )
+    });
+    """#
+
+    static let searchUsers = #"""
+    const [offsetValue, searchID] = String(cursor || '0').split('|');
+    const params = Object.assign({}, base, {
+      search_channel: 'aweme_user_web',
+      keyword: keyword,
+      search_source: 'normal_search',
+      query_correct_type: '1',
+      is_filter_search: '0',
+      from_group_id: '',
+      offset: offsetValue,
+      count: offsetValue === '0' ? '20' : '10',
+      need_filter_settings: offsetValue === '0' ? '1' : '0',
+      list_type: 'single'
+    }, searchID ? { search_id: searchID } : {});
+    const response = await req(
+      'GET',
+      '/aweme/v1/web/discover/search/?' + new URLSearchParams(params).toString()
+    );
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.s,
+        code: null,
+        items: [],
+        cursor: '0',
+        hasMore: false,
+        msg: '用户搜索没有返回数据',
+        verify: false
+      });
+    }
+    const items = (decoded.user_list || []).map(entry => {
+      const user = entry && entry.user_info;
+      if (!user) return null;
+      return {
+        uid: user.uid ? String(user.uid) : '',
+        secUid: user.sec_uid || '',
+        name: user.nickname || '抖音用户',
+        avatar: first(user.avatar_thumb) || first(user.avatar_medium),
+        signature: user.signature || '',
+        followers: user.follower_count || 0,
+        ip: user.ip_location || null,
+        liveRoomID: user.room_id_str || (user.room_id ? String(user.room_id) : null)
+      };
+    }).filter(item => item && (item.secUid || item.uid));
+    const nextSearchID = searchID
+      || (decoded.log_pb && decoded.log_pb.impr_id)
+      || (decoded.extra && decoded.extra.logid)
+      || '';
+    return JSON.stringify({
+      status: response.s,
+      code: decoded.status_code ?? null,
+      items,
+      cursor: String(decoded.cursor ?? 0) + '|' + nextSearchID,
+      hasMore: !!decoded.has_more,
+      msg: decoded.status_msg || null,
+      verify: !!(
+        decoded.search_nil_info
+        && decoded.search_nil_info.search_nil_type === 'verify_check'
+      )
+    });
+    """#
+
+    static let searchLive = #"""
+    const [offsetValue, searchID] = String(cursor || '0').split('|');
+    const params = Object.assign({}, base, {
+      search_channel: 'aweme_live',
+      keyword: keyword,
+      search_source: 'normal_search',
+      query_correct_type: '1',
+      is_filter_search: '0',
+      from_group_id: '',
+      offset: offsetValue,
+      count: offsetValue === '0' ? '20' : '10',
+      need_filter_settings: offsetValue === '0' ? '1' : '0',
+      list_type: 'single'
+    }, searchID ? { search_id: searchID } : {});
+    const response = await req(
+      'GET',
+      '/aweme/v1/web/live/search/?' + new URLSearchParams(params).toString()
+    );
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.s,
+        code: null,
+        items: [],
+        cursor: '0',
+        hasMore: false,
+        msg: '直播搜索没有返回数据',
+        verify: false
+      });
+    }
+    const items = (decoded.data || []).map(entry => {
+      const live = entry && entry.lives;
+      if (!live) return null;
+      const room = typeof live.rawdata === 'string'
+        ? parse(live.rawdata)
+        : live.rawdata;
+      if (!room) return null;
+      const stream = room.stream_url || {};
+      const owner = room.owner || {};
+      const hls = stream.hls_pull_url_map || (stream.hls_pull_url
+        ? { [stream.default_resolution || 'HD1']: stream.hls_pull_url }
+        : {});
+      return {
+        id: String(room.id_str || room.id || ''),
+        webRID: String(owner.web_rid || ''),
+        title: room.title || '',
+        owner: owner.nickname || '',
+        avatar: first(owner.avatar_thumb),
+        cover: first(room.cover),
+        viewers: (room.stats && room.stats.user_count_str)
+          || room.user_count_str
+          || '',
+        likes: String((room.stats && room.stats.like_count)
+          || room.like_count
+          || ''),
+        hls,
+        ownerSec: owner.sec_uid || null,
+        ownerUID: owner.id_str || (owner.id ? String(owner.id) : null),
+        ownerFollow: Number(owner.follow_info && owner.follow_info.follow_status) || 0
+      };
+    }).filter(item => item && item.id && Object.keys(item.hls).length);
     const nextSearchID = searchID
       || (decoded.log_pb && decoded.log_pb.impr_id)
       || (decoded.extra && decoded.extra.logid)
@@ -708,6 +873,34 @@ enum DouyinScripts {
         null,
         protectedHeaders
       );
+    } else if (kind === 'posts') {
+      response = await req(
+        'GET',
+        '/aweme/v1/web/aweme/post/?' + new URLSearchParams(Object.assign({}, base, {
+          sec_user_id: secUid,
+          max_cursor: cursor,
+          locate_query: 'false',
+          show_live_replay_strategy: '1',
+          need_time_list: '1',
+          time_list_query: '0',
+          whale_cut_token: '',
+          cut_version: '1',
+          count: '18'
+        })).toString(),
+        null,
+        protectedHeaders
+      );
+    } else if (kind === 'privatePosts') {
+      response = await req(
+        'GET',
+        '/aweme/v1/web/private/aweme/?' + new URLSearchParams(Object.assign({}, base, {
+          max_cursor: cursor,
+          min_cursor: '0',
+          count: '18'
+        })).toString(),
+        null,
+        protectedHeaders
+      );
     } else {
       return JSON.stringify({
         status: -10,
@@ -730,7 +923,11 @@ enum DouyinScripts {
       });
     }
     const items = (decoded.aweme_list || [])
-      .filter(aweme => aweme && aweme.video)
+      .filter(aweme => {
+        if (!aweme || !aweme.video) return false;
+        if (kind !== 'posts') return true;
+        return Number(aweme.status && aweme.status.private_status) !== 1;
+      })
       .map(mapAweme)
       .filter(item => item.play);
     return JSON.stringify({
@@ -1107,7 +1304,7 @@ enum DouyinScripts {
       'GET',
       '/aweme/v1/web/notice/?' + q({
         is_new_notice: '1',
-        is_mark_read: '0',
+        is_mark_read: markRead,
         count: '10',
         notice_group: group,
         min_time: '0',
@@ -1214,7 +1411,8 @@ enum DouyinScripts {
         cover,
         images: images && images.length ? images : null,
         awemeID,
-        time: notice.create_time || 0
+        time: notice.create_time || 0,
+        hasRead: !!(notice.has_read || notice.read_time)
       });
     }
     return JSON.stringify({
@@ -1255,6 +1453,83 @@ enum DouyinScripts {
       status: response.s,
       item: mapAweme(aweme),
       msg: decoded.status_msg || null
+    });
+    """#
+
+    static let followedLive = #"""
+    const params = {
+      aid: '6383',
+      app_name: 'douyin_web',
+      live_id: '1',
+      device_platform: 'web',
+      language: 'zh-CN',
+      cookie_enabled: 'true',
+      screen_width: '1536',
+      screen_height: '864',
+      browser_language: 'zh-CN',
+      browser_platform: 'Win32',
+      browser_name: 'Chrome',
+      browser_version: '131.0.0.0',
+      channel: 'channel_pc_web',
+      enter_from: 'web_homepage_follow',
+      scene: 'aweme_pc_follow_top'
+    };
+    const response = await req(
+      'GET',
+      'https://live.douyin.com/webcast/web/feed/follow/?' +
+        new URLSearchParams(params).toString()
+    );
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.s === 200 ? 403 : response.s,
+        items: [],
+        message: '关注直播加载失败'
+      });
+    }
+    if (decoded.status_code) {
+      return JSON.stringify({
+        status: Number(decoded.status_code) === 8 ? 401 : 403,
+        code: decoded.status_code,
+        items: [],
+        message: decoded.status_msg || '关注直播加载失败'
+      });
+    }
+    const entries = Array.isArray(decoded.data)
+      ? decoded.data
+      : ((decoded.data && decoded.data.data) || []);
+    const items = entries.map(entry => {
+      const room = entry && (entry.room || entry.data || entry);
+      if (!room) return null;
+      const stream = room.stream_url || {};
+      const owner = room.owner || {};
+      const hls = stream.hls_pull_url_map || (stream.hls_pull_url
+        ? { [stream.default_resolution || 'HD1']: stream.hls_pull_url }
+        : {});
+      return {
+        id: String(room.id_str || room.id || ''),
+        webRID: String((entry && entry.web_rid) || owner.web_rid || ''),
+        title: room.title || '',
+        owner: owner.nickname || '',
+        avatar: first(owner.avatar_thumb),
+        cover: first(room.cover),
+        viewers: (room.stats && room.stats.user_count_str)
+          || room.user_count_str
+          || '',
+        likes: String((room.stats && room.stats.like_count)
+          || room.like_count
+          || ''),
+        hls,
+        ownerSec: owner.sec_uid || null,
+        ownerUID: owner.id_str || (owner.id ? String(owner.id) : null),
+        ownerFollow: 1
+      };
+    }).filter(item => item && item.id && Object.keys(item.hls).length);
+    return JSON.stringify({
+      status: 200,
+      code: decoded.status_code ?? null,
+      items,
+      message: decoded.status_msg || null
     });
     """#
 
@@ -1314,6 +1589,9 @@ enum DouyinScripts {
           owner: owner.nickname || '',
           avatar: first(owner.avatar_thumb),
           cover: first(room.cover),
+        ownerSec: owner.sec_uid || null,
+        ownerUID: owner.id_str || (owner.id ? String(owner.id) : null),
+        ownerFollow: Number(owner.follow_info && owner.follow_info.follow_status) || 0,
           viewers: (room.stats && room.stats.user_count_str) || room.user_count_str || '',
           likes: String(
             (room.stats && room.stats.like_count)

@@ -1,7 +1,7 @@
 import DouTVCore
 import SwiftUI
 
-struct TVSearchPanel: View {
+struct TVSearchScreen: View {
     @ObservedObject var model: FeedViewModel
     var onDismiss: (() -> Void)? = nil
     let onShowNavigation: () -> Void
@@ -10,11 +10,14 @@ struct TVSearchPanel: View {
     @State private var showLogin = false
     @State private var showKeyboard = false
     @State private var showAllHotSearches = false
+    @State private var authorTarget: FeedItem?
+    @State private var playingLiveRoom: DouyinLiveRoom?
     @FocusState private var focused: SearchFocus?
 
     private enum SearchFocus: Hashable {
         case field
         case submit
+        case scope(DouyinSearchScope)
         case result(String)
         case history(String)
         case clearHistory
@@ -28,6 +31,10 @@ struct TVSearchPanel: View {
     private let columns = [
         GridItem(.adaptive(minimum: 330, maximum: 430), spacing: 24)
     ]
+    private let userColumns = [
+        GridItem(.flexible(), spacing: 20),
+        GridItem(.flexible(), spacing: 20)
+    ]
 
     var body: some View {
         ZStack {
@@ -38,6 +45,7 @@ struct TVSearchPanel: View {
                 VStack(alignment: .leading, spacing: TVDesign.moduleSpacing) {
                     header
                     searchBar
+                    scopeSelector
                     results
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,7 +67,7 @@ struct TVSearchPanel: View {
             guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return
             }
-            Task { await model.search(query) }
+            submitSearch(query)
         }) {
             TVLoginView(model: model, login: model.login)
         }
@@ -71,8 +79,33 @@ struct TVSearchPanel: View {
         ) {
             TVSearchInput(model: model, initialQuery: query) { value in
                 query = value
-                Task { await model.search(value) }
+                submitSearch(value)
             }
+        }
+        .fullScreenCover(item: $authorTarget) { item in
+            ZStack(alignment: .trailing) {
+                Color.black.opacity(0.72).ignoresSafeArea()
+                TVAuthorPanel(
+                    model: model,
+                    item: item,
+                    onClose: { authorTarget = nil }
+                )
+                .frame(
+                    width: TVDesign.trailingPanelWidth,
+                    height: 1_000
+                )
+                .padding(40)
+            }
+            .preferredColorScheme(.dark)
+        }
+        .fullScreenCover(item: $playingLiveRoom, onDismiss: {
+            model.stopLiveForBrowser()
+        }) { room in
+            TVLivePlayerScreen(
+                model: model,
+                room: room,
+                onReturn: { playingLiveRoom = nil }
+            )
         }
         .onExitCommand(perform: onShowNavigation)
     }
@@ -82,7 +115,7 @@ struct TVSearchPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("搜索")
                     .font(.system(size: TVDesign.heroSize, weight: .bold))
-                Text("查找作者、作品与抖音热榜")
+                Text("查找作品、用户与直播，也可以浏览抖音热榜")
                     .font(.system(size: TVDesign.bodySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
             }
@@ -134,7 +167,7 @@ struct TVSearchPanel: View {
             .accessibilityIdentifier("doutv.search.field")
 
             Button {
-                Task { await model.search(query) }
+                submitSearch(query)
             } label: {
                 Label("搜索", systemImage: "magnifyingglass")
             }
@@ -178,21 +211,58 @@ struct TVSearchPanel: View {
         .animation(.easeOut(duration: 0.14), value: isSearchControlFocused)
     }
 
+    private var scopeSelector: some View {
+        HStack(spacing: 30) {
+            ForEach(DouyinSearchScope.allCases) { scope in
+                Button {
+                    Task { await model.selectSearchScope(scope) }
+                } label: {
+                    VStack(spacing: 7) {
+                        Text(scope.title)
+                            .font(
+                                .system(
+                                    size: TVDesign.bodySize,
+                                    weight: model.searchScope == scope
+                                        ? .semibold
+                                        : .regular
+                                )
+                            )
+                        Capsule()
+                            .fill(
+                                model.searchScope == scope
+                                    ? Color.white
+                                    : Color.clear
+                            )
+                            .frame(width: 28, height: 4)
+                    }
+                    .padding(.horizontal, 18)
+                    .frame(minWidth: 116, minHeight: 64)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(SearchScopeTabStyle())
+                .focused($focused, equals: .scope(scope))
+                .accessibilityIdentifier("doutv.search.scope.\(scope.rawValue)")
+            }
+            Spacer(minLength: 0)
+        }
+        .focusSection()
+    }
+
     private var isSearchControlFocused: Bool {
         focused == .field || focused == .submit
     }
 
     @ViewBuilder
     private var results: some View {
-        if model.searchLoading && model.searchResults.isEmpty {
+        if model.searchLoading && currentScopeIsEmpty {
             VStack(spacing: 18) {
                 ProgressView().controlSize(.large)
-                Text("正在搜索…")
+                Text("正在搜索\(model.searchScope.title)…")
                     .font(.system(size: TVDesign.bodySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let error = model.searchError, model.searchResults.isEmpty {
+        } else if let error = model.searchError, currentScopeIsEmpty {
             VStack(spacing: 18) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 46, weight: .light))
@@ -201,7 +271,7 @@ struct TVSearchPanel: View {
                     .foregroundStyle(TVDesign.secondaryText)
                     .multilineTextAlignment(.center)
                 Button("重试") {
-                    Task { await model.search(query) }
+                    submitSearch(query)
                 }
                 .buttonStyle(TVSearchActionStyle())
                 if !model.isLoggedIn {
@@ -213,13 +283,61 @@ struct TVSearchPanel: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if model.searchResults.isEmpty {
+        } else if currentScopeIsEmpty {
             ScrollView {
                 emptySearchState
             }
             .scrollIndicators(.hidden)
         } else {
-            ScrollView {
+            switch model.searchScope {
+            case .general:
+                generalResults
+            case .videos:
+                videoResults
+            case .users:
+                userResults
+            case .live:
+                liveResults
+            }
+        }
+    }
+
+    private var currentScopeIsEmpty: Bool {
+        switch model.searchScope {
+        case .general:
+            model.searchResults.isEmpty && model.searchUsers.isEmpty
+        case .videos: model.searchResults.isEmpty
+        case .users: model.searchUsers.isEmpty
+        case .live: model.searchLiveRooms.isEmpty
+        }
+    }
+
+    private var currentScopeHasMore: Bool {
+        switch model.searchScope {
+        case .general, .videos: model.searchHasMore
+        case .users: model.searchUsersHasMore
+        case .live: model.searchLiveHasMore
+        }
+    }
+
+    private var generalResults: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 22) {
+                if let user = model.searchUsers.first {
+                    Button {
+                        openUser(user)
+                    } label: {
+                        searchUserRow(user)
+                    }
+                    .buttonStyle(SearchResultCardStyle())
+                    .focused($focused, equals: .result(user.id))
+                    .accessibilityHint("打开作者主页")
+                    .accessibilityIdentifier("doutv.search.general.user")
+
+                    Divider()
+                        .overlay(Color.white.opacity(0.12))
+                }
+
                 LazyVGrid(columns: columns, spacing: 26) {
                     ForEach(model.searchResults) { item in
                         Button {
@@ -230,30 +348,122 @@ struct TVSearchPanel: View {
                         }
                         .buttonStyle(SearchResultCardStyle())
                         .focused($focused, equals: .result(item.id))
-                        .accessibilityLabel(
-                            "\(item.desc.isEmpty ? "抖音作品" : item.desc)，作者 \(item.author.name)，\(FeedFormatting.compactCount(item.stats.digg)) 个赞"
-                        )
-                        .accessibilityIdentifier("doutv.search.result")
+                        .accessibilityIdentifier("doutv.search.general.video")
                     }
-                    if model.searchHasMore {
-                        Button {
-                            Task { await model.loadMoreSearch() }
-                        } label: {
-                            VStack(spacing: 12) {
-                                Image(systemName: "arrow.down.circle")
-                                    .font(.system(size: 42, weight: .light))
-                                Text("加载更多")
-                                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 220)
-                        }
-                        .buttonStyle(SearchResultCardStyle())
-                        .focused($focused, equals: .more)
+                    if currentScopeHasMore {
+                        loadMoreButton
                     }
                 }
-                .padding(.bottom, 30)
             }
+            .padding(.bottom, 30)
         }
+        .scrollIndicators(.hidden)
+    }
+
+    private var videoResults: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 26) {
+                ForEach(model.searchResults) { item in
+                    Button {
+                        model.playSearchResult(item)
+                        close()
+                    } label: {
+                        resultCard(item)
+                    }
+                    .buttonStyle(SearchResultCardStyle())
+                    .focused($focused, equals: .result(item.id))
+                    .accessibilityLabel(
+                        "\(item.desc.isEmpty ? "抖音作品" : item.desc)，作者 \(item.author.name)，\(FeedFormatting.compactCount(item.stats.digg)) 个赞"
+                    )
+                    .accessibilityIdentifier("doutv.search.result")
+                }
+                if currentScopeHasMore {
+                    loadMoreButton
+                }
+            }
+            .padding(.bottom, 30)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private var userResults: some View {
+        ScrollView {
+            LazyVGrid(
+                columns: userColumns,
+                alignment: .leading,
+                spacing: 16
+            ) {
+                ForEach(model.searchUsers) { user in
+                    Button {
+                        openUser(user)
+                    } label: {
+                        searchUserRow(user)
+                    }
+                    .buttonStyle(SearchResultCardStyle())
+                    .focused($focused, equals: .result(user.id))
+                    .accessibilityLabel(
+                        "\(user.name)，\(FeedFormatting.compactCount(user.followers)) 个粉丝"
+                    )
+                    .accessibilityHint("打开作者主页")
+                    .accessibilityIdentifier("doutv.search.user")
+                }
+                if currentScopeHasMore {
+                    loadMoreButton
+                }
+            }
+            .padding(.bottom, 30)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private var liveResults: some View {
+        ScrollView {
+            LazyVGrid(
+                columns: [
+                    GridItem(
+                        .adaptive(minimum: 260, maximum: 340),
+                        spacing: 24
+                    )
+                ],
+                spacing: 26
+            ) {
+                ForEach(model.searchLiveRooms) { room in
+                    Button {
+                        model.playLive(room)
+                        playingLiveRoom = room
+                    } label: {
+                        searchLiveCard(room)
+                    }
+                    .buttonStyle(SearchResultCardStyle())
+                    .focused($focused, equals: .result(room.id))
+                    .accessibilityLabel(
+                        "\(room.title.isEmpty ? room.owner + " 的直播" : room.title)，\(room.viewers) 人观看"
+                    )
+                    .accessibilityIdentifier("doutv.search.live")
+                }
+                if currentScopeHasMore {
+                    loadMoreButton
+                }
+            }
+            .padding(.bottom, 30)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private var loadMoreButton: some View {
+        Button {
+            Task { await model.loadMoreSearch() }
+        } label: {
+            VStack(spacing: 12) {
+                Image(systemName: "arrow.down.circle")
+                    .font(.system(size: 42, weight: .light))
+                Text("加载更多")
+                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+            }
+            .frame(maxWidth: .infinity, minHeight: 220)
+        }
+        .buttonStyle(SearchResultCardStyle())
+        .focused($focused, equals: .more)
     }
 
     private func close() {
@@ -424,7 +634,25 @@ struct TVSearchPanel: View {
 
     private func runSearch(_ keyword: String) {
         query = keyword
-        Task { await model.search(keyword) }
+        submitSearch(keyword)
+    }
+
+    private func submitSearch(_ value: String) {
+        let keyword = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return }
+        query = keyword
+        Task {
+            switch model.searchScope {
+            case .general:
+                await model.searchGeneral(keyword)
+            case .videos:
+                await model.search(keyword)
+            case .users:
+                await model.searchUsers(keyword)
+            case .live:
+                await model.searchLive(keyword)
+            }
+        }
     }
 
     private func revealAllHotSearches() {
@@ -480,12 +708,192 @@ struct TVSearchPanel: View {
         .padding(14)
         .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
+
+    private func searchUserRow(_ user: DouyinSearchUser) -> some View {
+        HStack(alignment: .center, spacing: 18) {
+            TVRemoteImage(url: validatedHTTPURL(user.avatar ?? "")) {
+                Circle()
+                    .fill(.white.opacity(0.12))
+                    .overlay {
+                        Text(String(user.name.prefix(1)))
+                            .font(.system(size: 30, weight: .bold))
+                    }
+            }
+            .frame(width: 72, height: 72)
+            .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(user.name)
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                    .lineLimit(1)
+                Text(
+                    user.signature.isEmpty
+                        ? "这个人还没有填写简介"
+                        : user.signature
+                )
+                .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                .foregroundStyle(TVDesign.secondaryText)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 14) {
+                    Label(
+                        "\(FeedFormatting.compactCount(user.followers)) 粉丝",
+                        systemImage: "person.2.fill"
+                    )
+                    if let ip = user.ip, !ip.isEmpty {
+                        Text("· \(ip)")
+                    }
+                }
+                .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                .foregroundStyle(TVDesign.secondaryText)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(TVDesign.secondaryText)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 108, alignment: .leading)
+        .background(
+            Color.white.opacity(0.055),
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
+    }
+
+    private func searchLiveCard(_ room: DouyinLiveRoom) -> some View {
+        ZStack(alignment: .topLeading) {
+            TVRemoteImage(url: validatedHTTPURL(room.cover ?? "")) {
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(0.12),
+                        Color.black.opacity(0.86)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+            .aspectRatio(3.0 / 4.0, contentMode: .fit)
+            .clipped()
+
+            Label("直播中", systemImage: "dot.radiowaves.left.and.right")
+                .font(.system(size: TVDesign.secondarySize, weight: .heavy))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(TVDesign.live, in: Capsule())
+                .padding(14)
+
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(room.title.isEmpty ? room.owner : room.title)
+                        .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                        .lineLimit(2)
+                    Text(
+                        room.viewers.isEmpty
+                            ? room.owner
+                            : "\(room.owner) · \(room.viewers) 人在看"
+                    )
+                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                    .foregroundStyle(TVDesign.secondaryText)
+                    .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.76)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+        }
+    }
+
+    private func openUser(_ user: DouyinSearchUser) {
+        authorTarget = FeedItem(
+            id: "search-user-\(user.id)",
+            desc: "",
+            width: 0,
+            height: 0,
+            duration: 0,
+            cover: user.avatar,
+            author: FeedAuthor(
+                name: user.name,
+                avatar: user.avatar,
+                secUid: user.secUid,
+                uid: user.uid,
+                signature: user.signature,
+                followers: user.followers,
+                ip: user.ip
+            )
+        )
+    }
+
+    private func validatedHTTPURL(_ raw: String) -> URL? {
+        guard
+            let url = URL(string: raw),
+            let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https"
+        else {
+            return nil
+        }
+        return url
+    }
 }
 
 private struct TVSearchFieldStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.72 : 1)
+    }
+}
+
+private struct SearchScopeTabStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        SearchScopeTabBody(configuration: configuration)
+    }
+}
+
+private struct SearchScopeTabBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .foregroundStyle(.white)
+            .background(
+                isFocused
+                    ? Color.white.opacity(0.14)
+                    : Color.clear,
+                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .tvStrokeInside(
+                        isFocused
+                            ? Color.white.opacity(0.92)
+                            : Color.clear,
+                        lineWidth: isFocused ? 3 : 1
+                    )
+            }
+            .scaleEffect(isFocused ? 1.035 : 1)
+            .shadow(
+                color: isFocused ? .white.opacity(0.16) : .clear,
+                radius: 12
+            )
+            .focusEffectDisabled()
+            .animation(.easeOut(duration: 0.14), value: isFocused)
+            .opacity(configuration.isPressed ? 0.82 : 1)
     }
 }
 

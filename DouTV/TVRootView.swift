@@ -6,14 +6,17 @@ enum TVRootSection: Hashable {
     case recommended
     case live
     case search
+    case messages
     case profile
+    case settings
+    case about
 
     var channel: FeedChannel? {
         switch self {
         case .following: .following
         case .recommended: .recommended
         case .live: .live
-        case .search, .profile: nil
+        case .search, .messages, .profile, .settings, .about: nil
         }
     }
 }
@@ -25,8 +28,6 @@ struct TVRootView: View {
     @State private var selection: TVRootSection = .recommended
     @State private var navigationVisible = false
     @State private var suppressNavigationReopen = false
-    @State private var showPlaybackSettings = false
-    @State private var showAbout = false
     @State private var lastNavigationFocus: TVNavigationFocus?
     @FocusState private var navigationFocus: TVNavigationFocus?
 
@@ -41,7 +42,8 @@ struct TVRootView: View {
         TVNavigationItem(section: .following, title: "关注", symbol: "person.2.fill"),
         TVNavigationItem(section: .recommended, title: "推荐", symbol: "play.rectangle.on.rectangle"),
         TVNavigationItem(section: .live, title: "直播", symbol: "dot.radiowaves.left.and.right"),
-        TVNavigationItem(section: .search, title: "搜索", symbol: "magnifyingglass")
+        TVNavigationItem(section: .search, title: "搜索", symbol: "magnifyingglass"),
+        TVNavigationItem(section: .messages, title: "消息", symbol: "bell.fill")
     ]
 
     var body: some View {
@@ -50,18 +52,12 @@ struct TVRootView: View {
                 .ignoresSafeArea(.container, edges: .horizontal)
                 .disabled(
                     navigationVisible
-                        || showPlaybackSettings
-                        || showAbout
                 )
                 .allowsHitTesting(
                     !navigationVisible
-                        && !showPlaybackSettings
-                        && !showAbout
                 )
                 .accessibilityHidden(
                     navigationVisible
-                        || showPlaybackSettings
-                        || showAbout
                 )
 
             if navigationVisible {
@@ -69,18 +65,6 @@ struct TVRootView: View {
                     .zIndex(20)
             }
 
-            if showPlaybackSettings {
-                TVMorePanel(
-                    model: model,
-                    isPresented: $showPlaybackSettings
-                )
-                .zIndex(30)
-            }
-
-            if showAbout {
-                TVAboutPanel(isPresented: $showAbout)
-                    .zIndex(30)
-            }
         }
         .focusScope(rootFocusScope)
         .task {
@@ -94,7 +78,7 @@ struct TVRootView: View {
                 }
             case .live:
                 model.selectChannel(.live)
-            case .search, .profile:
+            case .search, .messages, .profile, .settings, .about:
                 model.pauseForInactivity()
             }
         }
@@ -122,10 +106,16 @@ struct TVRootView: View {
         case .live:
             TVLiveBrowserScreen(model: model, onShowNavigation: showNavigation)
         case .search:
-            TVSearchPanel(
+            TVSearchScreen(
                 model: model,
                 onDismiss: { select(.recommended) },
                 onShowNavigation: showNavigation
+            )
+        case .messages:
+            TVMessagesScreen(
+                model: model,
+                onShowNavigation: showNavigation,
+                onOpenCurrentVideo: { select(.recommended) }
             )
         case .profile:
             TVProfileScreen(
@@ -133,6 +123,13 @@ struct TVRootView: View {
                 onShowNavigation: showNavigation,
                 onOpenCurrentVideo: { select(.recommended) }
             )
+        case .settings:
+            TVSettingsScreen(
+                model: model,
+                onShowNavigation: showNavigation
+            )
+        case .about:
+            TVAboutScreen(onShowNavigation: showNavigation)
         }
     }
 
@@ -317,7 +314,9 @@ struct TVRootView: View {
     }
 
     private var settingsNavigationButton: some View {
-        Button(action: openPlaybackSettings) {
+        Button {
+            select(.settings)
+        } label: {
             HStack(spacing: 16) {
                 sidebarIcon("gearshape.fill")
                 Text("设置")
@@ -330,7 +329,9 @@ struct TVRootView: View {
                 alignment: .leading
             )
         }
-        .buttonStyle(TVSidebarButtonStyle(isSelected: false))
+        .buttonStyle(
+            TVSidebarButtonStyle(isSelected: selection == .settings)
+        )
         .focusEffectDisabled()
         .focused($navigationFocus, equals: .settings)
         .accessibilityHint("打开播放与观看设置")
@@ -338,7 +339,9 @@ struct TVRootView: View {
     }
 
     private var aboutNavigationButton: some View {
-        Button(action: openAbout) {
+        Button {
+            select(.about)
+        } label: {
             HStack(spacing: 16) {
                 sidebarIcon("info.circle.fill")
                 Text("关于")
@@ -351,7 +354,9 @@ struct TVRootView: View {
                 alignment: .leading
             )
         }
-        .buttonStyle(TVSidebarButtonStyle(isSelected: false))
+        .buttonStyle(
+            TVSidebarButtonStyle(isSelected: selection == .about)
+        )
         .focusEffectDisabled()
         .focused($navigationFocus, equals: .about)
         .accessibilityHint("查看版本与项目说明")
@@ -386,17 +391,16 @@ struct TVRootView: View {
     }
 
     private func navigationFocusTarget(for section: TVRootSection) -> TVNavigationFocus {
-        section == .profile ? .profile : .section(section)
-    }
-
-    private func openPlaybackSettings() {
-        closeNavigation()
-        showPlaybackSettings = true
-    }
-
-    private func openAbout() {
-        closeNavigation()
-        showAbout = true
+        switch section {
+        case .profile:
+            .profile
+        case .settings:
+            .settings
+        case .about:
+            .about
+        default:
+            .section(section)
+        }
     }
 
     private func closeNavigation() {

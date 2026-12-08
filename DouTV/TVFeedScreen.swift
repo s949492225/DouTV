@@ -16,6 +16,7 @@ struct TVFeedScreen: View {
     @FocusState private var navigationMenuFocused: Bool
     @State private var showComments = false
     @State private var showAuthor = false
+    @State private var showMore = false
     @State private var showLogin = false
     @State private var actionRailActive = false
     @State private var lastActionRailTarget: TVFocusTarget?
@@ -94,7 +95,7 @@ struct TVFeedScreen: View {
         }
         .padding(
             .trailing,
-            showComments
+            sidePanelVisible
                 ? trailingPanelWidth + TVDesign.trailingPanelScreenInset
                 : 0
         )
@@ -177,7 +178,33 @@ struct TVFeedScreen: View {
 
     @ViewBuilder
     private var sidePanelLayer: some View {
-        if showComments {
+        if showMore {
+            GeometryReader { proxy in
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    TVPlaybackMorePanel(
+                        model: model,
+                        onClose: closeMorePanel
+                    )
+                    .frame(
+                        width: trailingPanelWidth,
+                        height: TVDesign.trailingPanelHeight(
+                            for: proxy.size.height
+                        )
+                    )
+                    .clipShape(TVDesign.floatingPageShape)
+                    .padding(TVDesign.trailingPanelScreenInset)
+                }
+                .frame(
+                    maxWidth: .infinity,
+                    maxHeight: .infinity,
+                    alignment: .trailing
+                )
+            }
+            .ignoresSafeArea()
+            .transition(.move(edge: .trailing).combined(with: .opacity))
+            .zIndex(3)
+        } else if showComments {
             GeometryReader { proxy in
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
@@ -279,6 +306,7 @@ struct TVFeedScreen: View {
                     focused == .playback
                         && !showComments
                         && !showAuthor
+                        && !showMore
                         && !showLogin
                         && model.playback.playbackError == nil
                 },
@@ -311,7 +339,7 @@ struct TVFeedScreen: View {
             }
         }
         .onChange(of: model.controlsVisible) { _, visible in
-            if !visible, !showComments, !showAuthor {
+            if !visible, !showComments, !showAuthor, !showMore {
                 actionRailActive = false
                 focused = model.playback.playbackError == nil
                     ? .playback
@@ -340,6 +368,7 @@ struct TVFeedScreen: View {
         .onChange(of: model.current?.id) { _, _ in
             guard
                 !showAuthor,
+                !showMore,
                 model.isFeedContentVisible,
                 model.playback.playbackError == nil
             else {
@@ -388,6 +417,13 @@ struct TVFeedScreen: View {
             }
         }
         .onChange(of: showAuthor) { _, shown in
+            if shown {
+                focused = nil
+            } else {
+                restorePlaybackFocus()
+            }
+        }
+        .onChange(of: showMore) { _, shown in
             if shown {
                 focused = nil
             } else {
@@ -561,6 +597,17 @@ struct TVFeedScreen: View {
                 Task { await model.loadComments() }
             }
             .focused($focused, equals: .comments)
+
+            actionButton(
+                title: "更多",
+                symbol: "ellipsis",
+                tint: .white,
+                identifier: "doutv.action.more",
+                accessibilityLabel: "更多播放操作"
+            ) {
+                showMore = true
+            }
+            .focused($focused, equals: .more)
         }
         .padding(.vertical, 8)
         .focusSection()
@@ -663,9 +710,9 @@ struct TVFeedScreen: View {
         let progress = total > 0
             ? min(max(model.playback.currentTime / total, 0), 1)
             : model.progress
-        return VStack(spacing: 10) {
+        return VStack(spacing: 18) {
             Spacer()
-            VStack(spacing: 10) {
+            VStack(spacing: 16) {
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Capsule()
@@ -675,7 +722,7 @@ struct TVFeedScreen: View {
                             .frame(width: proxy.size.width * progress)
                     }
                 }
-                .frame(height: 4)
+                .frame(height: 8)
 
                 HStack(spacing: 12) {
                     Image(
@@ -974,7 +1021,7 @@ struct TVFeedScreen: View {
     }
 
     private var sidePanelVisible: Bool {
-        showComments || showAuthor
+        showComments || showAuthor || showMore
     }
 
     private var playbackAccessibilityHint: String {
@@ -1141,6 +1188,10 @@ struct TVFeedScreen: View {
     }
 
     private func handleMenuExit() {
+        if showMore {
+            closeMorePanel()
+            return
+        }
         if showComments {
             blockNavigationReopen()
             withAnimation(.easeInOut(duration: 0.22)) {
@@ -1175,6 +1226,13 @@ struct TVFeedScreen: View {
         model.endAuthorPlayback()
         withAnimation(.easeInOut(duration: 0.22)) {
             showAuthor = false
+        }
+    }
+
+    private func closeMorePanel() {
+        blockNavigationReopen()
+        withAnimation(.easeInOut(duration: 0.22)) {
+            showMore = false
         }
     }
 
@@ -1225,7 +1283,7 @@ struct TVFeedScreen: View {
             pinActionRailFocus(target)
         case .up where target == .author:
             pinActionRailFocus(target)
-        case .down where target == .comments:
+        case .down where target == .more:
             pinActionRailFocus(target)
         default:
             break
@@ -1236,7 +1294,14 @@ struct TVFeedScreen: View {
         guard let target else { return }
         actionRailActive = true
         DispatchQueue.main.async {
-            guard model.controlsVisible, !showComments, !showAuthor else { return }
+            guard
+                model.controlsVisible,
+                !showComments,
+                !showAuthor,
+                !showMore
+            else {
+                return
+            }
             if let current = focused,
                current != .playback,
                current != target {
@@ -1248,7 +1313,7 @@ struct TVFeedScreen: View {
 
     private func isActionRailTarget(_ target: TVFocusTarget) -> Bool {
         switch target {
-        case .author, .like, .collect, .comments:
+        case .author, .like, .collect, .comments, .more:
             return true
         default:
             return false

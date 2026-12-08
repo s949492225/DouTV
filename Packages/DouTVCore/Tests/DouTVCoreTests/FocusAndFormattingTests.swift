@@ -34,7 +34,15 @@ final class FocusAndFormattingTests: XCTestCase {
         XCTAssertNil(router.move(from: .playback, direction: .right))
         XCTAssertNil(router.move(from: .author, direction: .up))
         XCTAssertNil(router.move(from: .author, direction: .right))
-        XCTAssertNil(router.move(from: .comments, direction: .down))
+        XCTAssertEqual(
+            router.move(from: .comments, direction: .down),
+            .more
+        )
+        XCTAssertEqual(
+            router.move(from: .more, direction: .up),
+            .comments
+        )
+        XCTAssertNil(router.move(from: .more, direction: .down))
         XCTAssertNil(router.move(from: .comments, direction: .right))
     }
 

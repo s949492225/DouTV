@@ -2,6 +2,13 @@
 
 The default workflow is change-scoped. A small UI module change must not rebuild and replay the complete 56-test simulator regression.
 
+## Non-negotiable scoped testing rule
+
+- Change only the affected surface, then test only the direct state owner, remote mapping, focus path, and visible UI surface touched by that change.
+- Do not run the complete simulator regression or `tv-unit` for routine incremental fixes, visual polish, copy changes, or a single page/panel adjustment.
+- Use one or a few `-only-testing:` cases when they cover the changed behavior. Run a named scope only when several directly related cases share the same changed interaction contract.
+- A complete regression requires an explicit release-qualification request or a documented change that genuinely spans every presentation layer. Record the reason when that exception is used.
+
 ## Selecting a scope
 
 | Change | Command |

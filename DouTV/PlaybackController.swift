@@ -23,11 +23,13 @@ final class PlaybackController: ObservableObject {
     private var itemStatusObservation: NSKeyValueObservation?
     private var playerTimeControlObservation: NSKeyValueObservation?
     private var loadedFeedItem: FeedItem?
+    private var loadedPlaybackURL: URL?
     private var loadedLiveRoom: DouyinLiveRoom?
     private var holdRestoreRate: Float?
     private var holdWasPlaying = false
     private var reverseHoldTask: Task<Void, Never>?
     private var fixtureBufferingOverride = false
+    private var fixturePlaybackFailure = false
 
     init() {
         player.actionAtItemEnd = .pause
@@ -70,19 +72,25 @@ final class PlaybackController: ObservableObject {
         playerTimeControlObservation?.invalidate()
     }
 
-    func load(_ item: FeedItem, autoplay: Bool = true) {
+    func load(
+        _ item: FeedItem,
+        playbackURL: URL? = nil,
+        autoplay: Bool = true
+    ) {
         loadedItemID = item.id
         loadedFeedItem = item
+        loadedPlaybackURL = playbackURL ?? item.playbackURL
         loadedLiveRoom = nil
         isBehindLive = false
         supportsTimeshift = false
         currentTime = 0
         duration = item.duration
         fixtureBufferingOverride = false
+        fixturePlaybackFailure = false
         isBuffering = false
         playbackError = nil
 
-        guard let url = item.playbackURL else {
+        guard let url = loadedPlaybackURL else {
             player.replaceCurrentItem(with: nil)
             isPlaying = false
             return
@@ -123,10 +131,12 @@ final class PlaybackController: ObservableObject {
     func loadLive(_ room: DouyinLiveRoom, autoplay: Bool = true) {
         loadedItemID = "live_" + room.id
         loadedFeedItem = nil
+        loadedPlaybackURL = nil
         loadedLiveRoom = room
         isBehindLive = false
         supportsTimeshift = false
         fixtureBufferingOverride = false
+        fixturePlaybackFailure = false
         isBuffering = false
         playbackError = nil
         guard let url = room.bestHLS else {
@@ -200,7 +210,7 @@ final class PlaybackController: ObservableObject {
 
     func retryCurrent() {
         if let loadedFeedItem {
-            load(loadedFeedItem)
+            load(loadedFeedItem, playbackURL: loadedPlaybackURL)
         } else if let loadedLiveRoom {
             loadLive(loadedLiveRoom)
         }
@@ -213,6 +223,7 @@ final class PlaybackController: ObservableObject {
 
     func presentSimulatedPlaybackFailureForUITests(_ message: String) {
         fixtureBufferingOverride = false
+        fixturePlaybackFailure = true
         isBuffering = false
         playbackError = message
     }
@@ -221,6 +232,10 @@ final class PlaybackController: ObservableObject {
         itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor [weak self] in
                 guard let self, self.player.currentItem === item else { return }
+                guard !self.fixturePlaybackFailure else {
+                    self.isBuffering = false
+                    return
+                }
                 if item.status == .failed {
                     if self.loadedLiveRoom != nil {
                         self.playbackError = "直播线路暂时无法播放，请重试"
@@ -236,6 +251,10 @@ final class PlaybackController: ObservableObject {
     }
 
     private func updateBufferingState() {
+        guard !fixturePlaybackFailure else {
+            isBuffering = false
+            return
+        }
         guard !fixtureBufferingOverride else {
             isBuffering = true
             return

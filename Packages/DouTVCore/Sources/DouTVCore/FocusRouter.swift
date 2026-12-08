@@ -87,11 +87,13 @@ public struct FocusRouter: Sendable {
 
         case (.comments, .up):
             return .collect
+        case (.comments, .down):
+            return .more
         case (.comments, .left):
             return .playback
 
         case (.more, .up):
-            return .collect
+            return .comments
         case (.more, .left):
             return .playback
 
