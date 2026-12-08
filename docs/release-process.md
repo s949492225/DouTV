@@ -44,3 +44,5 @@ GitHub Release 标题固定为 `DouTV tvOS X.Y.Z (vX.Y.Z)`，同时显示版本�
 - IPA、`SHA256SUMS.txt` 和侧载限制。
 
 工作流也会拒绝没有同名发布分支、版本号不一致、缺少 Release Notes、已存在同名 Release 或资产校验失败的发布。
+
+`CI` 与 `Release IPA` 必须使用同一个固定 Xcode 26.3；runner 默认 Xcode 不具备工程所需的新版 tvOS SDK，不能作为构建基线。
