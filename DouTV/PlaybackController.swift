@@ -30,6 +30,7 @@ final class PlaybackController: ObservableObject {
     private var reverseHoldTask: Task<Void, Never>?
     private var fixtureBufferingOverride = false
     private var fixturePlaybackFailure = false
+    private var loadStartedAt: TimeInterval?
 
     init() {
         player.actionAtItemEnd = .pause
@@ -89,15 +90,18 @@ final class PlaybackController: ObservableObject {
         fixturePlaybackFailure = false
         isBuffering = false
         playbackError = nil
+        loadStartedAt = ProcessInfo.processInfo.systemUptime
 
         guard let url = loadedPlaybackURL else {
             player.replaceCurrentItem(with: nil)
             isPlaying = false
+            loadStartedAt = nil
             return
         }
         if url.host == "example.invalid" {
             player.replaceCurrentItem(with: nil)
             isPlaying = autoplay
+            loadStartedAt = nil
             return
         }
 
@@ -109,7 +113,10 @@ final class PlaybackController: ObservableObject {
             options: ["AVURLAssetHTTPHeaderFieldsKey": Self.mediaHeaders]
         )
         let playerItem = AVPlayerItem(asset: asset)
-        playerItem.preferredForwardBufferDuration = 12
+        // Match the replicated app's first-frame priority: let AVPlayer use
+        // its automatic low-latency target until the item is ready, then
+        // extend the forward buffer for uninterrupted short-video playback.
+        playerItem.preferredForwardBufferDuration = 0
         observeStatus(of: playerItem)
         player.replaceCurrentItem(with: playerItem)
         endObserver = NotificationCenter.default.addObserver(
@@ -139,6 +146,7 @@ final class PlaybackController: ObservableObject {
         fixturePlaybackFailure = false
         isBuffering = false
         playbackError = nil
+        loadStartedAt = nil
         guard let url = room.bestHLS else {
             player.replaceCurrentItem(with: nil)
             isPlaying = false
@@ -250,6 +258,21 @@ final class PlaybackController: ObservableObject {
                     }
                 } else if item.status == .readyToPlay {
                     self.playbackError = nil
+                    if item.preferredForwardBufferDuration != 12 {
+                        item.preferredForwardBufferDuration = 12
+                    }
+                    #if DEBUG
+                    if let startedAt = self.loadStartedAt {
+                        let milliseconds = (
+                            ProcessInfo.processInfo.systemUptime - startedAt
+                        ) * 1_000
+                        print(
+                            "[DouTV] playback-ready " +
+                            "ms=\(Int(milliseconds.rounded()))"
+                        )
+                        self.loadStartedAt = nil
+                    }
+                    #endif
                 }
                 self.updateBufferingState()
             }

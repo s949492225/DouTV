@@ -93,18 +93,11 @@ struct TVFeedScreen: View {
                 transientFeedContent
             }
         }
-        .padding(
-            .trailing,
-            sidePanelVisible
-                ? trailingPanelWidth + TVDesign.trailingPanelScreenInset
-                : 0
-        )
         .focusSection()
         .disabled(sidePanelVisible || model.playback.playbackError != nil)
         .accessibilityHidden(
             sidePanelVisible || model.playback.playbackError != nil
         )
-        .animation(.easeInOut(duration: 0.22), value: sidePanelVisible)
     }
 
     @ViewBuilder

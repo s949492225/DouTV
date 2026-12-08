@@ -117,6 +117,7 @@ final class FeedViewModel: ObservableObject {
     private var cacheScope = "guest"
     private var accountProfileLoading = false
     private var followedLiveLoaded = false
+    private var sessionWarmupTask: Task<Void, Never>?
 
     private struct AuthorPlaybackSnapshot {
         let sequence: FeedSequencer
@@ -130,7 +131,9 @@ final class FeedViewModel: ObservableObject {
         feedStartupCache: FeedStartupCache = FeedStartupCache()
     ) {
         let environment = ProcessInfo.processInfo.environment
-        self.usesFixture = usesFixture ?? (environment["DOUTV_UI_FIXTURE"] == "1")
+        let resolvedUsesFixture = usesFixture
+            ?? (environment["DOUTV_UI_FIXTURE"] == "1")
+        self.usesFixture = resolvedUsesFixture
         self.feedStartupCache = feedStartupCache
         let client = DouyinClient()
         if self.usesFixture {
@@ -146,7 +149,7 @@ final class FeedViewModel: ObservableObject {
         self.playback = PlaybackController()
         self.login = DouyinLoginCoordinator(
             client: client,
-            usesFixture: usesFixture ?? (environment["DOUTV_UI_FIXTURE"] == "1")
+            usesFixture: resolvedUsesFixture
         )
         let defaults = UserDefaults.standard
         let startsMuted = defaults.bool(forKey: "doutv.starts_muted")
@@ -215,6 +218,12 @@ final class FeedViewModel: ObservableObject {
             restoreAccountProfileCache()
         }
         restoreFeedStartupSnapshot()
+        if !resolvedUsesFixture {
+            sessionWarmupTask = Task { [weak client] in
+                guard let client else { return }
+                try? await client.prepare()
+            }
+        }
     }
 
     var current: FeedItem? { sequence.current }
