@@ -250,7 +250,8 @@ final class JavaScriptBridgeTests: XCTestCase {
                 "secUid": "self-sec",
                 "offset": "0",
                 "maxTime": "0",
-                "minTime": "0"
+                "minTime": "0",
+                "dtrait": "dtrait-fixture"
             ],
             requestHandler: { request in
                 XCTAssertEqual(request.method, "GET")
@@ -261,6 +262,15 @@ final class JavaScriptBridgeTests: XCTestCase {
                 )
                 XCTAssertTrue(request.path.contains("user_id=self-uid"))
                 XCTAssertTrue(request.path.contains("source_type=4"))
+                XCTAssertEqual(request.headers["x-tt-argus"], "1")
+                XCTAssertEqual(
+                    request.headers["x-secsdk-csrf-token"],
+                    "DOWNGRADE"
+                )
+                XCTAssertEqual(
+                    request.headers["x-tt-session-dtrait"],
+                    "dtrait-fixture"
+                )
                 return DouyinJSResponse(
                     status: 200,
                     body: fixture,
@@ -305,7 +315,8 @@ final class JavaScriptBridgeTests: XCTestCase {
                 "secUid": "self-sec",
                 "offset": "0",
                 "maxTime": "0",
-                "minTime": "0"
+                "minTime": "0",
+                "dtrait": "dtrait-fixture"
             ],
             requestHandler: { request in
                 XCTAssertTrue(
@@ -315,6 +326,11 @@ final class JavaScriptBridgeTests: XCTestCase {
                 )
                 XCTAssertTrue(request.path.contains("source_type=3"))
                 XCTAssertTrue(request.path.contains("user_id=self-uid"))
+                XCTAssertEqual(request.headers["x-tt-argus"], "1")
+                XCTAssertEqual(
+                    request.headers["x-tt-session-dtrait"],
+                    "dtrait-fixture"
+                )
                 return DouyinJSResponse(
                     status: 200,
                     body: fixture,
@@ -356,13 +372,21 @@ final class JavaScriptBridgeTests: XCTestCase {
         let data = try await engine.run(
             prelude: DouyinScripts.prelude,
             body: DouyinScripts.relatedVideos,
-            arguments: ["id": "7000000000000000000"],
+            arguments: [
+                "id": "7000000000000000000",
+                "dtrait": "dtrait-fixture"
+            ],
             requestHandler: { request in
                 XCTAssertTrue(
                     request.path.hasPrefix("/aweme/v1/web/aweme/related/?")
                 )
                 XCTAssertTrue(
                     request.path.contains("aweme_id=7000000000000000000")
+                )
+                XCTAssertEqual(request.headers["x-tt-argus"], "1")
+                XCTAssertEqual(
+                    request.headers["x-tt-session-dtrait"],
+                    "dtrait-fixture"
                 )
                 return DouyinJSResponse(
                     status: 200,
@@ -377,6 +401,66 @@ final class JavaScriptBridgeTests: XCTestCase {
         XCTAssertEqual(page.items.first?.id, "7000000000000000777")
         XCTAssertEqual(page.items.first?.author.name, "相关作者")
         XCTAssertEqual(page.items.first?.playbackURL?.absoluteString, "https://cdn.example/related.mp4")
+    }
+
+    func testRelatedVideosScriptUsesAlternateEndpointAfterEmptyResponse() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "aweme_list": [{
+            "aweme_id": "7000000000000000778",
+            "desc": "备选相关推荐",
+            "video": {
+              "width": 1080,
+              "height": 1920,
+              "duration": 12000,
+              "play_addr": {"url_list": ["https://cdn.example/related-alt.mp4"]}
+            },
+            "author": {"nickname": "备选作者", "sec_uid": "related-alt-sec"}
+          }]
+        }
+        """#
+
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.relatedVideos,
+            arguments: ["id": "7000000000000000000"],
+            requestHandler: { request in
+                if request.path.hasPrefix("/aweme/v1/web/aweme/related/?") {
+                    return DouyinJSResponse(
+                        status: 200,
+                        body: "",
+                        url: "https://www.douyin.com" + request.path,
+                        headers: ""
+                    )
+                }
+                XCTAssertTrue(
+                    request.path.hasPrefix(
+                        "/aweme/v1/web/related/recommend/?"
+                    )
+                )
+                XCTAssertTrue(
+                    request.path.contains(
+                        "related_aweme_id=7000000000000000000"
+                    )
+                )
+                return DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let page = try JSONDecoder().decode(FeedPage.self, from: data)
+
+        XCTAssertEqual(page.status, 200)
+        XCTAssertEqual(page.items.first?.id, "7000000000000000778")
+        XCTAssertEqual(
+            page.items.first?.playbackURL?.absoluteString,
+            "https://cdn.example/related-alt.mp4"
+        )
     }
 
     func testCollectionTopicScriptMapsSeriesAndMusic() async throws {
@@ -416,9 +500,18 @@ final class JavaScriptBridgeTests: XCTestCase {
             let data = try await engine.run(
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.collectionTopics,
-                arguments: ["kind": kind.rawValue, "cursor": "0"],
+                arguments: [
+                    "kind": kind.rawValue,
+                    "cursor": "0",
+                    "dtrait": "dtrait-fixture"
+                ],
                 requestHandler: { request in
                     XCTAssertEqual(request.method, "GET")
+                    XCTAssertEqual(request.headers["x-tt-argus"], "1")
+                    XCTAssertEqual(
+                        request.headers["x-tt-session-dtrait"],
+                        "dtrait-fixture"
+                    )
                     return DouyinJSResponse(
                         status: 200,
                         body: fixture,
@@ -468,13 +561,19 @@ final class JavaScriptBridgeTests: XCTestCase {
             arguments: [
                 "kind": DouyinCollectionKind.series.rawValue,
                 "topicID": "series-1",
-                "cursor": "0"
+                "cursor": "0",
+                "dtrait": "dtrait-fixture"
             ],
             requestHandler: { request in
                 XCTAssertTrue(
                     request.path.hasPrefix("/aweme/v1/web/series/aweme/?")
                 )
                 XCTAssertTrue(request.path.contains("series_id=series-1"))
+                XCTAssertEqual(request.headers["x-tt-argus"], "1")
+                XCTAssertEqual(
+                    request.headers["x-tt-session-dtrait"],
+                    "dtrait-fixture"
+                )
                 return DouyinJSResponse(
                     status: 200,
                     body: fixture,
@@ -1193,6 +1292,53 @@ final class JavaScriptBridgeTests: XCTestCase {
         )
     }
 
+    func testPersistedFeedSessionSkipsBootstrapDocumentRequests() async throws {
+        let suite = "JavaScriptBridgeTests.fast-session.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let cookies = DouyinCookieStore(defaults: defaults)
+        cookies.set("ttwid", "persisted-ttwid")
+        cookies.set("webid", "123456789")
+        cookies.set("msToken", String(repeating: "m", count: 107))
+        cookies.set("s_v_web_id", DouyinRandom.verifyFingerprint())
+        cookies.set("UIFID_TEMP", String(repeating: "a", count: 160))
+
+        RecordingURLProtocol.reset()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [RecordingURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = DouyinClient(
+            session: session,
+            sessionCookies: cookies
+        )
+
+        try await client.prepare()
+
+        XCTAssertEqual(RecordingURLProtocol.requestCount, 0)
+    }
+
+    func testFailedBootstrapRecordsPathOnlyLatencyMetrics() async throws {
+        let suite = "JavaScriptBridgeTests.metrics.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        RecordingURLProtocol.reset()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [RecordingURLProtocol.self]
+        let client = DouyinClient(
+            session: URLSession(configuration: configuration),
+            sessionCookies: DouyinCookieStore(defaults: defaults)
+        )
+
+        try await client.prepare()
+
+        XCTAssertFalse(client.requestLatencies.isEmpty)
+        XCTAssertTrue(
+            client.requestLatencies.allSatisfy {
+                $0.path.hasPrefix("/") && !$0.path.contains("?")
+            }
+        )
+    }
+
     func testLiveRecommendationFeedWhenEnabled() async throws {
         guard ProcessInfo.processInfo.environment["DOUTV_LIVE_TEST"] == "1" else {
             throw XCTSkip("Set DOUTV_LIVE_TEST=1 to run the live Douyin integration test")
@@ -1299,7 +1445,12 @@ final class JavaScriptBridgeTests: XCTestCase {
         guard ProcessInfo.processInfo.environment["DOUTV_LIVE_TEST"] == "1" else {
             throw XCTSkip("Set DOUTV_LIVE_TEST=1 to run the live Douyin integration test")
         }
-        let client = DouyinClient()
+        let suite = "JavaScriptBridgeTests.live-login.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = DouyinClient(
+            sessionCookies: DouyinCookieStore(defaults: defaults)
+        )
         let login = DouyinLoginCoordinator(client: client)
 
         await login.start()
@@ -1341,4 +1492,41 @@ final class JavaScriptBridgeTests: XCTestCase {
         XCTAssertTrue(body.contains("#EXTM3U"), "Live HLS manifest was not returned")
     }
 
+}
+
+private final class RecordingURLProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    private static var count = 0
+
+    static var requestCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+
+    static func reset() {
+        lock.lock()
+        count = 0
+        lock.unlock()
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        true
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        Self.lock.lock()
+        Self.count += 1
+        Self.lock.unlock()
+        client?.urlProtocol(
+            self,
+            didFailWithError: URLError(.badServerResponse)
+        )
+    }
+
+    override func stopLoading() {}
 }

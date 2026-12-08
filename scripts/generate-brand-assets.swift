@@ -1,5 +1,8 @@
 #!/usr/bin/env swift
 
+// Legacy pre-v0.2.13 TV artwork generator. Use generate-doutv-app-icon.swift
+// for the current Douyin-note + tv layered app icon.
+
 import AppKit
 import CoreGraphics
 import Foundation

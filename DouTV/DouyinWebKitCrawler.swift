@@ -50,6 +50,10 @@ final class DouyinWebKitCrawler {
     private var idleReleaseTask: Task<Void, Never>?
     private var isReadLeaseHeld = false
     private var readWaiters: [CheckedContinuation<Void, Never>] = []
+    private let browserChallengeCookieNames: Set<String> = [
+        "__ac_nonce",
+        "__ac_signature"
+    ]
 
     private init() {}
 
@@ -63,7 +67,11 @@ final class DouyinWebKitCrawler {
             cookies: cookies,
             prelude: DouyinScripts.prelude,
             body: DouyinScripts.authorPosts,
-            arguments: ["secUid": secUid, "cursor": cursor]
+            arguments: [
+                "secUid": secUid,
+                "cursor": cursor,
+                "dtrait": DYDtrait.session
+            ]
         )
         let page = try JSONDecoder().decode(FeedPage.self, from: data)
         return page
@@ -81,12 +89,28 @@ final class DouyinWebKitCrawler {
         defer { releaseReadLease() }
         try Task.checkCancellation()
         do {
-            try await prepare(
-                pageURL: pageURL,
-                cookies: cookies,
-                reuseCurrentPage: reuseCurrentPage
-            )
-            let data = try await run(
+            do {
+                try await prepare(
+                    pageURL: pageURL,
+                    cookies: cookies,
+                    reuseCurrentPage: reuseCurrentPage
+                )
+            } catch let error as DouyinWebKitCrawlerError
+                where shouldRetryOnHomepage(
+                    error,
+                    requestedPageURL: pageURL
+                ) {
+                await clearBrowserCookies()
+                releaseCachedPage()
+                try await Task.sleep(for: .milliseconds(650))
+                try Task.checkCancellation()
+                try await prepare(
+                    pageURL: DouyinQueryBuilder.host + "/",
+                    cookies: cookies,
+                    reuseCurrentPage: false
+                )
+            }
+            let data = try await runWithTransientRetry(
                 prelude: prelude,
                 body: body,
                 arguments: arguments
@@ -98,6 +122,57 @@ final class DouyinWebKitCrawler {
             scheduleIdleRelease()
             throw error
         }
+    }
+
+    private func runWithTransientRetry(
+        prelude: String,
+        body: String,
+        arguments: [String: String]
+    ) async throws -> Data {
+        var lastData: Data?
+        for attempt in 0..<3 {
+            let data = try await run(
+                prelude: prelude,
+                body: body,
+                arguments: arguments
+            )
+            lastData = data
+            if attempt == 0, transientFailure(in: data) {
+                try await Task.sleep(for: .milliseconds(600))
+                continue
+            }
+            if attempt == 1, transientFailure(in: data) {
+                try await Task.sleep(for: .milliseconds(1_200))
+                continue
+            }
+            return data
+        }
+        return lastData ?? Data()
+    }
+
+    private func transientFailure(in data: Data) -> Bool {
+        guard
+            let object = try? JSONSerialization.jsonObject(with: data)
+                as? [String: Any],
+            let status = object["status"] as? NSNumber
+        else {
+            return false
+        }
+        return status.intValue < 0
+    }
+
+    private func shouldRetryOnHomepage(
+        _ error: DouyinWebKitCrawlerError,
+        requestedPageURL: String
+    ) -> Bool {
+        guard
+            case .navigation(let reason) = error,
+            reason.contains("验证码"),
+            requestedPageURL != DouyinQueryBuilder.host + "/"
+        else {
+            return false
+        }
+        return true
     }
 
     func probePage() async -> String {
@@ -214,7 +289,9 @@ final class DouyinWebKitCrawler {
         let object = initialize(
             allocated,
             NSSelectorFromString("initWithFrame:configuration:"),
-            CGRect(x: 0, y: 0, width: 390, height: 844),
+            // Match DouDuo's signed desktop page environment. The view remains
+            // hidden and non-interactive; only the page security SDK uses it.
+            CGRect(x: 0, y: 0, width: 1_200, height: 800),
             configuration
         )
         guard let view = object as? UIView else {
@@ -273,7 +350,7 @@ final class DouyinWebKitCrawler {
     }
 
     private func scheduleIdleRelease(
-        after delay: Duration = .seconds(20)
+        after delay: Duration = .seconds(120)
     ) {
         idleReleaseTask?.cancel()
         idleReleaseTask = Task { @MainActor [weak self] in
@@ -364,9 +441,10 @@ final class DouyinWebKitCrawler {
                 continue
             }
             let xhrHooked = (object["xhrHooked"] as? NSNumber)?.boolValue == true
-            let fetchHooked = (object["fetchHooked"] as? NSNumber)?.boolValue == true
             let crawlerReady = (object["crawler"] as? NSNumber)?.boolValue == true
-            if crawlerReady, xhrHooked || fetchHooked {
+            // The bundled bridge sends reads through XMLHttpRequest. Waiting
+            // only for fetch can hand back a page whose XHR calls are unsigned.
+            if crawlerReady, xhrHooked {
                 return
             }
             try await Task.sleep(for: .milliseconds(250))
@@ -470,7 +548,9 @@ final class DouyinWebKitCrawler {
 
     private func syncCookies(_ cookies: DouyinCookieStore) async {
         guard let store = cookieStoreObject() else { return }
-        for (name, value) in cookies.values where !value.isEmpty {
+        for (name, value) in cookies.values
+            where !value.isEmpty
+                && !browserChallengeCookieNames.contains(name) {
             guard let cookie = HTTPCookie(properties: [
                 .domain: ".douyin.com",
                 .path: "/",
@@ -482,6 +562,13 @@ final class DouyinWebKitCrawler {
                 continue
             }
             await setCookie(cookie, on: store)
+        }
+    }
+
+    private func clearBrowserCookies() async {
+        guard let store = cookieStoreObject() else { return }
+        for cookie in await allCookies(from: store) {
+            await deleteCookie(cookie, on: store)
         }
     }
 
@@ -523,6 +610,34 @@ final class DouyinWebKitCrawler {
             setCookie(
                 store,
                 NSSelectorFromString("setCookie:completionHandler:"),
+                cookie,
+                completion
+            )
+        }
+    }
+
+    private func deleteCookie(_ cookie: HTTPCookie, on store: AnyObject) async {
+        guard let messageSend = dlsym(
+            UnsafeMutableRawPointer(bitPattern: -2),
+            "objc_msgSend"
+        ) else {
+            return
+        }
+        typealias Completion = @convention(block) () -> Void
+        typealias DeleteCookie = @convention(c) (
+            AnyObject,
+            Selector,
+            HTTPCookie,
+            Completion
+        ) -> Void
+        let deleteCookie = unsafeBitCast(messageSend, to: DeleteCookie.self)
+        await withCheckedContinuation { continuation in
+            let completion: Completion = {
+                continuation.resume()
+            }
+            deleteCookie(
+                store,
+                NSSelectorFromString("deleteCookie:completionHandler:"),
                 cookie,
                 completion
             )

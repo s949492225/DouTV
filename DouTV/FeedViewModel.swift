@@ -20,6 +20,7 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var sequence = FeedSequencer()
     @Published private(set) var playerState = PlayerState()
     @Published private(set) var loading = false
+    @Published private(set) var refreshing = false
     @Published private(set) var initialLoadFinished = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var liked: Set<String> = []
@@ -75,6 +76,7 @@ final class FeedViewModel: ObservableObject {
     let login: DouyinLoginCoordinator
 
     private let usesFixture: Bool
+    private let feedStartupCache: FeedStartupCache
     private var cancellables = Set<AnyCancellable>()
     private var started = false
     private var hideControlsTask: Task<Void, Never>?
@@ -102,9 +104,13 @@ final class FeedViewModel: ObservableObject {
         let wasPlaying: Bool
     }
 
-    init(usesFixture: Bool? = nil) {
+    init(
+        usesFixture: Bool? = nil,
+        feedStartupCache: FeedStartupCache = FeedStartupCache()
+    ) {
         let environment = ProcessInfo.processInfo.environment
         self.usesFixture = usesFixture ?? (environment["DOUTV_UI_FIXTURE"] == "1")
+        self.feedStartupCache = feedStartupCache
         let client = DouyinClient()
         if self.usesFixture {
             client.sessionCookies.clear()
@@ -137,6 +143,7 @@ final class FeedViewModel: ObservableObject {
                 if nextScope != self.cacheScope {
                     self.clearProfileLibraryState(removeCache: false)
                     self.removeAccountProfileCache(scope: self.cacheScope)
+                    self.feedStartupCache.remove(scope: self.cacheScope)
                     self.cacheScope = nextScope
                 }
                 self.isLoggedIn = value
@@ -165,6 +172,7 @@ final class FeedViewModel: ObservableObject {
             restoreLibraryCache()
             restoreAccountProfileCache()
         }
+        restoreFeedStartupSnapshot()
     }
 
     var current: FeedItem? { sequence.current }
@@ -204,9 +212,12 @@ final class FeedViewModel: ObservableObject {
             return
         }
 
-        await loadRemoteFeed(isRefresh: false)
         if client.isLoggedIn {
-            await loadAccountProfile()
+            async let feed: Void = loadRemoteFeed(isRefresh: false)
+            async let profile: Void = loadAccountProfile()
+            _ = await (feed, profile)
+        } else {
+            await loadRemoteFeed(isRefresh: false)
         }
     }
 
@@ -221,28 +232,46 @@ final class FeedViewModel: ObservableObject {
     }
 
     func refresh() async {
-        guard !loading else { return }
+        guard !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
         selectedChannel = .recommended
         channelMessage = nil
         if usesFixture {
+            try? await Task.sleep(for: .milliseconds(1_600))
             applyInitialItems(TVDemoData.items)
             showToast("推荐已刷新")
             return
         }
+        while loading, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard !Task.isCancelled else { return }
         await loadRemoteFeed(isRefresh: true)
+    }
+
+    func refreshCurrentPlaybackPage() async {
+        guard selectedChannel == .following else {
+            await refresh()
+            return
+        }
+        guard !refreshing, !channelLoading else { return }
+        refreshing = true
+        defer { refreshing = false }
+        await loadFollowing(reset: true)
+        if channelMessage == nil {
+            showToast("关注流已刷新")
+        }
     }
 
     func reloadAfterLoginIfNeeded() async {
         client.refreshAuthState()
         guard client.isLoggedIn else { return }
         await client.reload()
-        if selectedChannel == .following {
-            await loadFollowing(reset: true)
-        } else {
-            await refresh()
-        }
-        await loadProfileLibraries(force: true)
-        await loadAccountProfile()
+        async let feed: Void = reloadFeedAfterLogin()
+        async let libraries: Void = loadProfileLibraries(force: true)
+        async let profile: Void = loadAccountProfile()
+        _ = await (feed, libraries, profile)
     }
 
     func logout() {
@@ -252,6 +281,7 @@ final class FeedViewModel: ObservableObject {
         accountProfile = nil
         removeLibraryCache(scope: previousScope)
         removeAccountProfileCache(scope: previousScope)
+        feedStartupCache.remove(scope: previousScope)
         cacheScope = client.sessionCookies.accountCacheScope
         showToast("已退出抖音")
         Task {
@@ -275,6 +305,7 @@ final class FeedViewModel: ObservableObject {
                 sequence = recommendationSequence
                 if let item = sequence.current {
                     loadPlayback(item)
+                    rememberFeedStartupSnapshot()
                 }
             } else if current == nil {
                 Task { await refresh() }
@@ -323,6 +354,7 @@ final class FeedViewModel: ObservableObject {
         loadPlayback(item)
         persistLikeState()
         revealControls()
+        rememberFeedStartupSnapshot()
         guard authorPlaybackContext == nil else { return }
         Task {
             if sequence.needsMore {
@@ -341,6 +373,7 @@ final class FeedViewModel: ObservableObject {
         sequence = next
         loadPlayback(item)
         revealControls()
+        rememberFeedStartupSnapshot()
     }
 
     func fetchAuthorWorks(
@@ -1055,8 +1088,23 @@ final class FeedViewModel: ObservableObject {
         if !force {
             restoreLibraryCache()
         }
-        for kind in DouyinLibraryKind.allCases {
-            await loadLibrary(kind, reset: true)
+        let kinds = DouyinLibraryKind.allCases
+        var nextKind = 0
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<min(3, kinds.count) {
+                let kind = kinds[nextKind]
+                nextKind += 1
+                group.addTask { @MainActor [weak self] in
+                    await self?.loadLibrary(kind, reset: true)
+                }
+            }
+            while await group.next() != nil, nextKind < kinds.count {
+                let kind = kinds[nextKind]
+                nextKind += 1
+                group.addTask { @MainActor [weak self] in
+                    await self?.loadLibrary(kind, reset: true)
+                }
+            }
         }
     }
 
@@ -1487,9 +1535,15 @@ final class FeedViewModel: ObservableObject {
                 next.append(items)
                 sequence = next
             }
+            rememberFeedStartupSnapshot()
             if isRefresh { showToast("推荐已刷新") }
         } catch {
-            errorMessage = error.localizedDescription
+            if sequence.current == nil {
+                errorMessage = error.localizedDescription
+            } else {
+                errorMessage = nil
+                showToast("推荐刷新失败，继续显示最近内容")
+            }
         }
     }
 
@@ -1502,8 +1556,17 @@ final class FeedViewModel: ObservableObject {
             var next = sequence
             next.append(page.items)
             sequence = next
+            rememberFeedStartupSnapshot()
         } catch {
             showToast("下一条推荐加载失败")
+        }
+    }
+
+    private func reloadFeedAfterLogin() async {
+        if selectedChannel == .following {
+            await loadFollowing(reset: true)
+        } else {
+            await refresh()
         }
     }
 
@@ -1519,6 +1582,45 @@ final class FeedViewModel: ObservableObject {
         }
         loadPlayback(item)
         revealControls()
+    }
+
+    private func restoreFeedStartupSnapshot() {
+        guard
+            !usesFixture,
+            selectedChannel == .recommended,
+            current == nil,
+            let snapshot = feedStartupCache.load(scope: cacheScope),
+            let restored = snapshot.sequence
+        else {
+            return
+        }
+        sequence = restored
+        liked = Set(restored.items.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
+        collected = Set(restored.items.filter { ($0.isCollect ?? 0) == 1 }.map(\.id))
+        initialLoadFinished = true
+        if let item = restored.current {
+            loadPlayback(item)
+            revealControls()
+        }
+    }
+
+    private func rememberFeedStartupSnapshot() {
+        guard
+            !usesFixture,
+            selectedChannel == .recommended,
+            authorPlaybackContext == nil,
+            let current
+        else {
+            return
+        }
+        feedStartupCache.saveInBackground(
+            FeedStartupSnapshot(
+                items: sequence.items,
+                currentID: current.id,
+                cachedAt: Date()
+            ),
+            scope: cacheScope
+        )
     }
 
     private func persistLikeState() {

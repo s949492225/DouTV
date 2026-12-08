@@ -115,7 +115,9 @@ struct TVFeedScreen: View {
             channelMessageView(message)
         }
 
-        if model.channelLoading {
+        if model.refreshing {
+            refreshStatusBadge
+        } else if model.channelLoading {
             channelLoadingBadge
         }
     }
@@ -237,7 +239,9 @@ struct TVFeedScreen: View {
             requestFeedFocus()
         }
         .onPlayPauseCommand {
-            model.togglePlayback()
+            Task {
+                await model.refreshCurrentPlaybackPage()
+            }
         }
         .onChange(of: focused) { _, target in
             if let target, isActionRailTarget(target) {
@@ -762,6 +766,30 @@ struct TVFeedScreen: View {
         .accessibilityIdentifier("doutv.channel.loading")
     }
 
+    private var refreshStatusBadge: some View {
+        VStack {
+            HStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在刷新视频")
+            }
+            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
+            .tvFrostedPanel(
+                shape: AnyShape(Capsule()),
+                elevated: true
+            )
+            .padding(.top, TVDesign.topInset)
+            Spacer()
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("正在刷新视频")
+        .accessibilityIdentifier("doutv.refresh.status")
+    }
+
     private var isLiked: Bool {
         model.current.map { model.liked.contains($0.id) } ?? false
     }
@@ -775,7 +803,7 @@ struct TVFeedScreen: View {
     }
 
     private var playbackAccessibilityHint: String {
-        "上下切换视频，左右轻按快退快进 10 秒，长按倍速快退快进；按选择键打开右侧操作栏"
+        "上下切换视频，左右轻按快退快进 10 秒，长按倍速快退快进；按选择键打开右侧操作栏，按播放暂停键刷新当前视频"
     }
 
     private func restorePlaybackFocus() {

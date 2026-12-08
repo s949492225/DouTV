@@ -85,6 +85,54 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertNotEqual(first, store.accountCacheScope)
     }
 
+    func testSessionCookiesPersistAcrossStoreInstancesAndClear() {
+        let suite = "FeedViewModelTests.persisted-session.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let first = DouyinCookieStore(defaults: defaults)
+        first.set("sessionid", "persisted-session")
+        first.set("uid_tt", "persisted-account")
+
+        let restored = DouyinCookieStore(defaults: defaults)
+        XCTAssertTrue(restored.isLoggedIn)
+        XCTAssertEqual(restored.value("sessionid"), "persisted-session")
+        XCTAssertEqual(restored.accountCacheScope, first.accountCacheScope)
+
+        restored.clear()
+        XCTAssertFalse(DouyinCookieStore(defaults: defaults).isLoggedIn)
+    }
+
+    func testFeedStartupCacheIsScopedAndRejectsExpiredSnapshots() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FeedStartupCacheTests.\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = FeedStartupCache(directory: directory)
+        let now = Date()
+        let item = TVDemoData.items[0]
+        let snapshot = FeedStartupSnapshot(
+            items: [item],
+            currentID: item.id,
+            cachedAt: now
+        )
+
+        cache.saveInBackground(snapshot, scope: "account-a")
+
+        var restored: FeedStartupSnapshot?
+        for _ in 0..<20 where restored == nil {
+            try await Task.sleep(for: .milliseconds(25))
+            restored = cache.load(scope: "account-a", now: now)
+        }
+        XCTAssertEqual(restored, snapshot)
+        XCTAssertNil(cache.load(scope: "account-b", now: now))
+        XCTAssertNil(
+            cache.load(
+                scope: "account-a",
+                now: now.addingTimeInterval(FeedStartupCache.maximumAge + 1)
+            )
+        )
+    }
+
     @MainActor
     func testWebKitRelationListsWhenEnabled() async throws {
         guard ProcessInfo.processInfo.environment["DOUTV_WEBKIT_TEST"] == "1" else {
@@ -111,7 +159,8 @@ final class FeedViewModelTests: XCTestCase {
                     "secUid": secUid,
                     "offset": "0",
                     "maxTime": "0",
-                    "minTime": "0"
+                    "minTime": "0",
+                    "dtrait": DYDtrait.session
                 ],
                 reuseCurrentPage: true
             )
@@ -128,6 +177,130 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testLiveAuthenticatedReadEndpointsWhenEnabled() async throws {
+        guard
+            ProcessInfo.processInfo.environment["DOUTV_LIVE_TEST"] == "1",
+            ProcessInfo.processInfo.environment["DOUTV_AUTHENTICATED_TEST"] == "1"
+        else {
+            throw XCTSkip("Set DOUTV_LIVE_TEST=1 and DOUTV_AUTHENTICATED_TEST=1")
+        }
+        let client = DouyinClient()
+        guard client.isLoggedIn else {
+            throw XCTSkip("A real persisted Douyin session is required")
+        }
+
+        let feed = try await timedLiveRead("feed") {
+            try await client.fetchFeed()
+        }
+        let item = try XCTUnwrap(feed.items.first)
+        let profile = try await timedLiveRead("account.profile") {
+            try await client.fetchSelfProfile()
+        }
+        let following = try await timedLiveRead("following.feed") {
+            try await client.fetchFollowing()
+        }
+        XCTAssertEqual(following.status, 200)
+        _ = try await timedLiveRead("notices") {
+            try await client.fetchNotices()
+        }
+
+        for kind in FeedRelationKind.allCases {
+            do {
+                _ = try await timedLiveRead("relation.\(kind.rawValue)") {
+                    try await client.fetchRelationUsers(
+                        kind,
+                        uid: profile.uid,
+                        secUid: profile.secUid,
+                        cursor: FeedRelationCursor()
+                    )
+                }
+            } catch {
+                print(
+                    "TV_API_FAIL operation=relation.\(kind.rawValue) " +
+                    "reason=\(error.localizedDescription)"
+                )
+            }
+        }
+        for kind in DouyinLibraryKind.allCases {
+            do {
+                _ = try await timedLiveRead("library.\(kind.rawValue)") {
+                    try await client.fetchLibraryPage(kind)
+                }
+            } catch {
+                print(
+                    "TV_API_FAIL operation=library.\(kind.rawValue) " +
+                    "reason=\(error.localizedDescription)"
+                )
+            }
+        }
+        for kind in DouyinCollectionKind.allCases {
+            do {
+                let page = try await timedLiveRead("collection.\(kind.rawValue)") {
+                    try await client.fetchCollectionTopics(kind)
+                }
+                if let topic = page.items.first {
+                    _ = try await timedLiveRead("collection.\(kind.rawValue).videos") {
+                        try await client.fetchCollectionVideos(
+                            kind,
+                            topicID: topic.id
+                        )
+                    }
+                }
+            } catch {
+                print(
+                    "TV_API_FAIL operation=collection.\(kind.rawValue) " +
+                    "reason=\(error.localizedDescription)"
+                )
+            }
+        }
+
+        _ = try await timedLiveRead("comments") {
+            try await client.fetchComments(item)
+        }
+        _ = try await timedLiveRead("search") {
+            try await client.search("城市夜景")
+        }
+        do {
+            let detail = try await timedLiveRead("video.detail") {
+                try await client.fetchVideoDetail(id: item.id)
+            }
+            XCTAssertEqual(detail.id, item.id)
+        } catch {
+            print("TV_API_FAIL operation=video.detail reason=\(error.localizedDescription)")
+        }
+        do {
+            _ = try await timedLiveRead("video.related") {
+                try await client.fetchRelatedVideos(for: item)
+            }
+        } catch {
+            print("TV_API_FAIL operation=video.related reason=\(error.localizedDescription)")
+        }
+        if let secUid = item.author.secUid {
+            do {
+                _ = try await timedLiveRead("author.profile") {
+                    try await client.fetchAuthorProfile(secUid: secUid)
+                }
+            } catch {
+                print("TV_API_FAIL operation=author.profile reason=\(error.localizedDescription)")
+            }
+            do {
+                _ = try await timedLiveRead("author.posts") {
+                    try await client.fetchAuthorPosts(secUid: secUid)
+                }
+            } catch {
+                print("TV_API_FAIL operation=author.posts reason=\(error.localizedDescription)")
+            }
+        }
+
+        for metric in client.requestLatencies {
+            print(
+                "TV_API_METRIC path=\(metric.path) status=\(metric.statusCode ?? -1) " +
+                "ms=\(String(format: "%.1f", metric.milliseconds))"
+            )
+        }
+    }
+
+    @MainActor
     func testWebKitFallbackCoversReadEndpointsWhenEnabled() async throws {
         guard ProcessInfo.processInfo.environment["DOUTV_WEBKIT_TEST"] == "1" else {
             throw XCTSkip("Set DOUTV_WEBKIT_TEST=1 to run the tvOS WebKit test")
@@ -136,9 +309,9 @@ final class FeedViewModelTests: XCTestCase {
 
         let client = DouyinClient()
         let secUid = "MS4wLjABAAAAv2Jr7Ngl7lQMjp4fw0AxtXkaHOgI_UL8aBJGGDSaU1g"
-        let authorPosts = try await client.fetchAuthorPosts(
-            secUid: secUid
-        )
+        let authorPosts = try await timedRead("author.posts") {
+            try await client.fetchAuthorPosts(secUid: secUid)
+        }
         XCTAssertEqual(authorPosts.status, 200)
         XCTAssertFalse(authorPosts.items.isEmpty)
         print(
@@ -175,61 +348,86 @@ final class FeedViewModelTests: XCTestCase {
             }
         }
 
-        DouyinWebKitCrawler.shared.releaseCachedPage()
-        try await Task.sleep(for: .milliseconds(800))
-
         let cookies = client.sessionCookies
-        let feedData = try await DouyinWebKitCrawler.shared.runRead(
-            pageURL: DouyinQueryBuilder.host + "/jingxuan",
-            cookies: cookies,
-            prelude: DouyinScripts.prelude,
-            body: DouyinScripts.feed,
-            arguments: ["refresh": "1", "pull": "0"]
-        )
+        let feedData = try await timedRead("feed.webkit") {
+            try await DouyinWebKitCrawler.shared.runRead(
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                cookies: cookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.feed,
+                arguments: ["refresh": "1", "pull": "0"]
+            )
+        }
         let feed = try JSONDecoder().decode(FeedPage.self, from: feedData)
         XCTAssertEqual(feed.status, 200)
         XCTAssertFalse(feed.items.isEmpty)
 
         let item = try XCTUnwrap(feed.items.first)
-        let commentsData = try await DouyinWebKitCrawler.shared.runRead(
-            pageURL: DouyinQueryBuilder.host + "/jingxuan",
-            cookies: cookies,
-            prelude: DouyinScripts.prelude,
-            body: DouyinScripts.comments,
-            arguments: ["id": item.id, "cursor": "0"]
-        )
+        let commentsData = try await timedRead("comments.webkit") {
+            try await DouyinWebKitCrawler.shared.runRead(
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                cookies: cookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.comments,
+                arguments: ["id": item.id, "cursor": "0"]
+            )
+        }
         let comments = try JSONDecoder().decode(CommentPage.self, from: commentsData)
         XCTAssertEqual(comments.status, 200)
 
-        let searchData = try await DouyinWebKitCrawler.shared.runRead(
-            pageURL: DouyinQueryBuilder.host + "/jingxuan",
-            cookies: cookies,
-            prelude: DouyinScripts.prelude,
-            body: DouyinScripts.search,
-            arguments: ["keyword": "城市", "cursor": "0"]
-        )
+        let searchData = try await timedRead("search.webkit") {
+            try await DouyinWebKitCrawler.shared.runRead(
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                cookies: cookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.search,
+                arguments: ["keyword": "城市", "cursor": "0"]
+            )
+        }
         let search = try JSONDecoder().decode(DouyinSearchPage.self, from: searchData)
         XCTAssertEqual(search.status, 200)
+
+        if client.isLoggedIn {
+            let videoDetail = try await timedRead("video.detail.webkit-fallback") {
+                try await client.fetchVideoDetail(id: item.id)
+            }
+            XCTAssertEqual(videoDetail.id, item.id)
+        } else {
+            print(
+                "WEBKIT_LATENCY operation=video.detail.webkit-fallback " +
+                "status=skipped reason=signed-out-session"
+            )
+        }
+
+        let related = try await timedRead("video.related.webkit-fallback") {
+            try await client.fetchRelatedVideos(for: item)
+        }
+        XCTAssertEqual(related.status, 200)
 
         if cookies.isLoggedIn {
             DouyinWebKitCrawler.shared.releaseCachedPage()
             try await Task.sleep(for: .milliseconds(800))
-            let selfProfile = try await client.fetchSelfProfile()
+            let selfProfile = try await timedRead("account.profile") {
+                try await client.fetchSelfProfile()
+            }
             for kind in FeedRelationKind.allCases {
-                let relationData = try await DouyinWebKitCrawler.shared.runRead(
-                    pageURL: DouyinQueryBuilder.host + "/user/" + selfProfile.secUid,
-                    cookies: cookies,
-                    prelude: DouyinScripts.prelude,
-                    body: DouyinScripts.relations,
-                    arguments: [
-                        "kind": kind.rawValue,
-                        "uid": selfProfile.uid,
-                        "secUid": selfProfile.secUid,
-                        "offset": "0",
-                        "maxTime": "0",
-                        "minTime": "0"
-                    ]
-                )
+                let relationData = try await timedRead("relation.\(kind.rawValue)") {
+                    try await DouyinWebKitCrawler.shared.runRead(
+                    pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                        cookies: cookies,
+                        prelude: DouyinScripts.prelude,
+                        body: DouyinScripts.relations,
+                        arguments: [
+                            "kind": kind.rawValue,
+                            "uid": selfProfile.uid,
+                            "secUid": selfProfile.secUid,
+                            "offset": "0",
+                            "maxTime": "0",
+                            "minTime": "0",
+                            "dtrait": DYDtrait.session
+                        ]
+                    )
+                }
                 let relation = try JSONDecoder().decode(
                     FeedRelationPage.self,
                     from: relationData
@@ -249,13 +447,15 @@ final class FeedViewModelTests: XCTestCase {
         DouyinWebKitCrawler.shared.releaseCachedPage()
         try await Task.sleep(for: .milliseconds(800))
 
-        let liveData = try await DouyinWebKitCrawler.shared.runRead(
-            pageURL: "https://live.douyin.com/",
-            cookies: cookies,
-            prelude: DouyinScripts.prelude,
-            body: DouyinScripts.live,
-            arguments: ["maxtime": "0"]
-        )
+        let liveData = try await timedRead("live.webkit") {
+            try await DouyinWebKitCrawler.shared.runRead(
+                pageURL: "https://live.douyin.com/",
+                cookies: cookies,
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.live,
+                arguments: ["maxtime": "0"]
+            )
+        }
         let live = try JSONDecoder().decode(DouyinLivePage.self, from: liveData)
         XCTAssertEqual(live.status, 200)
         XCTAssertFalse(live.items.isEmpty)
@@ -274,6 +474,36 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    private func timedRead<T>(
+        _ operation: String,
+        _ body: () async throws -> T
+    ) async rethrows -> T {
+        let startedAt = Date()
+        defer {
+            print(
+                "WEBKIT_LATENCY operation=\(operation) " +
+                "ms=\(String(format: "%.1f", Date().timeIntervalSince(startedAt) * 1_000))"
+            )
+        }
+        return try await body()
+    }
+
+    @MainActor
+    private func timedLiveRead<T>(
+        _ operation: String,
+        _ body: () async throws -> T
+    ) async rethrows -> T {
+        let startedAt = Date()
+        defer {
+            print(
+                "TV_API_LATENCY operation=\(operation) " +
+                "ms=\(String(format: "%.1f", Date().timeIntervalSince(startedAt) * 1_000))"
+            )
+        }
+        return try await body()
+    }
+
+    @MainActor
     func testFixtureProvidesPlayableDefaultFeed() async {
         let model = FeedViewModel(usesFixture: true)
         await model.start()
@@ -283,6 +513,20 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertTrue(model.controlsVisible)
         XCTAssertNil(model.errorMessage)
         XCTAssertFalse(model.isLoggedIn)
+    }
+
+    @MainActor
+    func testFixtureRefreshPublishesInProgressState() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+
+        let refresh = Task { await model.refresh() }
+        try? await Task.sleep(for: .milliseconds(100))
+
+        XCTAssertTrue(model.refreshing)
+        await refresh.value
+        XCTAssertFalse(model.refreshing)
+        XCTAssertEqual(model.current?.id, TVDemoData.items.first?.id)
     }
 
     @MainActor
@@ -316,6 +560,28 @@ final class FeedViewModelTests: XCTestCase {
         await model.toggleCurrentWatchLater()
 
         XCTAssertFalse(model.currentIsInWatchLater)
+    }
+
+    @MainActor
+    func testProfileLibrariesLoadAllKindsConcurrentlyInFixtureMode() async {
+        let model = FeedViewModel(usesFixture: true)
+        model.client.sessionCookies.set("sessionid", "library-test")
+        model.client.refreshAuthState()
+        defer {
+            model.client.sessionCookies.clear()
+            model.client.refreshAuthState()
+        }
+
+        await model.loadProfileLibraries(force: true)
+
+        for kind in DouyinLibraryKind.allCases {
+            XCTAssertFalse(
+                model.libraryItems(for: kind).isEmpty,
+                "\(kind.title) should be populated"
+            )
+            XCTAssertFalse(model.isLibraryLoading(kind))
+            XCTAssertNil(model.libraryError(for: kind))
+        }
     }
 
     @MainActor

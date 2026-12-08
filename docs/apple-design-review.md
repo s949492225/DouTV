@@ -96,7 +96,7 @@ All standalone pages now use one functional-layer treatment implemented by the s
 
 Persistent instructional copy was removed from the sidebar, search, playback settings, live browser, and live player overlays. The same guidance remains in accessibility hints or appears only when an error requires an action, keeping immersive surfaces focused on content.
 
-Side panels now use an explicit focus-and-input gate. Comments, author detail, relations, notices, collections, and live chat move focus into the newly presented surface on appearance and disable the underlying video or covered panel for directional input. Covered relation pages are removed from both focus and accessibility while a nested author page is visible. This keeps every arrow press scoped to what is visually on top, restores the prior layer after one Menu press, and restores feed paging/seeking only after the final panel closes. Play/Pause remains available as the global playback command.
+Side panels now use an explicit focus-and-input gate. Comments, author detail, relations, notices, collections, and live chat move focus into the newly presented surface on appearance and disable the underlying video or covered panel for directional input. Covered relation pages are removed from both focus and accessibility while a nested author page is visible. This keeps every arrow press scoped to what is visually on top, restores the prior layer after one Menu press, and restores feed paging/seeking only after the final panel closes. On shorts screens, the remote Play/Pause button refreshes the current feed and exposes a labeled floating progress state; live playback retains play/pause.
 
 The presentation hierarchy is now explicit and testable: global modal, highest side-panel depth, page overlay, playback controls, then playback surface. A global modal outranks every side panel; a nested side panel owns all focus until dismissed; and directional playback commands are unavailable whenever any higher layer owns focus. `TVPresentationStack` in `DouTVCore` encodes this order, single-layer dismissal, and the playback direction gate.
 
@@ -112,10 +112,10 @@ All user-readable TV text is at least 21 pt for secondary copy, 25 pt for body c
 
 ## Craft notes
 
-- **Signature:** the immersive video field is framed only by content and a compact leading Menu affordance; there is no persistent navigation bar or feed-position ornament.
+- **Signature:** the immersive video field is framed only by content and a compact leading Menu affordance; there is no persistent navigation bar or feed-position ornament. The tvOS icon uses a centered colored Douyin-note mark with a larger white `tv` wordmark on black, keeping the mark compact and recognizable at Home Screen distance.
 - **Color:** LIVE red remains exclusive to live status. The pink accent is reserved for likes and selected emphasis.
 - **Restraint:** persistent information is kept to title, action counts, and a compact Menu affordance. The navigation borrows the TV app's dark glass and white-capsule focus language without copying its brand rows or editorial artwork. Comments and live chat use floating side panels with the same screen clearance; author detail and secondary destinations use floating pages.
-- **Trade-off:** the canonical spec requires controls to auto-hide after five seconds. Because timed disappearance can disadvantage slower interaction, the video remains a large stable focus target and Play/Pause always restores playback control semantics.
+- **Trade-off:** the canonical spec requires controls to auto-hide after five seconds. Because timed disappearance can disadvantage slower interaction, the video remains a large stable focus target. The remote Play/Pause button is intentionally a one-press feed refresh on shorts screens, while the live player keeps play/pause.
 
 ## What works
 

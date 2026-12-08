@@ -1,6 +1,8 @@
 import Foundation
 
 public struct FeedSequencer: Equatable, Sendable {
+    public static let prefetchThreshold = 4
+
     public private(set) var items: [FeedItem]
     public private(set) var currentID: String?
 
@@ -29,6 +31,11 @@ public struct FeedSequencer: Equatable, Sendable {
 
     @discardableResult
     public mutating func append(_ newItems: [FeedItem]) -> Int {
+        let replacements = Dictionary(
+            Self.uniquePlayable(newItems).map { ($0.id, $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        items = items.map { replacements[$0.id] ?? $0 }
         var seen = Set(items.map(\.id))
         let fresh = Self.uniquePlayable(newItems).filter { seen.insert($0.id).inserted }
         items.append(contentsOf: fresh)
@@ -57,7 +64,7 @@ public struct FeedSequencer: Equatable, Sendable {
 
     public var needsMore: Bool {
         guard let index = currentIndex else { return true }
-        return items.count - index - 1 < 2
+        return items.count - index - 1 < Self.prefetchThreshold
     }
 
     public static func uniquePlayable(_ items: [FeedItem]) -> [FeedItem] {

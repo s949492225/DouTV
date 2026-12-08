@@ -19,8 +19,12 @@ The default workflow is change-scoped. A small UI module change must not rebuild
 | Shared frosted dialog shell | `scripts/test-tv-scope.sh tv-dialog-ui` |
 | Login, comments, settings, About | `scripts/test-tv-scope.sh tv-modal-ui` |
 | Login-specific UI | `scripts/test-tv-scope.sh tv-login-ui` |
+| Safe live read-only API latency grid | `scripts/test-tv-scope.sh mac-api-latency` |
+| tvOS layered icon dimensions, transparency, and scale | `scripts/test-tv-scope.sh icon-assets` |
 
 `tv-unit` runs the complete tvOS unit target without UI tests. `all` is release qualification only.
+
+`mac-api-latency` exercises every safe read endpoint with a real network session, records per-endpoint and per-transport latency, and excludes account-mutating writes. Run it after changing request construction, caching, pagination, bootstrap, or fallback order.
 
 The script resolves the first available tvOS simulator automatically. Set `DOUTV_TEST_DESTINATION` to a full `xcodebuild` destination when a particular runtime is required.
 

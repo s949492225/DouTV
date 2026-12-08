@@ -28,6 +28,15 @@ enum DouyinClientError: LocalizedError {
     }
 }
 
+struct DouyinRequestLatency: Equatable, Sendable {
+    let transport: String
+    let method: String
+    let path: String
+    let statusCode: Int?
+    let milliseconds: Double
+    let recordedAt: Date
+}
+
 enum DouyinLibraryKind: String, CaseIterable, Identifiable, Sendable {
     case likes
     case collections
@@ -204,12 +213,17 @@ final class DouyinClient: ObservableObject {
     private let session: URLSession
     private let cookieStorage = HTTPCookieStorage.shared
     private let scriptEngine = DouyinJavaScriptEngine()
-    let sessionCookies = DouyinCookieStore()
+    let sessionCookies: DouyinCookieStore
     private var bootstrapTask: Task<Void, Never>?
     private var didBootstrap = false
     private var selfSecUidCache: String?
+    private(set) var requestLatencies: [DouyinRequestLatency] = []
 
-    init(session: URLSession? = nil) {
+    init(
+        session: URLSession? = nil,
+        sessionCookies: DouyinCookieStore? = nil
+    ) {
+        self.sessionCookies = sessionCookies ?? DouyinCookieStore()
         if let session {
             self.session = session
         } else {
@@ -219,15 +233,14 @@ final class DouyinClient: ObservableObject {
             configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
             configuration.httpCookieStorage = .shared
             configuration.httpShouldSetCookies = true
+            configuration.httpMaximumConnectionsPerHost = 6
+            configuration.waitsForConnectivity = false
             self.session = URLSession(configuration: configuration)
         }
-        isLoggedIn = sessionCookies.isLoggedIn
+        isLoggedIn = self.sessionCookies.isLoggedIn
     }
 
     func prepare() async throws {
-        if let loadError {
-            throw DouyinClientError.network(loadError)
-        }
         if !didBootstrap {
             if let bootstrapTask {
                 await bootstrapTask.value
@@ -241,9 +254,7 @@ final class DouyinClient: ObservableObject {
                 bootstrapTask = nil
             }
         }
-        if !didBootstrap {
-            throw DouyinClientError.network(loadError ?? "匿名会话初始化失败")
-        }
+        loadError = nil
         isReady = true
     }
 
@@ -427,7 +438,7 @@ final class DouyinClient: ObservableObject {
         }
         do {
             let data = try await webKitRead(
-                pageURL: DouyinQueryBuilder.host + "/video/" + item.id,
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
                 cookies: sessionCookies,
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.commentReplies,
@@ -513,7 +524,7 @@ final class DouyinClient: ObservableObject {
         }
         do {
             let data = try await webKitRead(
-                pageURL: DouyinQueryBuilder.host + "/video/" + item.id,
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
                 cookies: sessionCookies,
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.commentTranslation,
@@ -574,7 +585,7 @@ final class DouyinClient: ObservableObject {
         }
         do {
             let data = try await webKitRead(
-                pageURL: DouyinQueryBuilder.host + "/video/" + item.id,
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
                 cookies: sessionCookies,
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.danmaku,
@@ -838,7 +849,8 @@ final class DouyinClient: ObservableObject {
             "secUid": secUid,
             "offset": String(cursor.offset),
             "maxTime": String(cursor.maxTime),
-            "minTime": String(cursor.minTime)
+            "minTime": String(cursor.minTime),
+            "dtrait": DYDtrait.session
         ]
         var lastError: Error?
         do {
@@ -859,7 +871,7 @@ final class DouyinClient: ObservableObject {
         } catch {
             lastError = error
         }
-        let pageURL = DouyinQueryBuilder.host + "/user/" + secUid
+        let pageURL = DouyinQueryBuilder.host + "/jingxuan"
         for attempt in 0..<2 {
             do {
                 let data = try await webKitRead(
@@ -900,7 +912,11 @@ final class DouyinClient: ObservableObject {
         guard sessionCookies.isLoggedIn else {
             throw DouyinClientError.actionDenied("请先登录抖音再查看收藏\(kind.title)")
         }
-        let arguments = ["kind": kind.rawValue, "cursor": cursor]
+        let arguments = [
+            "kind": kind.rawValue,
+            "cursor": cursor,
+            "dtrait": DYDtrait.session
+        ]
         var lastError: Error?
         do {
             let data = try await scriptEngine.run(
@@ -927,7 +943,7 @@ final class DouyinClient: ObservableObject {
         }
         do {
             let data = try await webKitRead(
-                pageURL: DouyinQueryBuilder.host + "/user/self",
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
                 cookies: sessionCookies,
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.collectionTopics,
@@ -955,7 +971,8 @@ final class DouyinClient: ObservableObject {
         let arguments = [
             "kind": kind.rawValue,
             "topicID": topicID,
-            "cursor": cursor
+            "cursor": cursor,
+            "dtrait": DYDtrait.session
         ]
         var lastError: Error?
         do {
@@ -980,7 +997,7 @@ final class DouyinClient: ObservableObject {
         }
         do {
             let data = try await webKitRead(
-                pageURL: DouyinQueryBuilder.host + "/user/self",
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
                 cookies: sessionCookies,
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.collectionVideos,
@@ -1008,7 +1025,8 @@ final class DouyinClient: ObservableObject {
         let arguments: [String: String] = [
             "kind": kind.rawValue,
             "cursor": cursor,
-            "secUid": secUid
+            "secUid": secUid,
+            "dtrait": DYDtrait.session
         ]
 
         var lastError: Error?
@@ -1177,7 +1195,11 @@ final class DouyinClient: ObservableObject {
             let data = try await scriptEngine.run(
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.authorPosts,
-                arguments: ["secUid": secUid, "cursor": cursor],
+                arguments: [
+                    "secUid": secUid,
+                    "cursor": cursor,
+                    "dtrait": DYDtrait.session
+                ],
                 requestHandler: { [weak self] request in
                     guard let self else {
                         return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
@@ -1196,11 +1218,15 @@ final class DouyinClient: ObservableObject {
 
         do {
             let data = try await webKitRead(
-                pageURL: DouyinQueryBuilder.host + "/user/" + secUid,
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
                 cookies: sessionCookies,
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.authorPosts,
-                arguments: ["secUid": secUid, "cursor": cursor]
+                arguments: [
+                    "secUid": secUid,
+                    "cursor": cursor,
+                    "dtrait": DYDtrait.session
+                ]
             )
             let page = try JSONDecoder().decode(FeedPage.self, from: data)
             guard page.status == 200 else {
@@ -1214,7 +1240,10 @@ final class DouyinClient: ObservableObject {
 
     func fetchRelatedVideos(for item: FeedItem) async throws -> FeedPage {
         try await prepare()
-        let arguments = ["id": item.id]
+        let arguments = [
+            "id": item.id,
+            "dtrait": DYDtrait.session
+        ]
         var lastError: Error?
         do {
             let data = try await scriptEngine.run(
@@ -1238,7 +1267,7 @@ final class DouyinClient: ObservableObject {
         }
         do {
             let data = try await webKitRead(
-                pageURL: DouyinQueryBuilder.host + "/video/" + item.id,
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
                 cookies: sessionCookies,
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.relatedVideos,
@@ -1264,7 +1293,8 @@ final class DouyinClient: ObservableObject {
         }
         let arguments = [
             "group": String(group.rawValue),
-            "maxTime": String(Int(maxTime))
+            "maxTime": String(Int(maxTime)),
+            "dtrait": DYDtrait.session
         ]
         var lastError: Error?
         do {
@@ -1306,8 +1336,14 @@ final class DouyinClient: ObservableObject {
     }
 
     func fetchVideoDetail(id: String) async throws -> FeedItem {
+        guard sessionCookies.isLoggedIn else {
+            throw DouyinClientError.actionDenied("请先登录抖音再查看作品详情")
+        }
         try await prepare()
-        let arguments = ["id": id]
+        let arguments = [
+            "id": id,
+            "dtrait": DYDtrait.session
+        ]
         var lastError: Error?
         do {
             let data = try await scriptEngine.run(
@@ -1330,7 +1366,7 @@ final class DouyinClient: ObservableObject {
         }
         do {
             let data = try await webKitRead(
-                pageURL: DouyinQueryBuilder.host + "/video/" + id,
+                pageURL: DouyinQueryBuilder.host + "/jingxuan",
                 cookies: sessionCookies,
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.videoDetail,
@@ -1807,6 +1843,16 @@ final class DouyinClient: ObservableObject {
         var query = components.percentEncodedQuery ?? ""
         let requiresSecSDK = authorPostsRequest
             || components.path == "/aweme/v1/web/user/profile/other/"
+            || components.path.hasPrefix("/aweme/v1/web/aweme/favorite/")
+            || components.path.hasPrefix("/aweme/v1/web/aweme/listcollection/")
+            || components.path.hasPrefix("/aweme/v1/web/history/read/")
+            || components.path.hasPrefix("/aweme/v1/web/watchlater/list/")
+            || components.path.hasPrefix("/aweme/v1/web/mix/listcollection/")
+            || components.path.hasPrefix("/aweme/v1/web/series/collections/")
+            || components.path.hasPrefix("/aweme/v1/web/music/listcollection/")
+            || components.path.hasPrefix("/aweme/v1/web/notice/")
+            || components.path.hasPrefix("/aweme/v1/web/user/following/list/")
+            || components.path.hasPrefix("/aweme/v1/web/user/follower/list/")
         let uifid = requiresSecSDK ? uifidValue() : nil
         let secSDK: DouyinSecSDKSigner.Signed?
 
@@ -1861,6 +1907,7 @@ final class DouyinClient: ObservableObject {
                 || url.path.contains("/notice/")
                 || url.path.contains("/aweme/detail/")
                 || url.path.contains("/aweme/related/")
+                || url.path.contains("/related/recommend/")
                 || url.path.contains("/aweme/favorite/")
                 || url.path.contains("/aweme/listcollection/")
                 || url.path.contains("/mix/listcollection/")
@@ -1973,14 +2020,34 @@ final class DouyinClient: ObservableObject {
         reuseCurrentPage: Bool = false
     ) async throws -> Data {
         #if os(tvOS)
-        return try await DouyinWebKitCrawler.shared.runRead(
-            pageURL: pageURL,
-            cookies: cookies,
-            prelude: prelude,
-            body: body,
-            arguments: arguments,
-            reuseCurrentPage: reuseCurrentPage
-        )
+        let startedAt = Date()
+        do {
+            let data = try await DouyinWebKitCrawler.shared.runRead(
+                pageURL: pageURL,
+                cookies: cookies,
+                prelude: prelude,
+                body: body,
+                arguments: arguments,
+                reuseCurrentPage: reuseCurrentPage
+            )
+            recordLatency(
+                transport: "webkit",
+                method: "READ",
+                path: URL(string: pageURL)?.path ?? pageURL,
+                statusCode: 200,
+                startedAt: startedAt
+            )
+            return data
+        } catch {
+            recordLatency(
+                transport: "webkit",
+                method: "READ",
+                path: URL(string: pageURL)?.path ?? pageURL,
+                statusCode: nil,
+                startedAt: startedAt
+            )
+            throw error
+        }
         #else
         throw DouyinClientError.actionDenied(
             "当前测试平台不支持 tvOS 私有 WebKit 兜底"
@@ -2085,6 +2152,7 @@ final class DouyinClient: ObservableObject {
         headers: [String: String] = [:],
         argus: Bool = false
     ) async throws -> (Data, HTTPURLResponse) {
+        let startedAt = Date()
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.httpBody = body
@@ -2124,16 +2192,68 @@ final class DouyinClient: ObservableObject {
             }
             sessionCookies.merge(http)
             refreshAuthState()
+            loadError = nil
+            recordLatency(
+                transport: "urlsession",
+                method: method,
+                path: url.path,
+                statusCode: http.statusCode,
+                startedAt: startedAt
+            )
             return (data, http)
         } catch let error as DouyinClientError {
+            recordLatency(
+                transport: "urlsession",
+                method: method,
+                path: url.path,
+                statusCode: nil,
+                startedAt: startedAt
+            )
             loadError = error.localizedDescription
             throw error
         } catch let error as URLError where error.code == .timedOut {
+            recordLatency(
+                transport: "urlsession",
+                method: method,
+                path: url.path,
+                statusCode: nil,
+                startedAt: startedAt
+            )
             loadError = DouyinClientError.timeout.localizedDescription
             throw DouyinClientError.timeout
         } catch {
+            recordLatency(
+                transport: "urlsession",
+                method: method,
+                path: url.path,
+                statusCode: nil,
+                startedAt: startedAt
+            )
             loadError = error.localizedDescription
             throw DouyinClientError.network(error.localizedDescription)
+        }
+    }
+
+    private func recordLatency(
+        transport: String,
+        method: String,
+        path: String,
+        statusCode: Int?,
+        startedAt: Date
+    ) {
+        let now = Date()
+        requestLatencies.append(
+            DouyinRequestLatency(
+                transport: transport,
+                method: method,
+                path: path,
+                statusCode: statusCode,
+                milliseconds: now.timeIntervalSince(startedAt) * 1_000,
+                recordedAt: now
+            )
+        )
+        if requestLatencies.count > 200 {
+            requestLatencies.removeFirst(requestLatencies.count - 200)
         }
     }
 
@@ -2256,6 +2376,14 @@ final class DouyinClient: ObservableObject {
     }
 
     private func bootstrapAnonymousSession() async {
+        defer { didBootstrap = true }
+        seedLocalSessionCookies()
+
+        if hasReusablePersistedFeedSession {
+            loadError = nil
+            return
+        }
+
         let userAgent = DouyinQueryBuilder.userAgent
         do {
             let documentHeaders = [
@@ -2292,22 +2420,41 @@ final class DouyinClient: ObservableObject {
             if sessionCookies.value("ttwid") == nil {
                 await registerTTWID(userAgent: userAgent)
             }
-            if sessionCookies.value("msToken") == nil {
-                sessionCookies.set("msToken", DouyinRandom.token(length: 107))
-            }
-            if !Self.isValidUIFID(sessionCookies.value("UIFID_TEMP")) {
-                sessionCookies.set("UIFID_TEMP", DouyinRandom.hex(bytes: 160))
-            }
-            if sessionCookies.value("s_v_web_id") == nil {
-                sessionCookies.set("s_v_web_id", DouyinRandom.verifyFingerprint())
-            }
+            seedLocalSessionCookies()
             if sessionCookies.value("webid") == nil {
                 await fetchWebID(userAgent: userAgent)
             }
-            didBootstrap = true
             loadError = nil
         } catch {
             loadError = error.localizedDescription
+        }
+    }
+
+    private var hasReusablePersistedFeedSession: Bool {
+        let hasUIFID = sessionCookies.value("UIFID") != nil
+            || sessionCookies.value("UIFID_TEMP") != nil
+        return sessionCookies.value("webid") != nil
+            && sessionCookies.value("msToken") != nil
+            && sessionCookies.value("s_v_web_id") != nil
+            && hasUIFID
+            && (
+                sessionCookies.value("ttwid") != nil
+                    || sessionCookies.value("__ac_nonce") != nil
+            )
+    }
+
+    private func seedLocalSessionCookies() {
+        if sessionCookies.value("msToken") == nil {
+            sessionCookies.set("msToken", DouyinRandom.token(length: 107))
+        }
+        if !Self.isValidUIFID(
+            sessionCookies.value("UIFID_TEMP")
+                ?? sessionCookies.value("UIFID")
+        ) {
+            sessionCookies.set("UIFID_TEMP", DouyinRandom.hex(bytes: 160))
+        }
+        if sessionCookies.value("s_v_web_id") == nil {
+            sessionCookies.set("s_v_web_id", DouyinRandom.verifyFingerprint())
         }
     }
 
@@ -2385,9 +2532,11 @@ final class DouyinClient: ObservableObject {
 
 final class DouyinCookieStore {
     private static let storageKey = "doutv.session.cookies.v1"
+    private let defaults: UserDefaults
     private(set) var values: [String: String]
 
     init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         values = defaults.dictionary(forKey: Self.storageKey) as? [String: String] ?? [:]
     }
 
@@ -2449,7 +2598,7 @@ final class DouyinCookieStore {
 
     func clear() {
         values = [:]
-        UserDefaults.standard.removeObject(forKey: Self.storageKey)
+        defaults.removeObject(forKey: Self.storageKey)
     }
 
     func merge(_ response: HTTPURLResponse) {
@@ -2505,7 +2654,7 @@ final class DouyinCookieStore {
     }
 
     private func save() {
-        UserDefaults.standard.set(values, forKey: Self.storageKey)
+        defaults.set(values, forKey: Self.storageKey)
     }
 }
 

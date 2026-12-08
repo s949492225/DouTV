@@ -13,8 +13,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.2.13"
-    CURRENT_PROJECT_VERSION: "15"
+    MARKETING_VERSION: "0.2.14"
+    CURRENT_PROJECT_VERSION: "16"
     DEVELOPMENT_TEAM: ""
     OTHER_SWIFT_FLAGS: "$(inherited) -file-prefix-map $(HOME)=~ -debug-prefix-map $(HOME)=~"
 targets:
@@ -122,3 +122,14 @@ schemes:
         - DouTVTests
       environmentVariables:
         DOUTV_WEBKIT_TEST: "1"
+  DouTVAuthenticatedTests:
+    build:
+      targets:
+        DouTV: all
+        DouTVTests: [test]
+    test:
+      targets:
+        - DouTVTests
+      environmentVariables:
+        DOUTV_LIVE_TEST: "1"
+        DOUTV_AUTHENTICATED_TEST: "1"

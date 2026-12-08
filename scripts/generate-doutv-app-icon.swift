@@ -17,24 +17,28 @@ private struct PNGSize {
     let height: Int
 }
 
+private func makeBitmap(width: Int, height: Int) -> NSBitmapImageRep? {
+    NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: width,
+        pixelsHigh: height,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+    )
+}
+
 private func writePNG(
     to url: URL,
     size: PNGSize,
     draw: (NSRect) -> Void
 ) throws {
     guard
-        let bitmap = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: size.width,
-            pixelsHigh: size.height,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ),
+        let bitmap = makeBitmap(width: size.width, height: size.height),
         let context = NSGraphicsContext(bitmapImageRep: bitmap)
     else {
         throw NSError(domain: "DouTVIcon", code: 1)
@@ -67,116 +71,140 @@ private func writePNG(
     try data.write(to: url, options: .atomic)
 }
 
+private func loadMusicMark() throws -> NSImage {
+    let sourceURL = root.appendingPathComponent(
+        "docs/brand/douyin-music-note-source.png"
+    )
+    let outputURL = root.appendingPathComponent(
+        "docs/brand/douyin-music-note.png"
+    )
+    guard
+        let data = try? Data(contentsOf: sourceURL),
+        let source = NSBitmapImageRep(data: data)
+    else {
+        throw NSError(domain: "DouTVIcon", code: 3)
+    }
+
+    let width = source.pixelsWide
+    let height = source.pixelsHigh
+    var background = [Bool](repeating: false, count: width * height)
+    var queue: [Int] = []
+    queue.reserveCapacity(width * height / 3)
+
+    func isBackground(_ x: Int, _ y: Int) -> Bool {
+        guard
+            let color = source.colorAt(x: x, y: y)?
+                .usingColorSpace(.deviceRGB)
+        else {
+            return false
+        }
+        let components = [
+            color.redComponent,
+            color.greenComponent,
+            color.blueComponent
+        ]
+        return components.min()! >= 0.72
+            && components.max()! - components.min()! <= 0.08
+    }
+
+    func enqueue(_ x: Int, _ y: Int) {
+        guard x >= 0, y >= 0, x < width, y < height else { return }
+        let index = y * width + x
+        guard !background[index], isBackground(x, y) else { return }
+        background[index] = true
+        queue.append(index)
+    }
+
+    for x in 0..<width {
+        enqueue(x, 0)
+        enqueue(x, height - 1)
+    }
+    for y in 0..<height {
+        enqueue(0, y)
+        enqueue(width - 1, y)
+    }
+
+    var cursor = 0
+    while cursor < queue.count {
+        let index = queue[cursor]
+        cursor += 1
+        let x = index % width
+        let y = index / width
+        enqueue(x - 1, y)
+        enqueue(x + 1, y)
+        enqueue(x, y - 1)
+        enqueue(x, y + 1)
+    }
+
+    var minX = width
+    var minY = height
+    var maxX = 0
+    var maxY = 0
+    for y in 0..<height {
+        for x in 0..<width where !background[y * width + x] {
+            minX = min(minX, x)
+            minY = min(minY, y)
+            maxX = max(maxX, x)
+            maxY = max(maxY, y)
+        }
+    }
+    guard minX <= maxX, minY <= maxY else {
+        throw NSError(domain: "DouTVIcon", code: 4)
+    }
+
+    let cropWidth = maxX - minX + 1
+    let cropHeight = maxY - minY + 1
+    guard let output = makeBitmap(width: cropWidth, height: cropHeight) else {
+        throw NSError(domain: "DouTVIcon", code: 5)
+    }
+    output.size = NSSize(width: cropWidth, height: cropHeight)
+
+    for y in minY...maxY {
+        for x in minX...maxX where !background[y * width + x] {
+            if let color = source.colorAt(x: x, y: y) {
+                output.setColor(color, atX: x - minX, y: y - minY)
+            }
+        }
+    }
+    guard let png = output.representation(using: .png, properties: [:]) else {
+        throw NSError(domain: "DouTVIcon", code: 6)
+    }
+    try png.write(to: outputURL, options: .atomic)
+
+    let image = NSImage(size: NSSize(width: cropWidth, height: cropHeight))
+    image.addRepresentation(output)
+    return image
+}
+
+private let musicMarkImage = try loadMusicMark()
+
 private func drawOpaqueBlack(in rect: NSRect) {
     NSColor(calibratedWhite: 0.018, alpha: 1).setFill()
     rect.fill()
 }
 
 private func drawMusicMark(in rect: NSRect) {
-    NSColor.white.setFill()
-    NSColor.white.setStroke()
-
-    let head = NSBezierPath(
-        ovalIn: NSRect(
-            x: rect.minX + rect.width * 0.02,
-            y: rect.minY + rect.height * 0.02,
-            width: rect.width * 0.50,
-            height: rect.height * 0.27
-        )
+    let aspect = musicMarkImage.size.width / musicMarkImage.size.height
+    var target = rect
+    if rect.width / rect.height > aspect {
+        target.size.width = rect.height * aspect
+        target.origin.x = rect.midX - target.width / 2
+    } else {
+        target.size.height = rect.width / aspect
+        target.origin.y = rect.midY - target.height / 2
+    }
+    musicMarkImage.draw(
+        in: target,
+        from: .zero,
+        operation: .sourceOver,
+        fraction: 1
     )
-    let transform = NSAffineTransform()
-    transform.translateX(
-        by: head.bounds.midX,
-        yBy: head.bounds.midY
-    )
-    transform.rotate(byDegrees: -18)
-    transform.translateX(
-        by: -head.bounds.midX,
-        yBy: -head.bounds.midY
-    )
-    head.transform(using: transform as AffineTransform)
-    head.fill()
-
-    let stem = NSBezierPath()
-    stem.lineWidth = rect.width * 0.17
-    stem.lineCapStyle = .round
-    stem.move(
-        to: NSPoint(
-            x: rect.minX + rect.width * 0.55,
-            y: rect.minY + rect.height * 0.13
-        )
-    )
-    stem.curve(
-        to: NSPoint(
-            x: rect.minX + rect.width * 0.54,
-            y: rect.minY + rect.height * 0.92
-        ),
-        controlPoint1: NSPoint(
-            x: rect.minX + rect.width * 0.56,
-            y: rect.minY + rect.height * 0.46
-        ),
-        controlPoint2: NSPoint(
-            x: rect.minX + rect.width * 0.46,
-            y: rect.minY + rect.height * 0.76
-        )
-    )
-    stem.stroke()
-
-    let flag = NSBezierPath()
-    flag.lineWidth = rect.width * 0.16
-    flag.lineCapStyle = .round
-    flag.move(
-        to: NSPoint(
-            x: rect.minX + rect.width * 0.55,
-            y: rect.minY + rect.height * 0.88
-        )
-    )
-    flag.curve(
-        to: NSPoint(
-            x: rect.minX + rect.width * 0.96,
-            y: rect.minY + rect.height * 0.58
-        ),
-        controlPoint1: NSPoint(
-            x: rect.minX + rect.width * 0.84,
-            y: rect.minY + rect.height * 0.94
-        ),
-        controlPoint2: NSPoint(
-            x: rect.minX + rect.width * 0.98,
-            y: rect.minY + rect.height * 0.76
-        )
-    )
-    flag.stroke()
-
-    let echo = NSBezierPath()
-    echo.lineWidth = rect.width * 0.10
-    echo.lineCapStyle = .round
-    echo.move(
-        to: NSPoint(
-            x: rect.minX + rect.width * 0.58,
-            y: rect.minY + rect.height * 0.70
-        )
-    )
-    echo.curve(
-        to: NSPoint(
-            x: rect.minX + rect.width * 0.82,
-            y: rect.minY + rect.height * 0.54
-        ),
-        controlPoint1: NSPoint(
-            x: rect.minX + rect.width * 0.75,
-            y: rect.minY + rect.height * 0.70
-        ),
-        controlPoint2: NSPoint(
-            x: rect.minX + rect.width * 0.83,
-            y: rect.minY + rect.height * 0.61
-        )
-    )
-    echo.stroke()
 }
 
 private func drawWordmark(
     in rect: NSRect,
-    maximumWidthRatio: CGFloat = 0.36,
-    maximumHeightRatio: CGFloat = 0.18
+    maximumWidthRatio: CGFloat = 0.46,
+    maximumHeightRatio: CGFloat = 0.42
 ) {
     let maximumWidth = rect.width * maximumWidthRatio
     let maximumHeight = rect.height * maximumHeightRatio
@@ -184,8 +212,8 @@ private func drawWordmark(
 
     func measuredWidth(_ size: CGFloat) -> CGFloat {
         let tvFont = NSFont.systemFont(
-            ofSize: size * 0.56,
-            weight: .semibold
+            ofSize: size * 0.88,
+            weight: .bold
         )
         let tvWidth = ("tv" as NSString).size(
             withAttributes: [.font: tvFont]
@@ -212,8 +240,8 @@ private func drawWordmark(
     )
 
     let tvFont = NSFont.systemFont(
-        ofSize: markHeight * 0.56,
-        weight: .semibold
+        ofSize: markHeight * 0.88,
+        weight: .bold
     )
     let tv = NSAttributedString(
         string: "tv",
@@ -226,7 +254,7 @@ private func drawWordmark(
     tv.draw(
         at: NSPoint(
             x: startX + markWidth + markHeight * 0.12,
-            y: bottomY + markHeight * 0.08
+            y: bottomY + markHeight * 0.02
         )
     )
 }
@@ -248,8 +276,8 @@ private func renderTopShelf(to url: URL, size: PNGSize) throws {
         drawOpaqueBlack(in: rect)
         drawWordmark(
             in: rect,
-            maximumWidthRatio: 0.28,
-            maximumHeightRatio: 0.14
+            maximumWidthRatio: 0.34,
+            maximumHeightRatio: 0.30
         )
     }
 }

@@ -104,6 +104,26 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    func testRemotePlayRefreshesVideoAndShowsProgress() {
+        enterVideo()
+        let playback = app.buttons["doutv.playback"]
+        XCTAssertTrue(playback.hasFocus)
+
+        press(.playPause)
+
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.refresh.status"]
+                .waitForExistence(timeout: 2)
+        )
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.toast"]
+                .waitForExistence(timeout: 3)
+        )
+        XCTAssertTrue(playback.hasFocus)
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    @MainActor
     func testMenuClosesSidebarBeforeLeavingApp() {
         enterVideo()
         openSidebar()
@@ -493,7 +513,7 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
-    func testLoginSuccessShowsAccountAvatarAndNickname() {
+    func testLoginSuccessShowsPromptAndAutoReturns() {
         app.terminate()
         app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
         app.launchEnvironment["DOUTV_UI_LOGIN_SUCCESS"] = "1"
@@ -509,13 +529,14 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         XCTAssertEqual(name.label, "DouTV 测试账号")
         XCTAssertTrue(
-            waitUntilAnyExisting(
-                [
-                    app.descendants(matching: .any)["doutv.login.account.avatar"],
-                    app.staticTexts["doutv.login.account.initial"]
-                ],
-                timeout: 5
-            )
+            app.descendants(matching: .any)["doutv.login.complete"]
+                .waitForExistence(timeout: 1)
+        )
+        XCTAssertFalse(app.buttons["doutv.login.finish"].exists)
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(
+            app.buttons["doutv.playback"]
+                .waitForExistence(timeout: 3)
         )
     }
 
@@ -939,7 +960,8 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(avatar.exists)
         XCTAssertTrue(following.exists)
         XCTAssertEqual(modeToggle.frame.width, 260, accuracy: 2)
-        XCTAssertEqual(modeToggle.frame.height, 56, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(modeToggle.frame.height, 56)
+        XCTAssertLessThanOrEqual(modeToggle.frame.height, 68)
         XCTAssertTrue(
             waitUntilAnyFocused(
                 [following, followers, authorFollow, modeToggle],

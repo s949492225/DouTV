@@ -9,7 +9,7 @@ final class PlayerStateTests: XCTestCase {
         XCTAssertEqual(map.command(for: .left), .seekBackward(seconds: 10))
         XCTAssertEqual(map.command(for: .right), .seekForward(seconds: 10))
         XCTAssertEqual(map.command(for: .select), .revealControls)
-        XCTAssertEqual(map.command(for: .playPause), .togglePlayback)
+        XCTAssertEqual(map.command(for: .playPause), .refreshFeed)
     }
 
     func testControlsOnlyHideWhilePlaying() {
@@ -22,6 +22,17 @@ final class PlayerStateTests: XCTestCase {
         XCTAssertFalse(state.controlsVisible)
 
         state.apply(.revealControls)
+        XCTAssertTrue(state.controlsVisible)
+    }
+
+    func testRefreshFeedShowsControlsWithoutTogglingPlayback() {
+        var state = PlayerState()
+        state.playingDidChange(true)
+        state.dismissControls()
+
+        state.apply(.refreshFeed)
+
+        XCTAssertTrue(state.isPlaying)
         XCTAssertTrue(state.controlsVisible)
     }
 

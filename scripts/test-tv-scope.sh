@@ -27,6 +27,9 @@ Scopes:
   tv-modal-ui         Login, comments, settings, and About presentations
   tv-login-ui         Login-specific UI flow
   tv-unit             All tvOS unit tests, excluding UI tests
+  mac-api-latency     Safe live read-only API latency grid on macOS
+  tv-api-latency-auth Authenticated live read latency grid on tvOS
+  icon-assets         Layered tvOS icon dimensions, alpha, and scale
   all                 Complete unit and UI regression (release-only)
 
 Set DOUTV_TEST_DESTINATION to override automatic tvOS simulator selection.
@@ -137,6 +140,7 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testActiveFeedIsImmersiveFullScreen" \
             "DouTVUITests/DouTVUITests/testVerticalDirectionsSwitchVideos" \
             "DouTVUITests/DouTVUITests/testVerticalPagingStillWorksWhenControlsAreHidden" \
+            "DouTVUITests/DouTVUITests/testRemotePlayRefreshesVideoAndShowsProgress" \
             "DouTVUITests/DouTVUITests/testHorizontalSeekKeepsCurrentVideo" \
             "DouTVUITests/DouTVUITests/testVideoSelectOpensActionRailWithoutChangingPlayback" \
             "DouTVUITests/DouTVUITests/testActionRailOwnsDirectionsAndReturnsToVideo" \
@@ -168,11 +172,32 @@ case "$scope" in
     tv-login-ui)
         run_tv_tests \
             "DouTVUITests/DouTVUITests/testLoginShowsPhoneScannableQRCode" \
-            "DouTVUITests/DouTVUITests/testLoginSuccessShowsAccountAvatarAndNickname" \
+            "DouTVUITests/DouTVUITests/testLoginSuccessShowsPromptAndAutoReturns" \
             "DouTVUITests/DouTVUITests/testUnauthenticatedProfileHeaderIsTheOnlyLoginEntry"
         ;;
     tv-unit)
         run_tv_tests "DouTVTests"
+        ;;
+    mac-api-latency)
+        DOUTV_LIVE_TEST=1 xcodebuild \
+            -project DouTV.xcodeproj \
+            -scheme DouTVLiveTests \
+            -destination "platform=macOS" \
+            -only-testing:DouTVJavaScriptTests/DouyinAPILatencyTests/testLiveReadEndpointLatencyGridWhenEnabled \
+            test
+        ;;
+    tv-api-latency-auth)
+        destination="$(resolve_destination)"
+        xcodebuild \
+            -project DouTV.xcodeproj \
+            -scheme DouTVAuthenticatedTests \
+            -configuration Debug \
+            -destination "$destination" \
+            -only-testing:DouTVTests/FeedViewModelTests/testLiveAuthenticatedReadEndpointsWhenEnabled \
+            test
+        ;;
+    icon-assets)
+        swift scripts/test-icon-assets.swift
         ;;
     all)
         run_core_tests

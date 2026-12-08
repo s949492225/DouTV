@@ -400,7 +400,8 @@ enum DouyinScripts {
         items: [],
         cursor: '0',
         hasMore: false,
-        msg: '搜索服务没有返回数据'
+        msg: '搜索服务没有返回数据',
+        verify: false
       });
     }
     const entries = Array.isArray(decoded.data) ? decoded.data : [];
@@ -521,6 +522,13 @@ enum DouyinScripts {
     """#
 
     static let relations = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
     const following = kind === 'following';
     const path = following
       ? '/aweme/v1/web/user/following/list/?'
@@ -537,7 +545,7 @@ enum DouyinScripts {
       address_book_access: '0'
     };
     if (following) params.is_top = '1';
-    const response = await req('GET', path + q(params));
+    const response = await req('GET', path + q(params), null, protectedHeaders);
     const decoded = parse(response.t);
     if (!decoded) {
       return JSON.stringify({
@@ -646,6 +654,13 @@ enum DouyinScripts {
     """#
 
     static let library = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
     let response;
     if (kind === 'likes') {
       response = await req(
@@ -656,7 +671,9 @@ enum DouyinScripts {
           min_cursor: '0',
           count: '18',
           cut_version: '1'
-        })).toString()
+        })).toString(),
+        null,
+        protectedHeaders
       );
     } else if (kind === 'collections') {
       response = await req(
@@ -666,7 +683,9 @@ enum DouyinScripts {
           count: '18'
         }),
         'count=18&cursor=' + cursor,
-        { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }
+        Object.assign({}, protectedHeaders, {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'
+        })
       );
     } else if (kind === 'history') {
       response = await req(
@@ -674,7 +693,9 @@ enum DouyinScripts {
         '/aweme/v1/web/history/read/?' + q({
           max_cursor: cursor,
           count: '20'
-        })
+        }),
+        null,
+        protectedHeaders
       );
     } else if (kind === 'watchLater') {
       response = await req(
@@ -683,7 +704,9 @@ enum DouyinScripts {
           cursor: cursor,
           offset: cursor,
           count: '20'
-        })
+        }),
+        null,
+        protectedHeaders
       );
     } else {
       return JSON.stringify({
@@ -721,6 +744,13 @@ enum DouyinScripts {
     """#
 
     static let collectionTopics = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
     let response;
     if (kind === 'mix') {
       response = await req(
@@ -728,7 +758,9 @@ enum DouyinScripts {
         '/aweme/v1/web/mix/listcollection/?' + q({
           cursor: cursor,
           count: '20'
-        })
+        }),
+        null,
+        protectedHeaders
       );
     } else if (kind === 'series') {
       response = await req(
@@ -736,7 +768,9 @@ enum DouyinScripts {
         '/aweme/v1/web/series/collections/?' + q({
           cursor: cursor,
           count: '20'
-        })
+        }),
+        null,
+        protectedHeaders
       );
     } else if (kind === 'music') {
       response = await req(
@@ -744,7 +778,9 @@ enum DouyinScripts {
         '/aweme/v1/web/music/listcollection/?' + q({
           cursor: String(Math.max(Number(cursor) || 0, 0)),
           count: '20'
-        })
+        }),
+        null,
+        protectedHeaders
       );
     } else {
       return JSON.stringify({
@@ -809,6 +845,13 @@ enum DouyinScripts {
     """#
 
     static let collectionVideos = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
     let response;
     if (kind === 'mix') {
       response = await req(
@@ -817,7 +860,9 @@ enum DouyinScripts {
           mix_id: topicID,
           cursor: cursor,
           count: '20'
-        })
+        }),
+        null,
+        protectedHeaders
       );
     } else if (kind === 'series') {
       response = await req(
@@ -827,7 +872,9 @@ enum DouyinScripts {
           pull_type: '2',
           cursor: String(Math.max(Number(cursor) || 0, 0)),
           count: '20'
-        })
+        }),
+        null,
+        protectedHeaders
       );
     } else if (kind === 'music') {
       response = await req(
@@ -836,7 +883,9 @@ enum DouyinScripts {
           music_id: topicID,
           cursor: cursor,
           count: '20'
-        })
+        }),
+        null,
+        protectedHeaders
       );
     } else {
       return JSON.stringify({
@@ -914,6 +963,13 @@ enum DouyinScripts {
     """#
 
     static let authorPosts = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
     const params = {
       device_platform: 'webapp',
       aid: '6383',
@@ -957,7 +1013,9 @@ enum DouyinScripts {
     };
     const response = await req(
       'GET',
-      '/aweme/v1/web/aweme/post/?' + new URLSearchParams(params).toString()
+      '/aweme/v1/web/aweme/post/?' + new URLSearchParams(params).toString(),
+      null,
+      protectedHeaders
     );
     const decoded = parse(response.t);
     if (!decoded) {
@@ -983,37 +1041,68 @@ enum DouyinScripts {
     """#
 
     static let relatedVideos = #"""
-    const response = await req(
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
+    let response = await req(
       'GET',
       '/aweme/v1/web/aweme/related/?' + q({
         aweme_id: id,
         count: '12',
         filterGids: '',
         refresh_index: '1'
-      })
+      }),
+      null,
+      protectedHeaders
     );
-    const decoded = parse(response.t);
-    if (!decoded) {
-      return JSON.stringify({
-        status: response.t.trim() ? response.s : 403,
-        items: [],
-        hasMore: false,
-        msg: '相关推荐没有返回数据'
-      });
-    }
-    const items = (decoded.aweme_list || [])
+    let decoded = parse(response.t);
+    let items = decoded ? (decoded.aweme_list || [])
       .filter(aweme => aweme && aweme.video && !aweme.is_ads)
       .map(mapAweme)
-      .filter(item => item.play);
+      .filter(item => item.play) : [];
+    if (items.length === 0) {
+      const alternate = await req(
+        'GET',
+        '/aweme/v1/web/related/recommend/?' + q({
+          related_aweme_id: id,
+          related_rt: '1'
+        }),
+        null,
+        protectedHeaders
+      );
+      const alternateDecoded = parse(alternate.t);
+      const alternateItems = alternateDecoded
+        ? (alternateDecoded.aweme_list || [])
+          .filter(aweme => aweme && aweme.video && !aweme.is_ads)
+          .map(mapAweme)
+          .filter(item => item.play)
+        : [];
+      if (alternateItems.length > 0) {
+        response = alternate;
+        decoded = alternateDecoded;
+        items = alternateItems;
+      }
+    }
     return JSON.stringify({
-      status: response.s,
+      status: response.s === 200 ? 200 : response.s,
       items,
       hasMore: false,
-      msg: decoded.status_msg || null
+      msg: (decoded && decoded.status_msg) || null
     });
     """#
 
     static let notices = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
     const response = await req(
       'GET',
       '/aweme/v1/web/notice/?' + q({
@@ -1023,7 +1112,9 @@ enum DouyinScripts {
         notice_group: group,
         min_time: '0',
         max_time: String(maxTime || 0)
-      })
+      }),
+      null,
+      protectedHeaders
     );
     const decoded = parse(response.t);
     if (!decoded) {
@@ -1136,11 +1227,20 @@ enum DouyinScripts {
     """#
 
     static let videoDetail = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
     const response = await req(
       'GET',
       '/aweme/v1/web/aweme/detail/?' + q({
         aweme_id: id
-      })
+      }),
+      null,
+      protectedHeaders
     );
     const decoded = parse(response.t);
     const aweme = decoded && (decoded.aweme_detail || decoded.aweme);

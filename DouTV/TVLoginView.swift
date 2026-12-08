@@ -6,10 +6,10 @@ struct TVLoginView: View {
     @ObservedObject var login: DouyinLoginCoordinator
     @Environment(\.dismiss) private var dismiss
     @State private var mfaCode = ""
+    @State private var completionTask: Task<Void, Never>?
     @FocusState private var focused: LoginFocus?
 
     private enum LoginFocus: Hashable {
-        case finish
         case retry
         case refresh
         case mfa
@@ -31,14 +31,14 @@ struct TVLoginView: View {
                 await login.start()
             }
             if login.phase == .done {
-                await model.loadAccountProfile()
+                scheduleAutomaticCompletion()
             }
         }
         .onChange(of: login.phase) { _, phase in
             switch phase {
             case .done:
-                focused = .finish
-                Task { await model.loadAccountProfile() }
+                focused = nil
+                scheduleAutomaticCompletion()
             case .failed:
                 focused = .retry
             case .requiresMFA:
@@ -50,8 +50,12 @@ struct TVLoginView: View {
             }
         }
         .onExitCommand {
+            completionTask?.cancel()
             login.cancel()
             dismiss()
+        }
+        .onDisappear {
+            completionTask?.cancel()
         }
     }
 
@@ -231,17 +235,22 @@ struct TVLoginView: View {
                 }
                 .accessibilityIdentifier("doutv.login.account.loading")
             }
-            Text("正在恢复个性化推荐与互动权限")
+            Text("登录完成，正在同步账号内容…")
                 .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
-            Button("完成") {
-                dismiss()
-            }
-            .buttonStyle(TVLoginCapsuleStyle())
-            .focused($focused, equals: .finish)
-            .accessibilityIdentifier("doutv.login.finish")
+                .accessibilityIdentifier("doutv.login.complete")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func scheduleAutomaticCompletion() {
+        guard completionTask == nil else { return }
+        completionTask = Task { @MainActor in
+            await model.loadAccountProfile()
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, login.phase == .done else { return }
+            dismiss()
+        }
     }
 
     private var accountInitial: String {

@@ -70,13 +70,27 @@ Apple 文档：
 
 同一个 `runRead` runner 现在也用于推荐、评论、搜索、关注、直播和作者资料的只读失败回退。写接口不进入 WebKit：点赞、收藏、评论发布和关注始终要求原生登录 Cookie 与 `bd-ticket-guard` 票据。
 
-WebKit 页面窗口只有 2×2 pt、页面视图隐藏且不可交互，不参与 tvOS focus/navigation。该方案是明确的非 App Store 偏差，依赖私有 API；运行时缺少 WebKit 时会安全回退到原生错误状态。
+承载页面的宿主窗口只有 2×2 pt，内部请求页按 DouDuo 的签名桌面环境使用 1200×800 pt；页面视图隐藏且不可交互，不参与 tvOS focus/navigation。该方案是明确的非 App Store 偏差，依赖私有 API；运行时缺少 WebKit 时会安全回退到原生错误状态。
+
+## 会话复用与启动速度
+
+- 登录 Cookie 仍保存在 App 沙盒并跨启动恢复；登录测试会创建新的 Cookie store 实例验证身份、缓存作用域和清理行为。
+- 当 `webid`、`msToken`、`UIFID`/`UIFID_TEMP`、`s_v_web_id` 与 `ttwid`/挑战 Cookie 已完整存在时，`prepare()` 跳过首页和精选页 HTML 引导，直接进入 JavaScriptCore/URLSession 推荐请求。
+- 推荐启动快照写入 Application Support，文件名使用不可逆账号作用域；仅十分钟内的可播放快照可用于首帧，真正的签名网络结果随后覆盖同 ID 作品并追加新内容。
+- 推荐队列在剩余四条时提前取下一页，而不是等到只剩一条时才发起请求。
+- 视频详情、相关推荐、评论回复、翻译和弹幕等通用只读脚本复用 `/jingxuan` 页面上下文；只有作者主页、个人页和直播站才切换到各自的专用页面。这样避免视频详情页安全 SDK 未就绪时等待到超时。
+- WebKit 受保护只读请求补齐 `x-tt-argus`、`x-secsdk-csrf-token` 和可用的 session DTraits 头，调用方仍不能传入 Cookie 或任意主机。
+- 请求页会等待 `byted_acrawler` 存在且 XMLHttpRequest 已被页面安全 SDK 接管；只看到 fetch 钩子时不会把未签名的 XHR 读取当成可用环境。
+- 每次页面内读取遇到瞬时 `status < 0` 会按 600 ms、1.2 s 退避重试，最多三次；这与 DouDuo 页面桥的短重试策略一致。
+- 精选页若被导航到验证码中间页，会清理 WebView 侧挑战 Cookie，并用主站入口重建一次只读上下文；仍要求验证码时如实报告，不绕过平台验证。
+- 这些优化只改变等待时间和缓存顺序，不改变 WebKit 兜底判定、只读边界或任何账号写链路。
+- `DouyinClient.requestLatencies` 仅保存方法、URL path、传输类型、状态和耗时，不记录 query、Cookie、token 或响应正文。
 
 ## 内存边界
 
 - 全局只保留一个隐藏 WebView，通过页面内导航顺序复用；不同作者、推荐、评论、搜索和直播切换不会叠加多个 WebContent 进程。
 - 所有 WebKit 只读请求通过单租约队列串行执行，禁止并发覆盖页面 URL、Cookie 或 `window.__doutvWebKitResult`。
-- 空闲 20 秒后停止加载并释放 WebView；暂停销毁前额外保留 500 ms，避开私有 WebKit 的 navigation-transition 断言。
+- 请求页保持温热 120 秒，避免短时间连续打开评论、搜索、作者或相关推荐时反复冷启动安全 SDK；暂停销毁前额外保留 500 ms，避开私有 WebKit 的 navigation-transition 断言。
 - crawler 页面禁用图片资源；每次脚本执行完成后清空 `window.__doutvWebKitResult`，避免保留上一页完整 JSON。
 - `URLCache` 限制为 64 MB 内存 / 256 MB 磁盘；普通视频预缓冲 12 秒，直播预缓冲 8 秒。
 - 直播聊天只保留最近 200 条。作品、搜索和 feed 仅保留轻量元数据，封面由 `LazyVGrid`/`AsyncImage` 按可见区域加载。
