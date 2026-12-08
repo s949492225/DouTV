@@ -18,6 +18,8 @@
 - 二者必须指向同一个提交。
 - 推送 tag 前，发布提交必须已经合并到 `main` 并推送到 `origin/main`。
 - tag 提交必须是远端 `main` 的祖先；未合并到 `main` 的 tag 不允许发布。
+- 每次发布只允许产生一个 GitHub Actions 运行，即 `v*` tag 触发的 `Release IPA`。
+- 同步发布分支或 `main` 不得触发 CI。CI 只用于 Pull Request 或手动运行，避免与发布构建重复。
 
 发布提交至少包含：
 
@@ -48,4 +50,4 @@ GitHub Release 标题固定为 `DouTV tvOS X.Y.Z (vX.Y.Z)`，同时显示版本�
 
 `CI` 与 `Release IPA` 必须使用同一个固定 Xcode 26.3；runner 默认 Xcode 不具备工程所需的新版 tvOS SDK，不能作为构建基线。
 
-Release workflow 只在轻量 Ubuntu job 校验 tag、分支、版本、发布说明和 `main` 合并状态，然后在单个 macOS runner 中构建 Release tvOS app、打包并发布，不运行全量 Core/JavaScriptCore/UI 测试。功能测试必须在合并到 `main` 和推送 tag 前按 [`testing.md`](testing.md) 只选择改动范围执行。CI 只做 generic tvOS 编译验证，不再把完整测试套件塞入每个 push。
+Release workflow 只在轻量 Ubuntu job 校验 tag、分支、版本、发布说明和 `main` 合并状态，然后在单个 macOS runner 中构建 Release tvOS app、打包并发布，不运行全量 Core/JavaScriptCore/UI 测试。功能测试必须在合并到 `main` 和推送 tag 前按 [`testing.md`](testing.md) 只选择改动范围执行。CI 只在 Pull Request 或手动运行时做 generic tvOS 编译验证，普通分支和 `main` push 不启动第二个 Action。

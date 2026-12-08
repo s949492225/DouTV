@@ -166,6 +166,8 @@ git tag vX.Y.Z
 git push origin refs/tags/vX.Y.Z:refs/tags/vX.Y.Z
 ```
 
+一次发布只允许产生一个 GitHub Actions 运行。版本分支和 `main` 同步不会自动触发 CI；自动 CI 仅用于 Pull Request 或手动运行，发布构建只由最终的 `v*` tag 触发。
+
 推送 `v*` tag 后，[release.yml](.github/workflows/release.yml) 会：
 
 1. 校验 tag、远端同名分支、提交、`MARKETING_VERSION`、Release Notes，以及 tag 提交是否已经包含在远端 `main`。
