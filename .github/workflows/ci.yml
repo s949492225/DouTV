@@ -6,10 +6,19 @@ on:
   pull_request:
 
 jobs:
-  core-and-tvos-build:
+  core:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
+      - name: Test cross-platform core
+        working-directory: Packages/DouTVCore
+        run: swift test
+
+  tvos-build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
 
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
@@ -19,9 +28,30 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Test cross-platform core
-        working-directory: Packages/DouTVCore
-        run: swift test
+      - name: Generate tvOS project
+        run: xcodegen generate --spec project-tv.yml
+
+      - name: Build tvOS app and tests
+        run: |
+          xcodebuild \
+            -project DouTV.xcodeproj \
+            -scheme DouTV \
+            -destination 'generic/platform=tvOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            build-for-testing
+
+  javascript:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.3"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
 
       - name: Generate tvOS project
         run: xcodegen generate --spec project-tv.yml
@@ -34,12 +64,3 @@ jobs:
             -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO \
             test
-
-      - name: Build tvOS app and tests
-        run: |
-          xcodebuild \
-            -project DouTV.xcodeproj \
-            -scheme DouTV \
-            -destination 'generic/platform=tvOS' \
-            CODE_SIGNING_ALLOWED=NO \
-            build-for-testing

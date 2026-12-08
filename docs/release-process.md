@@ -46,3 +46,5 @@ GitHub Release 标题固定为 `DouTV tvOS X.Y.Z (vX.Y.Z)`，同时显示版本�
 工作流也会拒绝没有同名发布分支、版本号不一致、缺少 Release Notes、已存在同名 Release 或资产校验失败的发布。
 
 `CI` 与 `Release IPA` 必须使用同一个固定 Xcode 26.3；runner 默认 Xcode 不具备工程所需的新版 tvOS SDK，不能作为构建基线。
+
+Release workflow 将发布校验、Core/JavaScriptCore 测试、tvOS Release 构建和 GitHub Release 发布拆成独立 job。测试与构建只依赖校验结果并并行执行，发布会等待两者同时成功后开始，避免原先 JavaScriptCore 测试阻塞 tvOS Release 构建造成的串行等待。CI 的 Core、tvOS build-for-testing 和 JavaScriptCore 测试也拆成并行 job。

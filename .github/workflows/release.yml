@@ -19,25 +19,16 @@ permissions:
   contents: write
 
 jobs:
-  build-and-release:
-    runs-on: macos-15
+  validate:
+    runs-on: ubuntu-latest
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
-
     steps:
       - name: Check out release revision
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
           fetch-depth: 0
-
-      - name: Select Xcode
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: "26.3"
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
 
       - name: Validate release branch, tag, version, and notes
         run: |
@@ -52,6 +43,25 @@ jobs:
           test -f "docs/releases/${TAG}.md"
           git fetch origin "refs/heads/${TAG}:refs/remotes/origin/${TAG}"
           test "$(git rev-parse HEAD)" = "$(git rev-parse "origin/${TAG}")"
+
+  tests:
+    needs: validate
+    runs-on: macos-15
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out release revision
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.3"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
 
       - name: Test cross-platform core
         working-directory: Packages/DouTVCore
@@ -68,6 +78,28 @@ jobs:
             -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO \
             test
+
+  build:
+    needs: validate
+    runs-on: macos-15
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out release revision
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.3"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate tvOS project
+        run: xcodegen generate --spec project-tv.yml
 
       - name: Build release app
         run: |
@@ -108,14 +140,40 @@ jobs:
               > "SHA256SUMS.txt"
           )
 
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DouTV-${{ env.TAG }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: [tests, build]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out release revision
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: DouTV-${{ env.TAG }}
+          path: dist
+
       - name: Generate release notes
         run: |
           set -euo pipefail
           VERSION="${TAG#v}"
           NOTES="docs/releases/${TAG}.md"
           RELEASE_TITLE="DouTV tvOS ${VERSION} (${TAG})"
+          RELEASE_SHA="$(git rev-parse HEAD)"
           BUILD_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          COMMIT_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
+          COMMIT_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${RELEASE_SHA}"
           grep -qx '## 修复内容' "$NOTES"
 
           {
@@ -126,18 +184,10 @@ jobs:
             echo "- 版本：\`${VERSION}\`"
             echo "- Tag：\`${TAG}\`"
             echo "- 自动构建：[GitHub Actions #${GITHUB_RUN_ID}](${BUILD_URL})"
-            echo "- 发布提交：[\`${GITHUB_SHA}\`](${COMMIT_URL})"
+            echo "- 发布提交：[\`${RELEASE_SHA}\`](${COMMIT_URL})"
             echo
             awk 'NR == 1 && /^# / { next } { print }' "$NOTES"
           } > release-body.md
-
-      - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: DouTV-${{ env.TAG }}
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Publish verified GitHub release
         env:
@@ -156,7 +206,7 @@ jobs:
           gh release create "$TAG" \
             dist/*.ipa \
             dist/SHA256SUMS.txt \
-            --target "$GITHUB_SHA" \
+            --target "$(git rev-parse HEAD)" \
             --verify-tag \
             --title "$RELEASE_TITLE" \
             --notes-file release-body.md \
