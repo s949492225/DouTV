@@ -7,54 +7,107 @@ struct TVCommentsPanel: View {
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: CommentFocus?
     @State private var showComposer = false
+    @State private var showDanmakuComposer = false
     @State private var showLogin = false
     @State private var replyTarget: CommentItem?
+    @State private var replyThread: CommentItem?
+    @State private var replyThreadItems: [CommentItem] = []
+    @State private var replyThreadCursor = 0
+    @State private var replyThreadHasMore = false
+    @State private var replyThreadLoading = false
+    @State private var replyThreadError: String?
+    @State private var selectedTab: PanelTab = .comments
     @Namespace private var panelFocusScope
 
     private enum CommentFocus: Hashable {
+        case tab(PanelTab)
         case compose
+        case danmakuCompose
         case reaction(String)
-        case close
+        case replies(String)
         case comment(String)
+        case translate(String)
+        case reply(String)
+        case replyRoot
+        case replyRetry
+        case danmaku(String)
+    }
+
+    private enum PanelTab: String, CaseIterable, Identifiable {
+        case comments = "评论"
+        case danmaku = "弹幕"
+
+        var id: String { rawValue }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider().overlay(Color.white.opacity(0.1))
-            composerAndReactions
-            Divider().overlay(Color.white.opacity(0.12))
-            content
+            if let replyThread {
+                replyThreadDetail(replyThread)
+            } else {
+                tabSelector
+                Divider().overlay(Color.white.opacity(0.1))
+                composerAndReactions
+                Divider().overlay(Color.white.opacity(0.12))
+                content
+            }
         }
-        .background(.ultraThinMaterial)
-        .background(Color.black.opacity(0.52))
-        .clipShape(TVDesign.sidePanelShape)
-        .overlay {
-            TVDesign.sidePanelShape
-                .stroke(Color.white.opacity(0.12), lineWidth: 1)
-        }
+        .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: false)
         .focusSection()
         .focusScope(panelFocusScope)
-        .onExitCommand(perform: onClose)
+        .onExitCommand(perform: handleExit)
         .defaultFocus($focused, .compose)
         .task {
             await model.loadComments()
             try? await Task.sleep(for: .milliseconds(160))
+            if focused == nil {
+                focused = .compose
+                resetFocus(in: panelFocusScope)
+            }
+        }
+        .onAppear {
             focused = .compose
             resetFocus(in: panelFocusScope)
+        }
+        .onChange(of: selectedTab) { _, tab in
+            if tab == .danmaku {
+                Task { await model.loadDanmaku() }
+            }
         }
         .sheet(isPresented: $showComposer, onDismiss: {
             replyTarget = nil
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(120))
-                focused = .compose
-                resetFocus(in: panelFocusScope)
+                if replyThread != nil {
+                    await loadReplyThread(reset: true)
+                } else {
+                    try? await Task.sleep(for: .milliseconds(120))
+                    focused = .compose
+                    resetFocus(in: panelFocusScope)
+                }
             }
         }) {
             TVCommentComposer(
                 model: model,
                 isPresented: $showComposer,
-                replyTarget: replyTarget
+                replyTarget: replyTarget,
+                threadRoot: replyThread
+            )
+        }
+        .sheet(
+            isPresented: $showDanmakuComposer,
+            onDismiss: {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(120))
+                    focused = .danmakuCompose
+                    resetFocus(in: panelFocusScope)
+                }
+            }
+        ) {
+            TVDanmakuComposer(
+                model: model,
+                isPresented: $showDanmakuComposer
             )
         }
         .sheet(isPresented: $showLogin, onDismiss: {
@@ -65,7 +118,7 @@ struct TVCommentsPanel: View {
                 resetFocus(in: panelFocusScope)
             }
         }) {
-            TVLoginView(login: model.login)
+            TVLoginView(model: model, login: model.login)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("doutv.comments.panel")
@@ -74,31 +127,71 @@ struct TVCommentsPanel: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("评论")
+                Text(replyThread == nil ? selectedTab.rawValue : "回复")
                     .font(.system(size: TVDesign.titleSize, weight: .bold))
-                Text("\(max(model.comments.count, model.current?.stats.comment ?? 0)) 条讨论")
+                Text(headerSubtitle)
                     .font(.system(size: TVDesign.secondarySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
             }
             Spacer()
-            Button {
-                onClose()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 22, weight: .bold))
-                    .frame(width: 58, height: 58)
-                    .background(.white.opacity(0.1), in: Circle())
-            }
-            .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Circle())))
-            .focused($focused, equals: .close)
-            .accessibilityLabel("关闭评论")
-            .accessibilityIdentifier("doutv.comments.close")
         }
         .padding(.horizontal, TVDesign.panelHeaderInset)
-        .padding(.vertical, 24)
+        .padding(.top, TVDesign.panelTopInset)
+        .padding(.bottom, TVDesign.panelSectionSpacing)
     }
 
+    private var headerSubtitle: String {
+        if let replyThread {
+            let count = replyThreadItems.isEmpty
+                ? max(replyThread.replies, 0)
+                : replyThreadItems.count
+            return "\(replyThread.name) · \(count) 条"
+        }
+        switch selectedTab {
+        case .comments:
+            return "\(max(model.comments.count, model.current?.stats.comment ?? 0)) 条讨论"
+        case .danmaku:
+            return model.danmakuLoading
+                ? "正在加载弹幕"
+                : "\(model.danmakuItems.count) 条弹幕"
+        }
+    }
+
+    private var tabSelector: some View {
+        HStack(spacing: TVDesign.controlSpacing) {
+            ForEach(PanelTab.allCases) { tab in
+                Button {
+                    selectedTab = tab
+                } label: {
+                    Text(tab.rawValue)
+                        .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 60)
+                        .background(
+                            selectedTab == tab
+                                ? Color.white.opacity(0.16)
+                                : Color.white.opacity(0.05),
+                            in: Capsule()
+                        )
+                }
+                .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
+                .focused($focused, equals: .tab(tab))
+                .accessibilityIdentifier("doutv.comments.tab.\(tab.rawValue)")
+            }
+        }
+        .padding(.horizontal, TVDesign.panelContentInset)
+        .padding(.vertical, 14)
+    }
+
+    @ViewBuilder
     private var composerAndReactions: some View {
+        if selectedTab == .comments {
+            commentComposerAndReactions
+        } else {
+            danmakuComposer
+        }
+    }
+
+    private var commentComposerAndReactions: some View {
         VStack(spacing: TVDesign.controlSpacing) {
             Button {
                 replyTarget = nil
@@ -111,9 +204,9 @@ struct TVCommentsPanel: View {
                     Text("支持系统听写")
                         .foregroundStyle(TVDesign.secondaryText)
                 }
-                .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                .font(.system(size: TVDesign.bodySize, weight: .semibold))
                 .padding(.horizontal, TVDesign.panelContentInset)
-                .frame(maxWidth: .infinity, minHeight: 64)
+                .frame(maxWidth: .infinity, minHeight: 68)
                 .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 18))
             }
             .buttonStyle(TVPanelWideButtonStyle())
@@ -141,6 +234,141 @@ struct TVCommentsPanel: View {
         .padding(.vertical, 18)
     }
 
+    private var danmakuComposer: some View {
+        Button {
+            showDanmakuComposer = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "text.bubble")
+                Text("发送弹幕")
+                Spacer()
+                Text("在当前位置发送")
+                    .foregroundStyle(TVDesign.secondaryText)
+            }
+            .font(.system(size: TVDesign.bodySize, weight: .semibold))
+            .padding(.horizontal, TVDesign.panelContentInset)
+            .frame(maxWidth: .infinity, minHeight: 68)
+            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(TVPanelWideButtonStyle())
+        .focused($focused, equals: .danmakuCompose)
+        .accessibilityIdentifier("doutv.danmaku.compose")
+        .padding(.horizontal, TVDesign.panelContentInset)
+        .padding(.vertical, 18)
+    }
+
+    private func replyThreadDetail(_ thread: CommentItem) -> some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                LazyVStack(spacing: TVDesign.controlSpacing) {
+                    commentRow(thread)
+                        .background(
+                            Color.white.opacity(0.045),
+                            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        )
+                        .accessibilityElement(children: .combine)
+
+                    if replyThreadLoading, replyThreadItems.isEmpty {
+                        ProgressView("正在加载回复")
+                            .controlSize(.large)
+                            .frame(maxWidth: .infinity, minHeight: 180)
+                    } else if let replyThreadError, replyThreadItems.isEmpty {
+                        VStack(spacing: 16) {
+                            Text(replyThreadError)
+                                .font(.system(size: TVDesign.bodySize, weight: .medium))
+                                .foregroundStyle(TVDesign.secondaryText)
+                                .multilineTextAlignment(.center)
+                            Button("重新加载") {
+                                Task { await loadReplyThread(reset: true) }
+                            }
+                            .buttonStyle(TVPanelWideButtonStyle())
+                            .focused($focused, equals: .replyRetry)
+                            .accessibilityIdentifier("doutv.comment.replies.retry")
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 180)
+                    } else if replyThreadItems.isEmpty {
+                        VStack(spacing: 16) {
+                            Text("暂时没有可见回复")
+                                .font(.system(size: TVDesign.bodySize, weight: .medium))
+                                .foregroundStyle(TVDesign.secondaryText)
+                            Button("重新加载") {
+                                Task { await loadReplyThread(reset: true) }
+                            }
+                            .buttonStyle(TVPanelWideButtonStyle())
+                            .focused($focused, equals: .replyRetry)
+                            .accessibilityIdentifier("doutv.comment.replies.retry")
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 180)
+                    } else {
+                        ForEach(replyThreadItems) { reply in
+                            Button {
+                                replyTarget = reply
+                                showComposer = true
+                            } label: {
+                                commentRow(reply)
+                            }
+                            .buttonStyle(CommentRowButtonStyle())
+                            .focused($focused, equals: .reply(reply.id))
+                            .onAppear {
+                                if reply.id == replyThreadItems.last?.id,
+                                   replyThreadHasMore,
+                                   !replyThreadLoading {
+                                    Task { await loadReplyThread(reset: false) }
+                                }
+                            }
+                            .accessibilityLabel(
+                                "\(reply.name)的回复：\(reply.text)。选择以回复"
+                            )
+                            .accessibilityIdentifier("doutv.comment.reply")
+                        }
+                    }
+
+                    if replyThreadLoading, !replyThreadItems.isEmpty {
+                        ProgressView()
+                            .controlSize(.large)
+                            .padding(.vertical, 18)
+                    } else if let replyThreadError, !replyThreadItems.isEmpty {
+                        Text(replyThreadError)
+                            .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                            .foregroundStyle(.orange)
+                            .padding(.vertical, 18)
+                    }
+                }
+                .padding(.horizontal, TVDesign.panelContentInset)
+                .padding(.vertical, TVDesign.panelSectionSpacing)
+            }
+            .scrollIndicators(.hidden)
+            .focusSection()
+
+            Divider().overlay(Color.white.opacity(0.12))
+
+            Button {
+                replyTarget = nil
+                showComposer = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "arrowshape.turn.up.left")
+                    Text("回复 @\(thread.name)")
+                    Spacer()
+                    Text("支持系统听写")
+                        .foregroundStyle(TVDesign.secondaryText)
+                }
+                .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                .padding(.horizontal, TVDesign.panelContentInset)
+                .frame(maxWidth: .infinity, minHeight: 68)
+                .background(
+                    .white.opacity(0.1),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                )
+            }
+            .buttonStyle(TVPanelWideButtonStyle())
+            .focused($focused, equals: .replyRoot)
+            .accessibilityIdentifier("doutv.comment.reply.root")
+            .padding(.horizontal, TVDesign.panelContentInset)
+            .padding(.vertical, 18)
+        }
+    }
+
     private func sendQuickReaction(_ text: String) {
         guard model.isLoggedIn else {
             showLogin = true
@@ -153,6 +381,15 @@ struct TVCommentsPanel: View {
 
     @ViewBuilder
     private var content: some View {
+        if selectedTab == .comments {
+            commentsContent
+        } else {
+            danmakuContent
+        }
+    }
+
+    @ViewBuilder
+    private var commentsContent: some View {
         if model.commentsLoading, model.comments.isEmpty {
             ProgressView("正在加载评论")
                 .controlSize(.large)
@@ -168,18 +405,9 @@ struct TVCommentsPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVStack(spacing: 10) {
+                LazyVStack(spacing: TVDesign.controlSpacing) {
                     ForEach(model.comments) { comment in
-                        Button {
-                            replyTarget = comment
-                            showComposer = true
-                        } label: {
-                            commentRow(comment)
-                        }
-                        .buttonStyle(CommentRowButtonStyle())
-                        .focused($focused, equals: .comment(comment.id))
-                        .accessibilityLabel("\(comment.name)的评论：\(comment.text)。选择以回复")
-                        .accessibilityIdentifier("doutv.comment")
+                        commentEntry(comment)
                     }
                 }
                 .padding(.horizontal, TVDesign.panelContentInset)
@@ -189,19 +417,163 @@ struct TVCommentsPanel: View {
         }
     }
 
+    @ViewBuilder
+    private var danmakuContent: some View {
+        if model.danmakuLoading, model.danmakuItems.isEmpty {
+            ProgressView("正在加载弹幕")
+                .controlSize(.large)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let error = model.danmakuError, model.danmakuItems.isEmpty {
+            VStack(spacing: 18) {
+                Text(error)
+                    .font(.system(size: TVDesign.bodySize, weight: .medium))
+                    .foregroundStyle(TVDesign.secondaryText)
+                    .multilineTextAlignment(.center)
+                Button("重新加载") {
+                    Task { await model.loadDanmaku(force: true) }
+                }
+                .buttonStyle(TVPanelWideButtonStyle())
+                .focused($focused, equals: .danmaku("retry"))
+                .accessibilityIdentifier("doutv.danmaku.retry")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if model.danmakuItems.isEmpty {
+            VStack(spacing: 18) {
+                Image(systemName: "text.bubble")
+                    .font(.system(size: 48, weight: .light))
+                Text("还没有弹幕")
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
+            }
+            .foregroundStyle(TVDesign.secondaryText)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(model.danmakuItems) { item in
+                        Button {
+                            model.playback.seek(to: item.offset)
+                            model.revealControls()
+                        } label: {
+                            HStack(spacing: 16) {
+                                Text(FeedFormatting.duration(item.offset))
+                                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                                    .foregroundStyle(TVDesign.secondaryText)
+                                    .frame(width: 64, alignment: .leading)
+                                Text(item.text)
+                                    .font(.system(size: TVDesign.bodySize, weight: .medium))
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(.horizontal, TVDesign.panelContentInset)
+                            .padding(.vertical, 16)
+                        }
+                        .buttonStyle(CommentRowButtonStyle())
+                        .focused($focused, equals: .danmaku(item.id))
+                        .accessibilityLabel(
+                            "\(FeedFormatting.duration(item.offset)) 的弹幕：\(item.text)"
+                        )
+                        .accessibilityHint("跳转到弹幕出现的时间")
+                        .accessibilityIdentifier("doutv.danmaku")
+                    }
+                }
+                .padding(.vertical, 18)
+            }
+            .clipped()
+        }
+    }
+
+    private func commentEntry(_ comment: CommentItem) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                replyTarget = comment
+                showComposer = true
+            } label: {
+                commentRow(comment)
+            }
+            .buttonStyle(CommentRowButtonStyle())
+            .focused($focused, equals: .comment(comment.id))
+            .accessibilityLabel(
+                "\(comment.name)的评论：\(comment.text)。选择以回复"
+            )
+            .accessibilityIdentifier("doutv.comment")
+
+            if let translated = model.translatedComment(comment.id) {
+                Text(translated)
+                    .font(.system(size: TVDesign.bodySize, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .padding(.horizontal, TVDesign.panelContentInset)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.black.opacity(0.18))
+                    .accessibilityIdentifier("doutv.comment.translation")
+            }
+
+            if comment.replies > 0, replyThread == nil {
+                Button {
+                    openReplyThread(comment)
+                } label: {
+                    Label(
+                        "查看 \(comment.replies) 条回复",
+                        systemImage: "arrowshape.turn.up.left.2"
+                    )
+                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 48)
+                }
+                .buttonStyle(TVCommentTranslateButtonStyle())
+                .focused($focused, equals: .replies(comment.id))
+                .accessibilityHint("打开回复列表")
+                .accessibilityIdentifier("doutv.comment.replies")
+                .padding(.horizontal, TVDesign.panelContentInset)
+            }
+
+            HStack(spacing: 12) {
+                Button {
+                    Task { await model.translateComment(comment) }
+                } label: {
+                    HStack(spacing: 8) {
+                        if model.isTranslatingComment(comment.id) {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "character.book.closed")
+                        }
+                        Text(
+                            model.translatedComment(comment.id) == nil
+                                ? "翻译"
+                                : "收起翻译"
+                        )
+                    }
+                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 48)
+                }
+                .buttonStyle(TVCommentTranslateButtonStyle())
+                .focused($focused, equals: .translate(comment.id))
+                .disabled(model.isTranslatingComment(comment.id))
+                .accessibilityIdentifier("doutv.comment.translate")
+
+                if let error = model.translationError(for: comment.id) {
+                    Text(error)
+                        .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                        .foregroundStyle(.orange)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, TVDesign.panelContentInset)
+            .padding(.vertical, 10)
+        }
+    }
+
     private func commentRow(_ comment: CommentItem) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            AsyncImage(url: comment.avatar.flatMap(URL.init(string:))) { phase in
-                if let image = phase.image {
-                    image.resizable().scaledToFill()
-                } else {
-                    Circle()
-                        .fill(.white.opacity(0.14))
-                        .overlay {
-                            Text(String(comment.name.prefix(1)))
-                                .font(.system(size: TVDesign.secondarySize, weight: .bold, design: .rounded))
-                        }
-                }
+            TVRemoteImage(url: validatedHTTPURL(comment.avatar ?? "")) {
+                Circle()
+                    .fill(.white.opacity(0.14))
+                    .overlay {
+                        Text(String(comment.name.prefix(1)))
+                            .font(.system(size: TVDesign.secondarySize, weight: .bold))
+                    }
             }
             .frame(width: 44, height: 44)
             .clipShape(Circle())
@@ -241,16 +613,227 @@ struct TVCommentsPanel: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if comment.replies > 0 {
-                    Text("\(comment.replies) 条回复")
-                        .font(.system(size: TVDesign.secondarySize, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.5))
+                if let images = comment.images, !images.isEmpty {
+                    HStack(spacing: 10) {
+                        ForEach(Array(images.prefix(2).enumerated()), id: \.offset) {
+                            _, raw in
+                            TVRemoteImage(url: validatedHTTPURL(raw)) {
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(.white.opacity(0.08))
+                                    .overlay {
+                                        Image(systemName: "photo")
+                                            .font(.system(size: 24, weight: .medium))
+                                            .foregroundStyle(TVDesign.secondaryText)
+                                    }
+                            }
+                            .frame(width: 136, height: 102)
+                            .clipShape(
+                                RoundedRectangle(
+                                    cornerRadius: 12,
+                                    style: .continuous
+                                )
+                            )
+                            .accessibilityLabel("评论图片")
+                            .accessibilityIdentifier("doutv.comment.image")
+                        }
+                    }
+                    .padding(.top, 2)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, TVDesign.panelContentInset)
         .padding(.vertical, 16)
+    }
+
+    private func openReplyThread(_ comment: CommentItem) {
+        replyThread = comment
+        replyThreadItems = []
+        replyThreadCursor = 0
+        replyThreadHasMore = false
+        replyThreadError = nil
+        Task { await loadReplyThread(reset: true) }
+    }
+
+    private func closeReplyThread() {
+        guard let thread = replyThread else { return }
+        withAnimation(.easeInOut(duration: 0.18)) {
+            replyThread = nil
+            replyThreadItems = []
+            replyThreadError = nil
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(140))
+            focused = .replies(thread.id)
+            resetFocus(in: panelFocusScope)
+        }
+    }
+
+    private func handleExit() {
+        if replyThread != nil {
+            closeReplyThread()
+        } else {
+            onClose()
+        }
+    }
+
+    private func loadReplyThread(reset: Bool) async {
+        guard let thread = replyThread else { return }
+        guard reset || (!replyThreadLoading && replyThreadHasMore) else { return }
+        if reset {
+            guard !replyThreadLoading else { return }
+            replyThreadItems = []
+            replyThreadCursor = 0
+            replyThreadHasMore = false
+            replyThreadError = nil
+        }
+        replyThreadLoading = true
+        defer { replyThreadLoading = false }
+        do {
+            let page = try await model.fetchCommentReplies(
+                thread: thread,
+                cursor: reset ? 0 : replyThreadCursor
+            )
+            guard replyThread?.id == thread.id else { return }
+            var seen = Set(replyThreadItems.map(\.id))
+            replyThreadItems.append(
+                contentsOf: page.items.filter { seen.insert($0.id).inserted }
+            )
+            replyThreadCursor = page.cursor
+            replyThreadHasMore = page.hasMore
+            replyThreadError = nil
+            if reset {
+                await focusFirstReply()
+            }
+        } catch {
+            guard replyThread?.id == thread.id else { return }
+            replyThreadError = error.localizedDescription
+            if reset {
+                await focusReplyError()
+            }
+        }
+    }
+
+    private func focusFirstReply() async {
+        try? await Task.sleep(for: .milliseconds(160))
+        if let first = replyThreadItems.first {
+            focused = .reply(first.id)
+        } else if replyThreadError != nil {
+            focused = .replyRetry
+        } else {
+            focused = .replyRoot
+        }
+        resetFocus(in: panelFocusScope)
+    }
+
+    private func focusReplyError() async {
+        try? await Task.sleep(for: .milliseconds(120))
+        focused = .replyRetry
+        resetFocus(in: panelFocusScope)
+    }
+
+    private func validatedHTTPURL(_ raw: String) -> URL? {
+        guard
+            let url = URL(string: raw),
+            let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https"
+        else {
+            return nil
+        }
+        return url
+    }
+}
+
+private struct TVDanmakuComposer: View {
+    @ObservedObject var model: FeedViewModel
+    @Binding var isPresented: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft = ""
+    @FocusState private var focused: Field?
+
+    private enum Field: Hashable {
+        case draft
+        case send
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.96).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("发送弹幕")
+                        .font(.system(size: TVDesign.titleSize, weight: .bold))
+                    Text("发送位置 \(FeedFormatting.duration(model.playback.currentTime))")
+                        .font(.system(size: TVDesign.bodySize, weight: .medium))
+                        .foregroundStyle(TVDesign.secondaryText)
+                }
+
+                TextField("写一条弹幕…", text: $draft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: TVDesign.bodySize, weight: .medium))
+                    .padding(22)
+                    .frame(minHeight: 104)
+                    .background(
+                        .white.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    )
+                    .focused($focused, equals: .draft)
+                    .onSubmit(submit)
+                    .accessibilityIdentifier("doutv.danmaku.input")
+
+                if let error = model.danmakuError, !error.isEmpty {
+                    Text(error)
+                        .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                        .foregroundStyle(.orange)
+                }
+
+                HStack(spacing: 16) {
+                    Spacer()
+                    Button {
+                        submit()
+                    } label: {
+                        if model.danmakuPosting {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("发送", systemImage: "paperplane.fill")
+                        }
+                    }
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                    .padding(.horizontal, 28)
+                    .frame(minHeight: 72)
+                    .background(.white.opacity(0.12), in: Capsule())
+                    .buttonStyle(TVPanelWideButtonStyle())
+                    .focused($focused, equals: .send)
+                    .disabled(
+                        draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || model.danmakuPosting
+                    )
+                    .accessibilityIdentifier("doutv.danmaku.send")
+                }
+            }
+            .padding(TVDesign.dialogContentInset)
+            .frame(width: 900)
+            .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
+        }
+        .defaultFocus($focused, .draft)
+        .onExitCommand {
+            dismiss()
+        }
+        .task {
+            try? await Task.sleep(for: .milliseconds(260))
+            focused = .draft
+        }
+    }
+
+    private func submit() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        Task {
+            if await model.publishDanmaku(text, offset: model.playback.currentTime) {
+                isPresented = false
+                dismiss()
+            }
+        }
     }
 }
 
@@ -308,6 +891,35 @@ private struct CommentRowButtonBody: View {
                     )
             }
             .scaleEffect(isFocused ? 1.012 : 1)
+            .animation(.easeOut(duration: 0.14), value: isFocused)
+            .opacity(configuration.isPressed ? 0.84 : 1)
+    }
+}
+
+private struct TVCommentTranslateButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVCommentTranslateButtonBody(configuration: configuration)
+    }
+}
+
+private struct TVCommentTranslateButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .background(
+                isFocused ? Color.white.opacity(0.2) : Color.white.opacity(0.06),
+                in: Capsule()
+            )
+            .overlay {
+                Capsule().stroke(
+                    isFocused ? Color.white : Color.white.opacity(0.08),
+                    lineWidth: isFocused ? 2 : 1
+                )
+            }
+            .scaleEffect(isFocused ? 1.04 : 1)
+            .shadow(color: isFocused ? .white.opacity(0.18) : .clear, radius: 8)
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.84 : 1)
     }

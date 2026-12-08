@@ -190,7 +190,16 @@ enum DouyinScripts {
         time: comment.create_time || 0,
         replies: comment.reply_comment_total || 0,
         ip: comment.ip_label || null,
-        replyToName: comment.reply_to_username || null
+        replyToName: comment.reply_to_username || null,
+        images: (comment.image_list || [])
+          .map(image =>
+            first(image.medium_url)
+            || first(image.thumb_url)
+            || first(image.crop_url)
+            || first(image.origin_url)
+            || imageURL(image)
+          )
+          .filter(Boolean)
       };
     });
     return JSON.stringify({
@@ -199,6 +208,168 @@ enum DouyinScripts {
       cursor: decoded.cursor || 0,
       hasMore: !!decoded.has_more,
       total: decoded.total || items.length,
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let commentReplies = #"""
+    const mapComment = comment => {
+      const user = comment.user || {};
+      return {
+        id: String(comment.cid || comment.comment_id || ''),
+        text: comment.text || '',
+        name: user.nickname || '抖音用户',
+        avatar: first(user.avatar_thumb),
+        digg: comment.digg_count || 0,
+        time: comment.create_time || 0,
+        replies: comment.reply_comment_total || 0,
+        ip: comment.ip_label || null,
+        replyToName: comment.reply_to_username || null,
+        images: (comment.image_list || [])
+          .map(image =>
+            first(image.medium_url)
+            || first(image.thumb_url)
+            || first(image.crop_url)
+            || first(image.origin_url)
+            || imageURL(image)
+          )
+          .filter(Boolean)
+      };
+    };
+    const parseReplies = response => {
+      const decoded = parse(response.t);
+      if (!decoded || !Array.isArray(decoded.comments)) return null;
+      return {
+        status: response.s,
+        items: decoded.comments.map(mapComment).filter(item => item.id),
+        cursor: decoded.cursor || 0,
+        hasMore: !!decoded.has_more,
+        total: decoded.total || decoded.comments.length,
+        msg: decoded.status_msg || null
+      };
+    };
+    let response = await req(
+      'GET',
+      '/aweme/v2/web/comment/list/reply/?' + new URLSearchParams({
+        item_id: id,
+        comment_id: commentID,
+        cut_version: '1',
+        cursor: String(cursor || 0),
+        count: '10',
+        item_type: '0'
+      }).toString()
+    );
+    let page = parseReplies(response);
+    if (!page) {
+      response = await req(
+        'GET',
+        '/aweme/v1/web/comment/list/reply/?' + new URLSearchParams({
+          item_id: id,
+          comment_id: commentID,
+          cut_version: '1',
+          cursor: String(cursor || 0),
+          count: '10',
+          item_type: '0'
+        }).toString()
+      );
+      page = parseReplies(response);
+    }
+    return JSON.stringify(page || {
+      status: response.s === 200 ? 403 : response.s,
+      items: [],
+      cursor: 0,
+      hasMore: false,
+      total: 0,
+      msg: '抖音没有返回回复'
+    });
+    """#
+
+    static let commentEmoji = #"""
+    const response = await req(
+      'GET',
+      '/aweme/v1/web/emoji/list/?' + q({})
+    );
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        items: [],
+        msg: '表情加载失败'
+      });
+    }
+    const items = (decoded.emoji_list || [])
+      .filter(item => item && item.display_name && !item.hide)
+      .map(item => ({
+        displayName: item.display_name,
+        url: ((item.emoji_url || {}).url_list || [])[0] || null
+      }));
+    return JSON.stringify({
+      status: response.s,
+      items: items,
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let commentTranslation = #"""
+    const response = await req(
+      'POST',
+      '/aweme/v1/web/comment/translate/?' + q({
+        comment_id: commentID,
+        target_language: targetLanguage,
+        comment_text: text,
+        comment_text_extra: '[]'
+      }),
+      ''
+    );
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        code: null,
+        text: null,
+        msg: '评论翻译没有返回数据'
+      });
+    }
+    return JSON.stringify({
+      status: response.s,
+      code: decoded.status_code ?? null,
+      text: decoded.traslate_comment || decoded.translate_comment || null,
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let danmaku = #"""
+    const params = Object.assign({}, base, {
+      app_name: 'aweme',
+      format: 'json',
+      group_id: id,
+      item_id: id,
+      start_time: '0',
+      end_time: duration,
+      duration: duration
+    });
+    const response = await req(
+      'GET',
+      '/aweme/v1/web/danmaku/get_v2/?' + new URLSearchParams(params).toString()
+    );
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        items: [],
+        msg: '弹幕加载失败'
+      });
+    }
+    const items = (decoded.danmaku_list || [])
+      .filter(item => item && item.text)
+      .map(item => ({
+        id: String(item.danmaku_id || ''),
+        text: item.text,
+        offset: (item.offset_time || 0) / 1000
+      }));
+    return JSON.stringify({
+      status: response.s,
+      items: items,
       msg: decoded.status_msg || null
     });
     """#
@@ -229,7 +400,8 @@ enum DouyinScripts {
         items: [],
         cursor: '0',
         hasMore: false,
-        msg: '搜索服务没有返回数据'
+        msg: '搜索服务没有返回数据',
+        verify: false
       });
     }
     const entries = Array.isArray(decoded.data) ? decoded.data : [];
@@ -252,6 +424,65 @@ enum DouyinScripts {
         decoded.search_nil_info
         && decoded.search_nil_info.search_nil_type === 'verify_check'
       )
+    });
+    """#
+
+    static let hotSearch = #"""
+    const response = await req(
+      'GET',
+      '/aweme/v1/web/hot/search/list/?' + q({
+        detail_list: '1',
+        source: '6',
+        board_type: '0',
+        board_sub_type: ''
+      })
+    );
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        items: [],
+        msg: '热榜加载失败'
+      });
+    }
+    const words = ((decoded.data || {}).word_list || [])
+      .filter(item => item && item.word)
+      .map(item => ({
+        word: item.word,
+        hot: item.hot_value || 0,
+        position: item.position ?? null
+      }));
+    return JSON.stringify({
+      status: response.s,
+      items: words,
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let searchSuggestions = #"""
+    const response = await req(
+      'GET',
+      '/aweme/v1/web/search/sug/?' + q({
+        keyword: keyword,
+        source: 'aweme_video_web',
+        from_group_id: ''
+      })
+    );
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        items: [],
+        msg: '搜索联想加载失败'
+      });
+    }
+    const items = (decoded.sug_list || [])
+      .map(item => item && item.content)
+      .filter(Boolean);
+    return JSON.stringify({
+      status: response.s,
+      items: items,
+      msg: decoded.status_msg || null
     });
     """#
 
@@ -285,6 +516,404 @@ enum DouyinScripts {
       status: response.s,
       items,
       cursor: String(decoded.cursor ?? 0),
+      hasMore: !!decoded.has_more,
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let relations = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
+    const following = kind === 'following';
+    const path = following
+      ? '/aweme/v1/web/user/following/list/?'
+      : '/aweme/v1/web/user/follower/list/?';
+    const params = {
+      user_id: uid,
+      sec_user_id: secUid,
+      offset: String(offset || 0),
+      min_time: String(minTime || 0),
+      max_time: String(maxTime || 0),
+      count: '20',
+      source_type: following ? '4' : '3',
+      gps_access: '0',
+      address_book_access: '0'
+    };
+    if (following) params.is_top = '1';
+    const response = await req('GET', path + q(params), null, protectedHeaders);
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        items: [],
+        cursor: {
+          offset: Number(offset || 0),
+          maxTime: Number(maxTime || 0),
+          minTime: Number(minTime || 0)
+        },
+        hasMore: false,
+        total: 0,
+        msg: '关注关系没有返回数据'
+      });
+    }
+    const entries = (following ? decoded.followings : decoded.followers) || [];
+    const items = entries
+      .filter(Boolean)
+      .map(user => ({
+        uid: user.uid ? String(user.uid) : '',
+        secUid: user.sec_uid || '',
+        name: user.nickname || user.remark_name || '',
+        avatar: first(user.avatar_larger) || first(user.avatar_thumb),
+        signature: user.signature || ''
+      }))
+      .filter(user => user.uid || user.secUid);
+    return JSON.stringify({
+      status: response.s,
+      items,
+      cursor: {
+        offset: Number(offset || 0) + items.length,
+        maxTime: Number(decoded.max_time || maxTime || 0),
+        minTime: Number(decoded.min_time || minTime || 0)
+      },
+      hasMore: !!decoded.has_more,
+      total: Number(decoded.total || 0),
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let selfSecUid = #"""
+    const params = Object.assign({}, base, {
+      publish_video_strategy_type: '2',
+      source: 'channel_pc_web',
+      personal_center_strategy: '1'
+    });
+    const response = await req(
+      'GET',
+      '/aweme/v1/web/user/profile/self/?' + new URLSearchParams(params).toString()
+    );
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        code: null,
+        secUid: '',
+        msg: '账号信息加载失败'
+      });
+    }
+    return JSON.stringify({
+      status: response.s,
+      code: decoded.status_code ?? null,
+      secUid: (decoded.user && decoded.user.sec_uid) || '',
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let selfProfile = #"""
+    const params = Object.assign({}, base, {
+      publish_video_strategy_type: '2',
+      source: 'channel_pc_web',
+      personal_center_strategy: '1'
+    });
+    const response = await req(
+      'GET',
+      '/aweme/v1/web/user/profile/self/?' + new URLSearchParams(params).toString()
+    );
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        user: null,
+        msg: '账号资料加载失败'
+      });
+    }
+    const user = decoded.user || null;
+    return JSON.stringify({
+      status: response.s,
+      user: user ? {
+        name: user.nickname || '',
+        avatar: imageURL(user.avatar_larger) || imageURL(user.avatar_thumb),
+        signature: user.signature || '',
+        secUid: user.sec_uid || '',
+        uid: user.uid ? String(user.uid) : '',
+        followers: user.follower_count || user.mplatform_followers_count || 0,
+        following: user.following_count || 0,
+        likes: user.total_favorited || 0,
+        works: user.aweme_count || 0,
+        ip: user.ip_location || null,
+        cover: imageURL(user.cover_url) || imageURL(user.white_cover_url),
+        followStatus: 0,
+        blocked: false
+      } : null,
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let library = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
+    let response;
+    if (kind === 'likes') {
+      response = await req(
+        'GET',
+        '/aweme/v1/web/aweme/favorite/?' + new URLSearchParams(Object.assign({}, base, {
+          sec_user_id: secUid,
+          max_cursor: cursor,
+          min_cursor: '0',
+          count: '18',
+          cut_version: '1'
+        })).toString(),
+        null,
+        protectedHeaders
+      );
+    } else if (kind === 'collections') {
+      response = await req(
+        'POST',
+        '/aweme/v1/web/aweme/listcollection/?' + q({
+          cursor: cursor,
+          count: '18'
+        }),
+        'count=18&cursor=' + cursor,
+        Object.assign({}, protectedHeaders, {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'
+        })
+      );
+    } else if (kind === 'history') {
+      response = await req(
+        'GET',
+        '/aweme/v1/web/history/read/?' + q({
+          max_cursor: cursor,
+          count: '20'
+        }),
+        null,
+        protectedHeaders
+      );
+    } else if (kind === 'watchLater') {
+      response = await req(
+        'GET',
+        '/aweme/v1/web/watchlater/list/?' + q({
+          cursor: cursor,
+          offset: cursor,
+          count: '20'
+        }),
+        null,
+        protectedHeaders
+      );
+    } else {
+      return JSON.stringify({
+        status: -10,
+        code: -10,
+        items: [],
+        cursor: cursor,
+        hasMore: false,
+        msg: '不支持的账号列表'
+      });
+    }
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        code: null,
+        items: [],
+        cursor: cursor,
+        hasMore: false,
+        msg: '账号列表加载失败'
+      });
+    }
+    const items = (decoded.aweme_list || [])
+      .filter(aweme => aweme && aweme.video)
+      .map(mapAweme)
+      .filter(item => item.play);
+    return JSON.stringify({
+      status: response.s,
+      code: decoded.status_code ?? null,
+      items: items,
+      cursor: String(decoded.max_cursor ?? decoded.cursor ?? cursor),
+      hasMore: !!decoded.has_more,
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let collectionTopics = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
+    let response;
+    if (kind === 'mix') {
+      response = await req(
+        'GET',
+        '/aweme/v1/web/mix/listcollection/?' + q({
+          cursor: cursor,
+          count: '20'
+        }),
+        null,
+        protectedHeaders
+      );
+    } else if (kind === 'series') {
+      response = await req(
+        'GET',
+        '/aweme/v1/web/series/collections/?' + q({
+          cursor: cursor,
+          count: '20'
+        }),
+        null,
+        protectedHeaders
+      );
+    } else if (kind === 'music') {
+      response = await req(
+        'GET',
+        '/aweme/v1/web/music/listcollection/?' + q({
+          cursor: String(Math.max(Number(cursor) || 0, 0)),
+          count: '20'
+        }),
+        null,
+        protectedHeaders
+      );
+    } else {
+      return JSON.stringify({
+        status: -10,
+        items: [],
+        cursor: cursor,
+        hasMore: false,
+        msg: '不支持的收藏专题'
+      });
+    }
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        items: [],
+        cursor: cursor,
+        hasMore: false,
+        msg: '收藏专题没有返回数据'
+      });
+    }
+    let items = [];
+    if (kind === 'mix') {
+      items = (decoded.mix_infos || [])
+        .filter(item => item && !(item.status && item.status.status === 4))
+        .map(item => ({
+          id: String(item.mix_id || ''),
+          name: item.mix_name || '',
+          cover: imageURL(item.cover_url),
+          author: (item.author && item.author.nickname) || '',
+          episodes: Number((item.statis && item.statis.updated_to_episode) || 0),
+          duration: 0
+        }));
+    } else if (kind === 'series') {
+      items = (decoded.series_infos || [])
+        .filter(item => item && !(item.status && [3, 4].includes(item.status.status)))
+        .map(item => ({
+          id: String(item.series_id || ''),
+          name: item.series_name || '',
+          cover: imageURL(item.cover_url),
+          author: (item.author && item.author.nickname) || '',
+          episodes: Number((item.stats && item.stats.updated_to_episode) || 0),
+          duration: 0
+        }));
+    } else {
+      items = (decoded.mc_list || []).filter(Boolean).map(item => ({
+        id: String(item.id_str || item.id || item.mid || ''),
+        name: item.title || '',
+        cover: imageURL(item.cover_medium) || imageURL(item.cover_thumb),
+        author: item.author || item.owner_nickname || '',
+        episodes: 0,
+        duration: (Number(item.duration) || 0) / 1000
+      }));
+    }
+    items = items.filter(item => item.id);
+    return JSON.stringify({
+      status: response.s,
+      items,
+      cursor: String(decoded.cursor ?? cursor),
+      hasMore: !!decoded.has_more,
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let collectionVideos = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
+    let response;
+    if (kind === 'mix') {
+      response = await req(
+        'GET',
+        '/aweme/v1/web/mix/aweme/?' + q({
+          mix_id: topicID,
+          cursor: cursor,
+          count: '20'
+        }),
+        null,
+        protectedHeaders
+      );
+    } else if (kind === 'series') {
+      response = await req(
+        'GET',
+        '/aweme/v1/web/series/aweme/?' + q({
+          series_id: topicID,
+          pull_type: '2',
+          cursor: String(Math.max(Number(cursor) || 0, 0)),
+          count: '20'
+        }),
+        null,
+        protectedHeaders
+      );
+    } else if (kind === 'music') {
+      response = await req(
+        'GET',
+        '/aweme/v1/web/music/aweme/?' + q({
+          music_id: topicID,
+          cursor: cursor,
+          count: '20'
+        }),
+        null,
+        protectedHeaders
+      );
+    } else {
+      return JSON.stringify({
+        status: -10,
+        items: [],
+        cursor: cursor,
+        hasMore: false,
+        msg: '不支持的收藏专题'
+      });
+    }
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        items: [],
+        cursor: cursor,
+        hasMore: false,
+        msg: '专题作品没有返回数据'
+      });
+    }
+    const items = (decoded.aweme_list || [])
+      .filter(item => item && item.video && !item.is_ads)
+      .map(mapAweme)
+      .filter(item => item.play);
+    return JSON.stringify({
+      status: response.s,
+      items,
+      cursor: String(decoded.cursor ?? cursor),
       hasMore: !!decoded.has_more,
       msg: decoded.status_msg || null
     });
@@ -334,6 +963,13 @@ enum DouyinScripts {
     """#
 
     static let authorPosts = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
     const params = {
       device_platform: 'webapp',
       aid: '6383',
@@ -377,7 +1013,9 @@ enum DouyinScripts {
     };
     const response = await req(
       'GET',
-      '/aweme/v1/web/aweme/post/?' + new URLSearchParams(params).toString()
+      '/aweme/v1/web/aweme/post/?' + new URLSearchParams(params).toString(),
+      null,
+      protectedHeaders
     );
     const decoded = parse(response.t);
     if (!decoded) {
@@ -398,6 +1036,224 @@ enum DouyinScripts {
       items,
       cursor: String(decoded.max_cursor ?? cursor),
       hasMore: !!decoded.has_more,
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let relatedVideos = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
+    let response = await req(
+      'GET',
+      '/aweme/v1/web/aweme/related/?' + q({
+        aweme_id: id,
+        count: '12',
+        filterGids: '',
+        refresh_index: '1'
+      }),
+      null,
+      protectedHeaders
+    );
+    let decoded = parse(response.t);
+    let items = decoded ? (decoded.aweme_list || [])
+      .filter(aweme => aweme && aweme.video && !aweme.is_ads)
+      .map(mapAweme)
+      .filter(item => item.play) : [];
+    if (items.length === 0) {
+      const alternate = await req(
+        'GET',
+        '/aweme/v1/web/related/recommend/?' + q({
+          related_aweme_id: id,
+          related_rt: '1'
+        }),
+        null,
+        protectedHeaders
+      );
+      const alternateDecoded = parse(alternate.t);
+      const alternateItems = alternateDecoded
+        ? (alternateDecoded.aweme_list || [])
+          .filter(aweme => aweme && aweme.video && !aweme.is_ads)
+          .map(mapAweme)
+          .filter(item => item.play)
+        : [];
+      if (alternateItems.length > 0) {
+        response = alternate;
+        decoded = alternateDecoded;
+        items = alternateItems;
+      }
+    }
+    return JSON.stringify({
+      status: response.s === 200 ? 200 : response.s,
+      items,
+      hasMore: false,
+      msg: (decoded && decoded.status_msg) || null
+    });
+    """#
+
+    static let notices = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
+    const response = await req(
+      'GET',
+      '/aweme/v1/web/notice/?' + q({
+        is_new_notice: '1',
+        is_mark_read: '0',
+        count: '10',
+        notice_group: group,
+        min_time: '0',
+        max_time: String(maxTime || 0)
+      }),
+      null,
+      protectedHeaders
+    );
+    const decoded = parse(response.t);
+    if (!decoded) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        items: [],
+        maxTime: maxTime || 0,
+        hasMore: false,
+        msg: '消息列表没有返回数据'
+      });
+    }
+    const coverOf = aweme => {
+      if (!aweme) return null;
+      const video = aweme.video || {};
+      return first(video.cover)
+        || first(video.origin_cover)
+        || imageURL(aweme.images && aweme.images[0])
+        || null;
+    };
+    const rows = [];
+    for (const notice of (decoded.notice_list_v2 || decoded.notice_list || [])) {
+      const type = Number(notice.type || 0);
+      const general = notice.general_notice || {};
+      const interactive = notice.interactive_notice || {};
+      let name = '';
+      let avatar = null;
+      let action = general.title || '通知';
+      let detail = general.content || '';
+      let cover = null;
+      let images = null;
+      let awemeID = notice.aweme_id ? String(notice.aweme_id) : null;
+      if (type === 31 && notice.comment) {
+        const comment = notice.comment.comment || {};
+        const user = comment.user || {};
+        name = user.nickname || '';
+        avatar = first(user.avatar_thumb);
+        action = comment.reply_id ? '回复了你的评论' : '评论了你';
+        detail = comment.text || general.content || '';
+        images = (comment.image_list || [])
+          .map(image => imageURL(image && image.medium_url)
+            || imageURL(image && image.thumb_url)
+            || imageURL(image))
+          .filter(Boolean);
+        cover = coverOf(notice.comment.aweme);
+        awemeID = (comment.aweme_id && String(comment.aweme_id))
+          || (notice.comment.aweme && notice.comment.aweme.aweme_id
+            && String(notice.comment.aweme.aweme_id))
+          || awemeID;
+      } else if (type === 41 && notice.digg) {
+        const users = notice.digg.from_user || [];
+        const user = users[0] || {};
+        name = user.nickname || '';
+        avatar = first(user.avatar_thumb);
+        action = '赞了你的作品';
+        detail = notice.digg.content || '';
+        cover = coverOf(notice.digg.aweme);
+        awemeID = (notice.digg.aweme && notice.digg.aweme.aweme_id
+          && String(notice.digg.aweme.aweme_id))
+          || awemeID;
+      } else if ((type === 33 || type === 98) && notice.follow) {
+        const user = notice.follow.from_user || {};
+        name = user.nickname || '';
+        avatar = first(user.avatar_thumb);
+        action = type === 98 ? '请求关注你' : '关注了你';
+        detail = notice.follow.content || '';
+      } else if (type === 45 && notice.at) {
+        const user = notice.at.user_info || {};
+        name = user.nickname || user.remark_name || '';
+        avatar = first(user.avatar_thumb);
+        action = Number(notice.at.sub_type || 0) === 2
+          ? '在评论中提到了你'
+          : '在发布作品时提到了你';
+        detail = notice.at.content || general.content || '';
+        cover = coverOf(notice.at.aweme);
+        awemeID = (notice.at.aweme && notice.at.aweme.aweme_id
+          && String(notice.at.aweme.aweme_id))
+          || awemeID;
+      } else {
+        name = general.sender_name || '';
+        if (interactive.title) action = interactive.title;
+        if (interactive.content) detail = interactive.content;
+        cover = imageURL(interactive.image_url);
+      }
+      const id = String(
+        notice.nid_str
+        || notice.nid
+        || `${type}-${notice.create_time || rows.length}`
+      );
+      if (!id) continue;
+      rows.push({
+        id,
+        type,
+        name,
+        avatar,
+        action,
+        detail,
+        cover,
+        images: images && images.length ? images : null,
+        awemeID,
+        time: notice.create_time || 0
+      });
+    }
+    return JSON.stringify({
+      status: response.s,
+      items: rows,
+      maxTime: decoded.max_time || maxTime || 0,
+      hasMore: !!decoded.has_more,
+      msg: decoded.status_msg || null
+    });
+    """#
+
+    static let videoDetail = #"""
+    const protectedHeaders = {
+      'x-tt-argus': '1',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    };
+    if (typeof dtrait === 'string' && dtrait) {
+      protectedHeaders['x-tt-session-dtrait'] = dtrait;
+    }
+    const response = await req(
+      'GET',
+      '/aweme/v1/web/aweme/detail/?' + q({
+        aweme_id: id
+      }),
+      null,
+      protectedHeaders
+    );
+    const decoded = parse(response.t);
+    const aweme = decoded && (decoded.aweme_detail || decoded.aweme);
+    if (!aweme || !aweme.video) {
+      return JSON.stringify({
+        status: response.t.trim() ? response.s : 403,
+        item: null,
+        msg: (decoded && decoded.status_msg) || '作品详情没有返回数据'
+      });
+    }
+    return JSON.stringify({
+      status: response.s,
+      item: mapAweme(aweme),
       msg: decoded.status_msg || null
     });
     """#
@@ -459,6 +1315,11 @@ enum DouyinScripts {
           avatar: first(owner.avatar_thumb),
           cover: first(room.cover),
           viewers: (room.stats && room.stats.user_count_str) || room.user_count_str || '',
+          likes: String(
+            (room.stats && room.stats.like_count)
+            || room.like_count
+            || ''
+          ),
           hls: stream.hls_pull_url_map || (stream.hls_pull_url
             ? { [stream.default_resolution || 'HD1']: stream.hls_pull_url }
             : {})

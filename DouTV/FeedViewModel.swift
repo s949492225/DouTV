@@ -7,19 +7,41 @@ struct AuthorPlaybackContext: Equatable {
     let originItemID: String
 }
 
+struct CachedLibraryRecord: Codable, Equatable {
+    let version: Int
+    let items: [FeedItem]
+    let cursor: String
+    let hasMore: Bool
+    let cachedAt: Date
+}
+
 @MainActor
 final class FeedViewModel: ObservableObject {
     @Published private(set) var sequence = FeedSequencer()
     @Published private(set) var playerState = PlayerState()
     @Published private(set) var loading = false
+    @Published private(set) var refreshing = false
     @Published private(set) var initialLoadFinished = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var liked: Set<String> = []
     @Published private(set) var collected: Set<String> = []
+    @Published private(set) var libraryItems: [DouyinLibraryKind: [FeedItem]] = [:]
+    @Published private(set) var libraryLoading: Set<DouyinLibraryKind> = []
+    @Published private(set) var libraryErrors: [DouyinLibraryKind: String] = [:]
+    @Published private(set) var accountProfile: FeedUserProfile?
     @Published private(set) var comments: [CommentItem] = []
     @Published private(set) var commentsLoading = false
     @Published private(set) var commentsPosting = false
     @Published private(set) var commentError: String?
+    @Published private(set) var translatedComments: [String: String] = [:]
+    @Published private(set) var translationLoading: Set<String> = []
+    @Published private(set) var translationErrors: [String: String] = [:]
+    @Published private(set) var commentEmojis: [DouyinCommentEmoji] = []
+    @Published private(set) var commentEmojisLoading = false
+    @Published private(set) var danmakuItems: [DouyinDanmakuItem] = []
+    @Published private(set) var danmakuLoading = false
+    @Published private(set) var danmakuPosting = false
+    @Published private(set) var danmakuError: String?
     @Published private(set) var searchResults: [FeedItem] = []
     @Published private(set) var searchLoading = false
     @Published private(set) var searchError: String?
@@ -27,6 +49,11 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var searchHasMore = false
     @Published private(set) var searchKeyword = ""
     @Published private(set) var searchHistory: [String]
+    @Published private(set) var hotSearchWords: [DouyinHotSearchWord] = []
+    @Published private(set) var hotSearchLoading = false
+    @Published private(set) var hotSearchError: String?
+    @Published private(set) var searchSuggestions: [String] = []
+    @Published private(set) var searchSuggestionsLoading = false
     @Published private(set) var channelLoading = false
     @Published private(set) var liveRoomsLoading = false
     @Published private(set) var liveRooms: [DouyinLiveRoom] = []
@@ -42,12 +69,14 @@ final class FeedViewModel: ObservableObject {
     @Published var playbackRate: Float = 1
     @Published private(set) var isMuted = false
     @Published private(set) var autoNext = false
+    @Published private(set) var watchLaterMutatingItemID: String?
 
     let client: DouyinClient
     let playback: PlaybackController
     let login: DouyinLoginCoordinator
 
     private let usesFixture: Bool
+    private let feedStartupCache: FeedStartupCache
     private var cancellables = Set<AnyCancellable>()
     private var started = false
     private var hideControlsTask: Task<Void, Never>?
@@ -57,9 +86,16 @@ final class FeedViewModel: ObservableObject {
     private var followCursor = "0"
     private var followHasMore = false
     private var liveRoomsLoaded = false
-    private var preserveSearchResultOnNextRecommendationSelection = false
+    private var preserveSequenceOnNextRecommendationSelection = false
     private var authorPlaybackSnapshot: AuthorPlaybackSnapshot?
     private var liveUpgradeTask: Task<Void, Never>?
+    private var hotSearchLoaded = false
+    private var commentEmojisLoaded = false
+    private var loadedDanmakuItemID: String?
+    private var libraryCursors: [DouyinLibraryKind: String] = [:]
+    private var libraryHasMore: [DouyinLibraryKind: Bool] = [:]
+    private var cacheScope = "guest"
+    private var accountProfileLoading = false
 
     private struct AuthorPlaybackSnapshot {
         let sequence: FeedSequencer
@@ -68,11 +104,24 @@ final class FeedViewModel: ObservableObject {
         let wasPlaying: Bool
     }
 
-    init(usesFixture: Bool? = nil) {
+    init(
+        usesFixture: Bool? = nil,
+        feedStartupCache: FeedStartupCache = FeedStartupCache()
+    ) {
         let environment = ProcessInfo.processInfo.environment
         self.usesFixture = usesFixture ?? (environment["DOUTV_UI_FIXTURE"] == "1")
+        self.feedStartupCache = feedStartupCache
         let client = DouyinClient()
+        if self.usesFixture {
+            client.sessionCookies.clear()
+            if environment["DOUTV_UI_AUTHENTICATED"] == "1" {
+                client.sessionCookies.set("sessionid", "doutv-ui-fixture")
+                client.sessionCookies.set("uid_tt", "doutv-ui-account")
+            }
+            client.refreshAuthState()
+        }
         self.client = client
+        self.cacheScope = client.sessionCookies.accountCacheScope
         self.playback = PlaybackController()
         self.login = DouyinLoginCoordinator(
             client: client,
@@ -89,7 +138,25 @@ final class FeedViewModel: ObservableObject {
         client.$isLoggedIn
             .receive(on: RunLoop.main)
             .sink { [weak self] value in
-                self?.isLoggedIn = value
+                guard let self else { return }
+                let nextScope = self.client.sessionCookies.accountCacheScope
+                if nextScope != self.cacheScope {
+                    self.clearProfileLibraryState(removeCache: false)
+                    self.removeAccountProfileCache(scope: self.cacheScope)
+                    self.feedStartupCache.remove(scope: self.cacheScope)
+                    self.cacheScope = nextScope
+                }
+                self.isLoggedIn = value
+                if value {
+                    self.restoreLibraryCache()
+                    self.restoreAccountProfileCache()
+                    Task { [weak self] in
+                        await self?.loadAccountProfile()
+                    }
+                } else {
+                    self.clearProfileLibraryState()
+                    self.accountProfile = nil
+                }
             }
             .store(in: &cancellables)
         playback.onEnded = { [weak self] in
@@ -101,12 +168,27 @@ final class FeedViewModel: ObservableObject {
                 self.advance(.next)
             }
         }
+        if isLoggedIn {
+            restoreLibraryCache()
+            restoreAccountProfileCache()
+        }
+        restoreFeedStartupSnapshot()
     }
 
     var current: FeedItem? { sequence.current }
     var currentIndex: Int? { sequence.currentIndex }
     var controlsVisible: Bool { playerState.controlsVisible }
     var isPlaying: Bool { playback.isPlaying }
+    var isFeedContentVisible: Bool {
+        guard current != nil else { return false }
+        guard selectedChannel == .following else { return true }
+        return !channelLoading && channelMessage == nil
+    }
+    var requiresFollowingLogin: Bool {
+        selectedChannel == .following
+            && channelMessage != nil
+            && !client.isLoggedIn
+    }
     var currentLiveIndex: Int? {
         guard let currentLiveRoom else { return nil }
         return liveRooms.firstIndex(of: currentLiveRoom)
@@ -124,10 +206,19 @@ final class FeedViewModel: ObservableObject {
             comments = Self.fixtureComments
             initialLoadFinished = true
             revealControls()
+            if client.isLoggedIn {
+                await loadAccountProfile()
+            }
             return
         }
 
-        await loadRemoteFeed(isRefresh: false)
+        if client.isLoggedIn {
+            async let feed: Void = loadRemoteFeed(isRefresh: false)
+            async let profile: Void = loadAccountProfile()
+            _ = await (feed, profile)
+        } else {
+            await loadRemoteFeed(isRefresh: false)
+        }
     }
 
     func retry() async {
@@ -141,30 +232,57 @@ final class FeedViewModel: ObservableObject {
     }
 
     func refresh() async {
-        guard !loading else { return }
+        guard !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
         selectedChannel = .recommended
         channelMessage = nil
         if usesFixture {
+            try? await Task.sleep(for: .milliseconds(1_600))
             applyInitialItems(TVDemoData.items)
             showToast("推荐已刷新")
             return
         }
+        while loading, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard !Task.isCancelled else { return }
         await loadRemoteFeed(isRefresh: true)
+    }
+
+    func refreshCurrentPlaybackPage() async {
+        guard selectedChannel == .following else {
+            await refresh()
+            return
+        }
+        guard !refreshing, !channelLoading else { return }
+        refreshing = true
+        defer { refreshing = false }
+        await loadFollowing(reset: true)
+        if channelMessage == nil {
+            showToast("关注流已刷新")
+        }
     }
 
     func reloadAfterLoginIfNeeded() async {
         client.refreshAuthState()
         guard client.isLoggedIn else { return }
         await client.reload()
-        if selectedChannel == .following {
-            await loadFollowing(reset: true)
-        } else {
-            await refresh()
-        }
+        async let feed: Void = reloadFeedAfterLogin()
+        async let libraries: Void = loadProfileLibraries(force: true)
+        async let profile: Void = loadAccountProfile()
+        _ = await (feed, libraries, profile)
     }
 
     func logout() {
+        let previousScope = cacheScope
         login.logout()
+        clearProfileLibraryState(removeCache: false)
+        accountProfile = nil
+        removeLibraryCache(scope: previousScope)
+        removeAccountProfileCache(scope: previousScope)
+        feedStartupCache.remove(scope: previousScope)
+        cacheScope = client.sessionCookies.accountCacheScope
         showToast("已退出抖音")
         Task {
             await client.reload()
@@ -179,14 +297,15 @@ final class FeedViewModel: ObservableObject {
         case .recommended:
             channelMessage = nil
             currentLiveRoom = nil
-            if preserveSearchResultOnNextRecommendationSelection {
-                preserveSearchResultOnNextRecommendationSelection = false
+            if preserveSequenceOnNextRecommendationSelection {
+                preserveSequenceOnNextRecommendationSelection = false
                 return
             }
             if let recommendationSequence {
                 sequence = recommendationSequence
                 if let item = sequence.current {
                     loadPlayback(item)
+                    rememberFeedStartupSnapshot()
                 }
             } else if current == nil {
                 Task { await refresh() }
@@ -196,6 +315,7 @@ final class FeedViewModel: ObservableObject {
             if previous == .recommended {
                 recommendationSequence = sequence
             }
+            pauseForChannelTransition()
             if client.isLoggedIn {
                 channelMessage = nil
                 Task { await loadFollowing(reset: true) }
@@ -219,6 +339,11 @@ final class FeedViewModel: ObservableObject {
         revealControls()
     }
 
+    func retryFollowing() async {
+        guard selectedChannel == .following, client.isLoggedIn else { return }
+        await loadFollowing(reset: true)
+    }
+
     func advance(_ direction: FeedDirection) {
         var next = sequence
         guard let item = next.move(direction) else { return }
@@ -229,9 +354,9 @@ final class FeedViewModel: ObservableObject {
         loadPlayback(item)
         persistLikeState()
         revealControls()
+        rememberFeedStartupSnapshot()
         guard authorPlaybackContext == nil else { return }
         Task {
-            await client.reportWatch(item)
             if sequence.needsMore {
                 if selectedChannel == .following {
                     await loadFollowing(reset: false)
@@ -248,6 +373,7 @@ final class FeedViewModel: ObservableObject {
         sequence = next
         loadPlayback(item)
         revealControls()
+        rememberFeedStartupSnapshot()
     }
 
     func fetchAuthorWorks(
@@ -265,6 +391,84 @@ final class FeedViewModel: ObservableObject {
             throw DouyinClientError.actionDenied("没有找到该作者的作品信息")
         }
         return try await client.fetchAuthorPosts(secUid: secUid, cursor: cursor)
+    }
+
+    func fetchRelatedVideos(for item: FeedItem) async throws -> FeedPage {
+        if usesFixture {
+            let items = TVDemoData.items
+                .filter { $0.id != item.id }
+                .prefix(4)
+            return FeedPage(
+                status: 200,
+                items: Array(items),
+                hasMore: false
+            )
+        }
+        return try await client.fetchRelatedVideos(for: item)
+    }
+
+    func fetchNotices(
+        group: DouyinNoticeGroup = .all,
+        maxTime: Double = 0
+    ) async throws -> DouyinNoticePage {
+        if usesFixture {
+            let item = current ?? TVDemoData.items[0]
+            let fixtures = [
+                DouyinNoticeItem(
+                    id: "notice-fixture-comment",
+                    type: 31,
+                    name: "晚风收藏家",
+                    avatar: item.author.avatar,
+                    action: "评论了你",
+                    detail: "这个镜头在大屏上很好看",
+                    cover: item.cover,
+                    images: nil,
+                    awemeID: item.id,
+                    time: 1_765_000_000
+                ),
+                DouyinNoticeItem(
+                    id: "notice-fixture-digg",
+                    type: 41,
+                    name: "海边散步",
+                    avatar: nil,
+                    action: "赞了你的作品",
+                    detail: item.desc,
+                    cover: item.cover,
+                    images: nil,
+                    awemeID: item.id,
+                    time: 1_765_003_600
+                )
+            ]
+            return DouyinNoticePage(
+                status: 200,
+                items: fixtures.filter { group.includes($0.type) },
+                maxTime: maxTime > 0 ? 0 : 1_765_003_600,
+                hasMore: false,
+                message: nil
+            )
+        }
+        return try await client.fetchNotices(group: group, maxTime: maxTime)
+    }
+
+    func fetchNoticeVideo(_ notice: DouyinNoticeItem) async throws -> FeedItem {
+        guard let awemeID = notice.awemeID, !awemeID.isEmpty else {
+            throw DouyinClientError.actionDenied("这条消息没有关联作品")
+        }
+        if usesFixture, let item = TVDemoData.items.first(where: { $0.id == awemeID })
+            ?? TVDemoData.items.first {
+            return item
+        }
+        return try await client.fetchVideoDetail(id: awemeID)
+    }
+
+    func playSingleNoticeVideo(_ item: FeedItem) {
+        guard item.isPlayable else { return }
+        selectedChannel = .recommended
+        currentLiveRoom = nil
+        sequence = FeedSequencer(items: [item])
+        preserveSequenceOnNextRecommendationSelection = true
+        loadPlayback(item)
+        revealControls()
     }
 
     func fetchAuthorProfile(for item: FeedItem) async throws -> FeedUserProfile {
@@ -294,6 +498,59 @@ final class FeedViewModel: ObservableObject {
             guard item.author.hasExtendedProfile else { throw error }
             return item.author.profile()
         }
+    }
+
+    func fetchRelationUsers(
+        _ kind: FeedRelationKind,
+        for profile: FeedUserProfile,
+        cursor: FeedRelationCursor = FeedRelationCursor()
+    ) async throws -> FeedRelationPage {
+        if usesFixture {
+            let users: [FeedRelationUser] = ProcessInfo.processInfo
+                .environment["DOUTV_UI_EMPTY_RELATIONS"] == "1"
+                ? []
+                : TVDemoData.items.enumerated().map { index, item in
+                    FeedRelationUser(
+                        uid: item.author.uid ?? "fixture-relation-\(index)",
+                        secUid: item.author.secUid ?? "fixture-sec-\(index)",
+                        name: item.author.name,
+                        avatar: item.author.avatar,
+                        signature: item.author.signature
+                    )
+                }
+            return FeedRelationPage(
+                status: 200,
+                items: cursor.offset == 0 ? users : [],
+                cursor: FeedRelationCursor(
+                    offset: cursor.offset + users.count,
+                    maxTime: 1,
+                    minTime: 0
+                ),
+                hasMore: false,
+                total: users.count
+            )
+        }
+        guard !profile.secUid.isEmpty else {
+            throw DouyinClientError.actionDenied("没有找到该账号的关注关系")
+        }
+        return try await client.fetchRelationUsers(
+            kind,
+            uid: profile.uid,
+            secUid: profile.secUid,
+            cursor: cursor
+        )
+    }
+
+    func removeFollower(secUid: String) async throws {
+        guard client.isLoggedIn else {
+            throw DouyinClientError.actionDenied("请先登录抖音再管理粉丝")
+        }
+        if usesFixture {
+            showToast("已移除粉丝")
+            return
+        }
+        try await client.removeFollower(secUid: secUid)
+        showToast("已移除粉丝")
     }
 
     func setAuthorFollowed(
@@ -447,8 +704,58 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
+    var currentIsInWatchLater: Bool {
+        guard let item = current else { return false }
+        return libraryItems(for: .watchLater).contains { $0.id == item.id }
+    }
+
+    func toggleCurrentWatchLater() async {
+        guard let item = current, watchLaterMutatingItemID == nil else { return }
+        guard client.isLoggedIn else {
+            showToast("请先登录抖音再使用稍后再看")
+            return
+        }
+        let included = !currentIsInWatchLater
+        watchLaterMutatingItemID = item.id
+        defer { watchLaterMutatingItemID = nil }
+        do {
+            if !usesFixture {
+                try await client.setWatchLater(item, included: included)
+            }
+            if included {
+                var items = libraryItems(for: .watchLater)
+                items.removeAll { $0.id == item.id }
+                items.insert(item, at: 0)
+                libraryItems[.watchLater] = items
+                persistLibraryRecord(
+                    .watchLater,
+                    items: items,
+                    cursor: libraryCursors[.watchLater] ?? "0",
+                    hasMore: libraryHasMore[.watchLater] ?? false
+                )
+                showToast("已加入稍后再看")
+            } else {
+                let items = libraryItems(for: .watchLater).filter {
+                    $0.id != item.id
+                }
+                libraryItems[.watchLater] = items
+                persistLibraryRecord(
+                    .watchLater,
+                    items: items,
+                    cursor: libraryCursors[.watchLater] ?? "0",
+                    hasMore: libraryHasMore[.watchLater] ?? false
+                )
+                showToast("已移出稍后再看")
+            }
+        } catch {
+            showToast("稍后再看同步失败：\(error.localizedDescription)")
+        }
+    }
+
     func loadComments() async {
         guard let item = current, !commentsLoading else { return }
+        translatedComments.removeAll()
+        translationErrors.removeAll()
         if usesFixture {
             comments = Self.fixtureComments
             return
@@ -463,8 +770,171 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
+    func fetchCommentReplies(
+        thread: CommentItem,
+        cursor: Int = 0
+    ) async throws -> CommentPage {
+        guard let item = current else {
+            throw DouyinClientError.actionDenied("当前没有正在播放的作品")
+        }
+        if usesFixture {
+            let replies = [
+                CommentItem(
+                    id: "\(thread.id)-reply-1",
+                    text: "同感，大屏看这段氛围更好。",
+                    name: "客厅观影派",
+                    digg: 94,
+                    time: thread.time + 90,
+                    ip: "北京",
+                    replyToName: thread.name
+                ),
+                CommentItem(
+                    id: "\(thread.id)-reply-2",
+                    text: "音乐和画面确实配合得很舒服。",
+                    name: "山海之间",
+                    digg: 61,
+                    time: thread.time + 180,
+                    ip: "浙江",
+                    replyToName: thread.name
+                ),
+                CommentItem(
+                    id: "\(thread.id)-reply-3",
+                    text: "遥控器暂停看细节也很方便。",
+                    name: "海边散步",
+                    digg: 38,
+                    time: thread.time + 260,
+                    ip: "福建",
+                    replyToName: "客厅观影派"
+                )
+            ]
+            return CommentPage(
+                status: 200,
+                items: cursor == 0 ? replies : [],
+                cursor: cursor == 0 ? replies.count : 0,
+                hasMore: false,
+                total: replies.count
+            )
+        }
+        return try await client.fetchCommentReplies(
+            item,
+            commentID: thread.id,
+            cursor: cursor
+        )
+    }
+
+    func translatedComment(_ commentID: String) -> String? {
+        translatedComments[commentID]
+    }
+
+    func isTranslatingComment(_ commentID: String) -> Bool {
+        translationLoading.contains(commentID)
+    }
+
+    func translationError(for commentID: String) -> String? {
+        translationErrors[commentID]
+    }
+
+    func translateComment(_ comment: CommentItem) async {
+        guard !translationLoading.contains(comment.id) else { return }
+        if translatedComments[comment.id] != nil {
+            translatedComments.removeValue(forKey: comment.id)
+            return
+        }
+        guard let item = current else { return }
+        translationLoading.insert(comment.id)
+        translationErrors.removeValue(forKey: comment.id)
+        defer { translationLoading.remove(comment.id) }
+        if usesFixture {
+            translatedComments[comment.id] =
+                "（网络翻译）\(comment.text.reversed())"
+            return
+        }
+        do {
+            translatedComments[comment.id] = try await client.translateComment(
+                comment,
+                on: item
+            )
+        } catch {
+            translationErrors[comment.id] = error.localizedDescription
+        }
+    }
+
+    func loadCommentEmojis() async {
+        guard !commentEmojisLoaded, !commentEmojisLoading else { return }
+        commentEmojisLoading = true
+        defer {
+            commentEmojisLoading = false
+            commentEmojisLoaded = true
+        }
+        if usesFixture {
+            commentEmojis = ["[微笑]", "[笑哭]", "[赞]", "[玫瑰]", "[比心]", "[鼓掌]"]
+                .map { DouyinCommentEmoji(displayName: $0, url: nil) }
+            return
+        }
+        commentEmojis = (try? await client.fetchCommentEmojis()) ?? []
+    }
+
+    func loadDanmaku(force: Bool = false) async {
+        guard let item = current, !danmakuLoading else { return }
+        guard force || loadedDanmakuItemID != item.id else { return }
+        danmakuLoading = true
+        danmakuError = nil
+        defer { danmakuLoading = false }
+        if usesFixture {
+            danmakuItems = [
+                DouyinDanmakuItem(id: "danmaku-1", text: "这个镜头太舒服了", offset: 4),
+                DouyinDanmakuItem(id: "danmaku-2", text: "晚风真的有画面感", offset: 12),
+                DouyinDanmakuItem(id: "danmaku-3", text: "电视上看细节很清楚", offset: 25),
+                DouyinDanmakuItem(id: "danmaku-4", text: "收藏了，慢慢看", offset: 41)
+            ]
+            loadedDanmakuItemID = item.id
+            return
+        }
+        do {
+            danmakuItems = try await client.fetchDanmaku(
+                for: item,
+                durationMilliseconds: Int(max(item.duration, 15) * 1_000)
+            )
+            loadedDanmakuItemID = item.id
+        } catch {
+            danmakuError = error.localizedDescription
+        }
+    }
+
     @discardableResult
-    func publishComment(_ text: String, replyTo: String? = nil) async -> Bool {
+    func publishDanmaku(_ text: String, offset: Double) async -> Bool {
+        guard let item = current, !danmakuPosting else { return false }
+        guard client.isLoggedIn else {
+            danmakuError = "请先登录抖音再发送弹幕"
+            return false
+        }
+        danmakuPosting = true
+        danmakuError = nil
+        defer { danmakuPosting = false }
+        do {
+            let posted = try await client.publishDanmaku(
+                text,
+                on: item,
+                offset: offset
+            )
+            danmakuItems.append(posted)
+            danmakuItems.sort { $0.offset < $1.offset }
+            loadedDanmakuItemID = item.id
+            showToast("弹幕已发送")
+            return true
+        } catch {
+            danmakuError = error.localizedDescription
+            return false
+        }
+    }
+
+    @discardableResult
+    func publishComment(
+        _ text: String,
+        replyTo: String? = nil,
+        replyToReplyID: String? = nil,
+        insertAsTopLevel: Bool = true
+    ) async -> Bool {
         guard let item = current, !commentsPosting else { return false }
         guard client.isLoggedIn else {
             commentError = "请先登录抖音再发表评论"
@@ -474,8 +944,15 @@ final class FeedViewModel: ObservableObject {
         commentError = nil
         defer { commentsPosting = false }
         do {
-            if let posted = try await client.publishComment(text, on: item, replyTo: replyTo) {
-                comments.insert(posted, at: 0)
+            if let posted = try await client.publishComment(
+                text,
+                on: item,
+                replyTo: replyTo,
+                replyToReplyID: replyToReplyID
+            ) {
+                if insertAsTopLevel {
+                    comments.insert(posted, at: 0)
+                }
             } else {
                 await loadComments()
             }
@@ -535,11 +1012,255 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
+    func loadHotSearch(force: Bool = false) async {
+        guard force || !hotSearchLoaded, !hotSearchLoading else { return }
+        hotSearchLoading = true
+        hotSearchError = nil
+        defer {
+            hotSearchLoading = false
+            hotSearchLoaded = true
+        }
+        if usesFixture {
+            hotSearchWords = [
+                DouyinHotSearchWord(word: "城市夜景", hot: 11_103_000, position: 1),
+                DouyinHotSearchWord(word: "海边日落", hot: 10_098_000, position: 2),
+                DouyinHotSearchWord(word: "深夜食堂", hot: 9_440_000, position: 3),
+                DouyinHotSearchWord(word: "工作室日常", hot: 9_293_000, position: 4)
+            ]
+            return
+        }
+        do {
+            hotSearchWords = try await client.fetchHotSearch()
+        } catch {
+            hotSearchError = error.localizedDescription
+        }
+    }
+
+    func loadSearchSuggestions(_ keyword: String) async {
+        let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else {
+            searchSuggestions = []
+            searchSuggestionsLoading = false
+            return
+        }
+        do {
+            try await Task.sleep(for: .milliseconds(300))
+        } catch {
+            return
+        }
+        guard !Task.isCancelled else { return }
+        searchSuggestionsLoading = true
+        defer { searchSuggestionsLoading = false }
+        if usesFixture {
+            searchSuggestions = [keyword, "\(keyword) 风景", "\(keyword) 现场"]
+            return
+        }
+        searchSuggestions = (try? await client.fetchSearchSuggestions(keyword)) ?? []
+    }
+
     func playSearchResult(_ item: FeedItem) {
         selectedChannel = .recommended
         currentLiveRoom = nil
         sequence = FeedSequencer(items: searchResults, currentID: item.id)
-        preserveSearchResultOnNextRecommendationSelection = true
+        preserveSequenceOnNextRecommendationSelection = true
+        loadPlayback(item)
+        revealControls()
+    }
+
+    func libraryItems(for kind: DouyinLibraryKind) -> [FeedItem] {
+        libraryItems[kind] ?? []
+    }
+
+    func isLibraryLoading(_ kind: DouyinLibraryKind) -> Bool {
+        libraryLoading.contains(kind)
+    }
+
+    func libraryError(for kind: DouyinLibraryKind) -> String? {
+        libraryErrors[kind]
+    }
+
+    func libraryHasMore(_ kind: DouyinLibraryKind) -> Bool {
+        libraryHasMore[kind] ?? false
+    }
+
+    func loadProfileLibraries(force: Bool = false) async {
+        guard client.isLoggedIn else { return }
+        if !force {
+            restoreLibraryCache()
+        }
+        let kinds = DouyinLibraryKind.allCases
+        var nextKind = 0
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<min(3, kinds.count) {
+                let kind = kinds[nextKind]
+                nextKind += 1
+                group.addTask { @MainActor [weak self] in
+                    await self?.loadLibrary(kind, reset: true)
+                }
+            }
+            while await group.next() != nil, nextKind < kinds.count {
+                let kind = kinds[nextKind]
+                nextKind += 1
+                group.addTask { @MainActor [weak self] in
+                    await self?.loadLibrary(kind, reset: true)
+                }
+            }
+        }
+    }
+
+    func loadAccountProfile() async {
+        guard client.isLoggedIn, !accountProfileLoading else { return }
+        accountProfileLoading = true
+        defer { accountProfileLoading = false }
+        if usesFixture {
+            let profile = FeedUserProfile(
+                name: "DouTV 测试账号",
+                avatar: TVDemoData.items.first?.author.avatar,
+                signature: "用于验证账号库、消息和收藏专题",
+                secUid: "doutv-fixture-self-sec",
+                uid: "doutv-fixture-self-uid",
+                followers: 1_280,
+                following: 96,
+                likes: 35_600,
+                works: 42,
+                ip: "上海",
+                cover: TVDemoData.items.first?.cover
+            )
+            accountProfile = profile
+            persistAccountProfile(profile)
+            return
+        }
+        do {
+            let profile = try await client.fetchSelfProfile()
+            accountProfile = profile
+            persistAccountProfile(profile)
+        } catch {
+            if accountProfile == nil {
+                showToast("账号资料更新失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    func loadLibrary(
+        _ kind: DouyinLibraryKind,
+        reset: Bool = false
+    ) async {
+        guard client.isLoggedIn, !libraryLoading.contains(kind) else { return }
+        if !reset, !libraryHasMore(kind) { return }
+
+        let cursor = reset ? "0" : (libraryCursors[kind] ?? "0")
+        libraryLoading.insert(kind)
+        libraryErrors[kind] = nil
+        defer { libraryLoading.remove(kind) }
+
+        if usesFixture {
+            let all = TVDemoData.items
+            let offset = kind.rawValue.count % max(all.count, 1)
+            let rotated = Array(all[offset...]) + Array(all[..<offset])
+            let items = Array(rotated.prefix(min(6, rotated.count)))
+            let merged = reset ? items : libraryItems(for: kind) + items
+            var seen = Set<String>()
+            let deduplicated = merged.filter { seen.insert($0.id).inserted }
+            libraryItems[kind] = deduplicated
+            libraryCursors[kind] = "0"
+            libraryHasMore[kind] = false
+            persistLibraryRecord(
+                kind,
+                items: deduplicated,
+                cursor: "0",
+                hasMore: false
+            )
+            return
+        }
+
+        do {
+            let page = try await client.fetchLibraryPage(kind, cursor: cursor)
+            let incoming = reset ? page.items : (libraryItems[kind] ?? []) + page.items
+            var seen = Set<String>()
+            let deduplicated = incoming.filter { seen.insert($0.id).inserted }
+            libraryItems[kind] = deduplicated
+            libraryCursors[kind] = page.cursor ?? cursor
+            libraryHasMore[kind] = page.hasMore
+            persistLibraryRecord(
+                kind,
+                items: deduplicated,
+                cursor: page.cursor ?? cursor,
+                hasMore: page.hasMore
+            )
+        } catch {
+            libraryErrors[kind] = error.localizedDescription
+        }
+    }
+
+    func playLibraryItem(_ item: FeedItem, kind: DouyinLibraryKind) {
+        let items = libraryItems(for: kind)
+        guard item.isPlayable, items.contains(where: { $0.id == item.id }) else {
+            return
+        }
+        selectedChannel = .recommended
+        currentLiveRoom = nil
+        sequence = FeedSequencer(items: items, currentID: item.id)
+        preserveSequenceOnNextRecommendationSelection = true
+        loadPlayback(item)
+        revealControls()
+    }
+
+    func fetchCollectionTopics(
+        _ kind: DouyinCollectionKind,
+        cursor: String = "0"
+    ) async throws -> DouyinCollectionTopicPage {
+        if usesFixture {
+            let topics = TVDemoData.items.prefix(4).enumerated().map { index, item in
+                DouyinCollectionTopic(
+                    id: "\(kind.rawValue)-fixture-\(index)",
+                    name: kind == .series
+                        ? "短剧 \(index + 1)"
+                        : (kind == .mix ? "合集 \(index + 1)" : "音乐 \(index + 1)"),
+                    cover: item.cover,
+                    author: item.author.name,
+                    episodes: kind == .music ? 0 : index + 3,
+                    duration: kind == .music ? 30 : 0
+                )
+            }
+            return DouyinCollectionTopicPage(
+                status: 200,
+                items: topics,
+                cursor: "0",
+                hasMore: false,
+                message: nil
+            )
+        }
+        return try await client.fetchCollectionTopics(kind, cursor: cursor)
+    }
+
+    func fetchCollectionVideos(
+        _ kind: DouyinCollectionKind,
+        topicID: String,
+        cursor: String = "0"
+    ) async throws -> FeedPage {
+        if usesFixture {
+            return FeedPage(
+                status: 200,
+                items: TVDemoData.items,
+                hasMore: false,
+                cursor: "0"
+            )
+        }
+        return try await client.fetchCollectionVideos(
+            kind,
+            topicID: topicID,
+            cursor: cursor
+        )
+    }
+
+    func playCollectionVideos(_ items: [FeedItem], startID: String) {
+        guard let item = items.first(where: { $0.id == startID }), item.isPlayable else {
+            return
+        }
+        selectedChannel = .recommended
+        currentLiveRoom = nil
+        sequence = FeedSequencer(items: items, currentID: item.id)
+        preserveSequenceOnNextRecommendationSelection = true
         loadPlayback(item)
         revealControls()
     }
@@ -814,9 +1535,15 @@ final class FeedViewModel: ObservableObject {
                 next.append(items)
                 sequence = next
             }
+            rememberFeedStartupSnapshot()
             if isRefresh { showToast("推荐已刷新") }
         } catch {
-            errorMessage = error.localizedDescription
+            if sequence.current == nil {
+                errorMessage = error.localizedDescription
+            } else {
+                errorMessage = nil
+                showToast("推荐刷新失败，继续显示最近内容")
+            }
         }
     }
 
@@ -829,8 +1556,17 @@ final class FeedViewModel: ObservableObject {
             var next = sequence
             next.append(page.items)
             sequence = next
+            rememberFeedStartupSnapshot()
         } catch {
             showToast("下一条推荐加载失败")
+        }
+    }
+
+    private func reloadFeedAfterLogin() async {
+        if selectedChannel == .following {
+            await loadFollowing(reset: true)
+        } else {
+            await refresh()
         }
     }
 
@@ -848,6 +1584,45 @@ final class FeedViewModel: ObservableObject {
         revealControls()
     }
 
+    private func restoreFeedStartupSnapshot() {
+        guard
+            !usesFixture,
+            selectedChannel == .recommended,
+            current == nil,
+            let snapshot = feedStartupCache.load(scope: cacheScope),
+            let restored = snapshot.sequence
+        else {
+            return
+        }
+        sequence = restored
+        liked = Set(restored.items.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
+        collected = Set(restored.items.filter { ($0.isCollect ?? 0) == 1 }.map(\.id))
+        initialLoadFinished = true
+        if let item = restored.current {
+            loadPlayback(item)
+            revealControls()
+        }
+    }
+
+    private func rememberFeedStartupSnapshot() {
+        guard
+            !usesFixture,
+            selectedChannel == .recommended,
+            authorPlaybackContext == nil,
+            let current
+        else {
+            return
+        }
+        feedStartupCache.saveInBackground(
+            FeedStartupSnapshot(
+                items: sequence.items,
+                currentID: current.id,
+                cachedAt: Date()
+            ),
+            scope: cacheScope
+        )
+    }
+
     private func persistLikeState() {
         guard let item = current else { return }
         if (item.userDigged ?? 0) == 1 { liked.insert(item.id) }
@@ -859,6 +1634,102 @@ final class FeedViewModel: ObservableObject {
         playback.setMuted(isMuted)
         playback.setRate(playbackRate)
         playerState.playingDidChange(playbackRate > 0)
+        Task {
+            await client.reportWatch(item)
+        }
+    }
+    private func pauseForChannelTransition() {
+        hideControlsTask?.cancel()
+        playback.pause()
+        playerState.playingDidChange(false)
+    }
+
+    private func restoreLibraryCache() {
+        guard client.isLoggedIn else { return }
+        for kind in DouyinLibraryKind.allCases where libraryItems[kind] == nil {
+            guard
+                let data = UserDefaults.standard.data(forKey: libraryCacheKey(kind)),
+                let record = try? JSONDecoder().decode(CachedLibraryRecord.self, from: data),
+                record.version == Self.libraryCacheVersion
+            else {
+                continue
+            }
+            libraryItems[kind] = record.items
+            libraryCursors[kind] = record.cursor
+            libraryHasMore[kind] = record.hasMore
+        }
+    }
+
+    private func restoreAccountProfileCache() {
+        guard
+            accountProfile == nil,
+            let data = UserDefaults.standard.data(
+                forKey: accountProfileCacheKey(scope: cacheScope)
+            ),
+            let profile = try? JSONDecoder().decode(FeedUserProfile.self, from: data)
+        else {
+            return
+        }
+        accountProfile = profile
+    }
+
+    private func persistAccountProfile(_ profile: FeedUserProfile) {
+        guard let data = try? JSONEncoder().encode(profile) else { return }
+        UserDefaults.standard.set(
+            data,
+            forKey: accountProfileCacheKey(scope: cacheScope)
+        )
+    }
+
+    private func persistLibraryRecord(
+        _ kind: DouyinLibraryKind,
+        items: [FeedItem],
+        cursor: String,
+        hasMore: Bool
+    ) {
+        let record = CachedLibraryRecord(
+            version: Self.libraryCacheVersion,
+            items: items,
+            cursor: cursor,
+            hasMore: hasMore,
+            cachedAt: Date()
+        )
+        guard let data = try? JSONEncoder().encode(record) else { return }
+        UserDefaults.standard.set(data, forKey: libraryCacheKey(kind))
+    }
+
+    private func clearProfileLibraryState(removeCache: Bool = true) {
+        libraryItems.removeAll()
+        libraryLoading.removeAll()
+        libraryErrors.removeAll()
+        libraryCursors.removeAll()
+        libraryHasMore.removeAll()
+        guard removeCache else { return }
+        removeLibraryCache(scope: cacheScope)
+    }
+
+    private func libraryCacheKey(_ kind: DouyinLibraryKind) -> String {
+        "doutv.library_cache.\(cacheScope).\(kind.rawValue).v\(Self.libraryCacheVersion)"
+    }
+
+    private static let libraryCacheVersion = 1
+
+    private func accountProfileCacheKey(scope: String) -> String {
+        "doutv.account_profile_cache.\(scope).v1"
+    }
+
+    private func removeLibraryCache(scope: String) {
+        for kind in DouyinLibraryKind.allCases {
+            UserDefaults.standard.removeObject(
+                forKey: "doutv.library_cache.\(scope).\(kind.rawValue).v\(Self.libraryCacheVersion)"
+            )
+        }
+    }
+
+    private func removeAccountProfileCache(scope: String) {
+        UserDefaults.standard.removeObject(
+            forKey: accountProfileCacheKey(scope: scope)
+        )
     }
 
     private func rememberSearch(_ keyword: String) {
@@ -906,6 +1777,7 @@ final class FeedViewModel: ObservableObject {
             avatar: nil,
             cover: nil,
             viewers: "2.4万",
+            likes: "18.6万",
             hls: ["HD1": "https://example.invalid/live-1.m3u8"]
         ),
         DouyinLiveRoom(
@@ -916,6 +1788,7 @@ final class FeedViewModel: ObservableObject {
             avatar: nil,
             cover: nil,
             viewers: "8,600",
+            likes: "4.2万",
             hls: ["HD1": "https://example.invalid/live-2.m3u8"]
         )
     ]

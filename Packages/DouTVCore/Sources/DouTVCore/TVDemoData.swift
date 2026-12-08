@@ -46,9 +46,28 @@ public enum TVDemoData {
             height: vertical ? 1_920 : 1_080,
             duration: 72,
             play: "https://example.invalid/doutv/\(id).mp4",
-            author: FeedAuthor(name: author),
+            cover: networkImageURL("\(id)-cover"),
+            author: fixtureAuthor(id: id, name: author),
             stats: FeedStats(digg: likes, comment: 1_240, collect: 8_600, share: 920),
             music: "DouTV · 原声"
         )
+    }
+
+    private static func fixtureAuthor(id: String, name: String) -> FeedAuthor {
+        FeedAuthor(
+            name: name,
+            avatar: networkImageURL("\(id)-avatar"),
+            signature: "记录城市、海岸与日常光影。",
+            cover: networkImageURL("\(id)-cover"),
+            followers: 186_000,
+            following: 128,
+            likes: 1_280_000,
+            works: 6,
+            ip: "上海"
+        )
+    }
+
+    private static func networkImageURL(_ name: String) -> String {
+        "https://picsum.photos/seed/doutv-\(name)/640/960"
     }
 }

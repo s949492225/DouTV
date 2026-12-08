@@ -9,23 +9,21 @@ struct TVAccountPanel: View {
     private enum AccountAction: Hashable {
         case refresh
         case logout
-        case close
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.96).ignoresSafeArea()
+        TVModalScaffold(width: 760) {
             VStack(spacing: 32) {
                 Image(systemName: "person.crop.circle.badge.checkmark")
                     .font(.system(size: 64, weight: .light))
                     .foregroundStyle(TVDesign.accent)
                 Text("已登录抖音")
-                    .font(.system(size: 38, weight: .bold, design: .rounded))
+                    .font(.system(size: TVDesign.heroSize, weight: .bold))
                 Text("推荐、点赞、收藏和评论会同步到你的账号")
-                    .font(.system(size: TVDesign.bodySize, weight: .medium, design: .rounded))
+                    .font(.system(size: TVDesign.bodySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
 
-                VStack(spacing: 14) {
+                VStack(spacing: TVDesign.controlSpacing) {
                     Button {
                         dismiss()
                         Task { await model.refresh() }
@@ -44,21 +42,14 @@ struct TVAccountPanel: View {
                     }
                     .buttonStyle(TVAccountActionStyle())
                     .focused($focused, equals: .logout)
-
-                    Button {
-                        dismiss()
-                    } label: {
-                        Label("关闭", systemImage: "xmark")
-                            .frame(width: 320)
-                    }
-                    .buttonStyle(TVAccountActionStyle())
-                    .focused($focused, equals: .close)
                 }
             }
-            .padding(56)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 34, style: .continuous))
+            .padding(TVDesign.dialogContentInset)
         }
         .defaultFocus($focused, .refresh)
+        .onExitCommand {
+            dismiss()
+        }
         .alert("退出抖音账号？", isPresented: $confirmLogout) {
             Button("退出登录", role: .destructive) {
                 dismiss()
@@ -83,8 +74,8 @@ private struct TVAccountActionBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: TVDesign.secondarySize, weight: .semibold, design: .rounded))
-            .frame(height: 62)
+            .font(.system(size: TVDesign.bodySize, weight: .semibold))
+            .frame(height: 68)
             .background(
                 isFocused ? Color.white.opacity(0.2) : Color.white.opacity(0.08),
                 in: RoundedRectangle(cornerRadius: 18)

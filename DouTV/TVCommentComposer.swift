@@ -5,6 +5,7 @@ struct TVCommentComposer: View {
     @ObservedObject var model: FeedViewModel
     @Binding var isPresented: Bool
     let replyTarget: CommentItem?
+    let threadRoot: CommentItem?
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var showLogin = false
@@ -12,18 +13,29 @@ struct TVCommentComposer: View {
 
     private enum ComposerFocus: Hashable {
         case draft
+        case emoji(String)
         case send
         case login
-        case close
+    }
+
+    init(
+        model: FeedViewModel,
+        isPresented: Binding<Bool>,
+        replyTarget: CommentItem?,
+        threadRoot: CommentItem? = nil
+    ) {
+        self.model = model
+        self._isPresented = isPresented
+        self.replyTarget = replyTarget
+        self.threadRoot = threadRoot
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.96).ignoresSafeArea()
+        TVModalScaffold(width: 900) {
             VStack(alignment: .leading, spacing: 26) {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(replyTarget.map { "回复 @\($0.name)" } ?? "发表评论")
+                        Text(composerTitle)
                             .font(.system(size: TVDesign.titleSize, weight: .bold))
                         if let current = model.current {
                             Text(current.desc)
@@ -33,18 +45,6 @@ struct TVCommentComposer: View {
                         }
                     }
                     Spacer()
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 20, weight: .bold))
-                            .frame(width: 54, height: 54)
-                            .background(.white.opacity(0.1), in: Circle())
-                    }
-                    .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Circle())))
-                    .focused($focused, equals: .close)
-                    .accessibilityLabel("关闭评论输入")
-                    .accessibilityIdentifier("doutv.comment.close")
                 }
 
                 TextField("写点什么…", text: $draft, axis: .vertical)
@@ -56,6 +56,8 @@ struct TVCommentComposer: View {
                     .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 22))
                     .focused($focused, equals: .draft)
                     .accessibilityIdentifier("doutv.comment.input")
+
+                emojiStrip
 
                 if let error = model.commentError, !error.isEmpty {
                     Text(error)
@@ -81,7 +83,15 @@ struct TVCommentComposer: View {
                     Spacer()
                     Button {
                         Task {
-            if await model.publishComment(draft, replyTo: replyTarget?.id) {
+                            if await model.publishComment(
+                                draft,
+                                replyTo: threadRoot?.id ?? replyTarget?.id,
+                                replyToReplyID: threadRoot == nil
+                                    ? nil
+                                    : replyTarget?.id,
+                                insertAsTopLevel: threadRoot == nil
+                                    && replyTarget == nil
+                            ) {
                                 isPresented = false
                                 dismiss()
                             }
@@ -104,20 +114,61 @@ struct TVCommentComposer: View {
                     .accessibilityIdentifier("doutv.comment.send")
                 }
             }
-            .padding(48)
-            .frame(maxWidth: 1_080)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 34, style: .continuous))
+            .padding(TVDesign.dialogContentInset)
         }
         .defaultFocus($focused, .draft)
+        .onExitCommand {
+            dismiss()
+        }
         .task {
             try? await Task.sleep(for: .milliseconds(300))
             focused = .draft
         }
+        .task {
+            await model.loadCommentEmojis()
+        }
         .sheet(isPresented: $showLogin, onDismiss: {
             Task { await model.reloadAfterLoginIfNeeded() }
         }) {
-            TVLoginView(login: model.login)
+            TVLoginView(model: model, login: model.login)
         }
+    }
+
+    private var composerTitle: String {
+        if let replyTarget {
+            return "回复 @\(replyTarget.name)"
+        }
+        if let threadRoot {
+            return "回复 @\(threadRoot.name)"
+        }
+        return "发表评论"
+    }
+
+    private var emojiStrip: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 12) {
+                if model.commentEmojisLoading, model.commentEmojis.isEmpty {
+                    ProgressView().controlSize(.small)
+                }
+                ForEach(model.commentEmojis.prefix(40)) { emoji in
+                    Button {
+                        draft += emoji.displayName
+                    } label: {
+                        Text(emoji.displayName)
+                            .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                            .padding(.horizontal, 20)
+                            .frame(minHeight: 68)
+                    }
+                    .buttonStyle(TVComposerCapsuleStyle())
+                    .focused($focused, equals: .emoji(emoji.displayName))
+                    .accessibilityLabel("插入表情 \(emoji.displayName)")
+                    .accessibilityIdentifier("doutv.comment.emoji")
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        .scrollIndicators(.hidden)
+        .focusSection()
     }
 }
 
@@ -133,9 +184,9 @@ private struct TVComposerCapsuleBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+            .font(.system(size: TVDesign.bodySize, weight: .semibold))
             .padding(.horizontal, 24)
-            .frame(height: 54)
+            .frame(height: 68)
             .background(
                 isFocused ? Color.white.opacity(0.24) : Color.white.opacity(0.1),
                 in: Capsule()
@@ -162,10 +213,10 @@ private struct TVComposerPrimaryBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: TVDesign.secondarySize, weight: .bold))
+            .font(.system(size: TVDesign.bodySize, weight: .bold))
             .foregroundStyle(.white)
             .padding(.horizontal, 26)
-            .frame(height: 56)
+            .frame(height: 72)
             .background(
                 isFocused ? TVDesign.accent : Color.white.opacity(0.12),
                 in: Capsule()

@@ -16,6 +16,7 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 
 - Port only DouDuo's default experience: 关注、推荐、直播、我的.
 - Use the Apple TV YouTube Shorts experience as the interaction and presentation benchmark. DouDuo is the source of content, API behavior, and feature intent only; do not copy its iPhone UI, gesture model, or navigation patterns onto tvOS.
+- Use Apple's TV app as the primary visual-treatment benchmark: dark smoky glass navigation, restrained monochrome controls, a white-capsule focused navigation row, editorial type hierarchy, and content-first shelves that keep artwork dominant. Use YouTube Shorts for interaction semantics; do not invent TV app content categories or copy Apple branding.
 - Preserve user-facing capabilities. Do not remove or bypass login, QR or SMS challenges, text input, comments, replies, search, interactions, live browsing, or playback recovery merely to make a tvOS layout simpler.
 - The product is sideload-only, not App Store distributed. Keep the native request path first: JavaScriptCore for approved bundled request scripts, strict Swift-side validation and signing, `URLSession` for transport, and native ticket handling for authenticated writes.
 - When a native read is rejected by Douyin's page security layer, use the MIT-licensed `AppleTVWebViewKit` runtime loader as a hidden, read-only crawler fallback. It may dynamically load tvOS's private WebKit framework. The fallback must not replace the native fast path, expose browser chrome, or become the primary transport for account writes.
@@ -39,7 +40,7 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 - Shorts and live playback must be edge-to-edge, immersive surfaces. No persistent sidebar handle, top navigation bar, or browser chrome may remain over the player; controls are floating overlays only.
 - Mirror the Douyin web playback composition on shorts pages: a bottom information band, an unframed lightweight right-side interaction rail with no large container, and bottom playback transport/progress. Landscape video uses aspect-fill; portrait video keeps its aspect ratio over an ambient derived background.
 - Search is a top-level sidebar destination. Do not put search in the video action rail.
-- The video action rail starts with the author avatar, followed by Like, Collect, and Comment. The avatar label appears only inside the author panel, not under the rail avatar. Selecting the avatar opens a focus-isolated right author panel. Playback, loop, mute, and refresh settings are reached through Profile > Settings.
+- The video action rail starts with the author avatar, followed by Like, Collect, and Comment. The avatar label appears only inside the author panel, not under the rail avatar. Selecting the avatar opens a focus-isolated right author panel. Playback, loop, mute, and refresh settings are reached through the first-level `设置` entry in the leading navigation.
 - While playback chrome is visible, show a compact Menu button in the leading safe area so navigation remains discoverable without a persistent TabView bar.
 
 ### Comments and input
@@ -60,16 +61,17 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 
 ### Global navigation
 
-- Render root sections directly and present a controlled, full-height leading navigation overlay. Do not use tvOS `TabView` for top-level navigation: `.sidebarAdaptable` can let Menu escape to the system, while `.tabBarOnly` can retain visible top navigation over immersive playback.
-- Settings remain a secondary entry inside the profile experience, not a first-level navigation destination.
+- Render root sections directly and present a controlled, leading-anchored navigation panel that fills the vertical safe area. Match the TV app's floating, four-corner-rounded dark-glass treatment while keeping it narrow and left anchored rather than becoming a centered dialog. Do not use tvOS `TabView` for top-level navigation: `.sidebarAdaptable` can let Menu escape to the system, while `.tabBarOnly` can retain visible top navigation over immersive playback.
+- Place the current profile entry first, followed by 关注、推荐、直播、搜索, then the first-level `设置` and `关于` utility entries after a separator. Settings opens an isolated playback-control panel and About opens version, attribution, and sideload information; neither becomes a content section.
 - Menu must close the topmost layer before the leading navigation closes, and must never escape to the system while an app layer is open.
 
 ## Visual baseline
 
 - Keep critical content at least 60 pt from screen edges.
-- Use at least 25 pt for secondary labels, 29 pt for body text, and 48 pt for primary titles.
+- Use at least 21 pt for secondary labels, 25 pt for body text, 36 pt for panel and section titles, and 44 pt for page hero titles.
 - Focus feedback must include scale, shadow, or brightness, not color alone.
-- Primary content and channel focus targets should be at least 250 x 150 pt. Compact media action rails may use 180 x 112 pt targets with at least 10 pt separation so controls do not overpower the video.
+- Primary content and channel focus targets should be at least 250 x 150 pt. Compact media action rails may use 160 x 96 pt targets with at least 10 pt separation so controls do not overpower the video.
+- Standalone panels use the same 60 pt outer clearance, 34 pt continuous corner radius, `ultraThinMaterial`, one-pixel border, and elevation treatment. Full-height split panels keep flush top, bottom, and trailing edges while matching the same material and border tokens.
 - Portrait video uses a blurred or color-derived ambient background, not plain black pillars.
 - LIVE red is reserved exclusively for LIVE status.
 
@@ -79,8 +81,8 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 1. Inspect the affected views, state owners, and tests before editing.
 2. Put reusable navigation and playback rules in `Packages/DouTVCore` where practical, and add unit tests before or with the SwiftUI integration.
 3. Add or update automated tests for every changed remote mapping, focus transition, panel dismissal, channel switch, and preserved feature.
-4. Build for generic tvOS and run the tvOS simulator unit/UI tests when the runtime is available. Run `DouTVWebKitTests` whenever a request fallback, author-page crawler, Cookie bridge, or private-WebKit integration changes.
-5. Run the macOS JavaScriptCore and live integration suites when the change affects networking, authentication, requests, media, comments, or live discovery.
+4. Build for generic tvOS and run only the unit/UI scopes affected by the change through `scripts/test-tv-scope.sh`. Run `tv-unit` only for cross-module state-owner changes; run the complete simulator regression only for release qualification or changes that span every presentation layer.
+5. Run `DouTVWebKitTests` only when a request fallback, author-page crawler, Cookie bridge, or private-WebKit integration changes. Run macOS JavaScriptCore and live integration suites only when networking, authentication request construction, media discovery, comments transport, or live discovery changes.
 6. Review every item in section 10 of `docs/tvos-design-spec.md`. Record any item that cannot be automated and verify it manually.
 
 Do not report the port complete while the project does not compile, a claimed interaction lacks a test or documented manual verification, or any section 10 conformance item remains unresolved.

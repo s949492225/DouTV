@@ -2,6 +2,7 @@ import Foundation
 
 public enum PlayerCommand: Equatable, Sendable {
     case togglePlayback
+    case refreshFeed
     case seekBackward(seconds: Double)
     case seekForward(seconds: Double)
     case revealControls
@@ -28,6 +29,8 @@ public struct PlayerState: Equatable, Sendable {
         switch command {
         case .togglePlayback:
             isPlaying.toggle()
+            controlsVisible = true
+        case .refreshFeed:
             controlsVisible = true
         case .seekBackward, .seekForward:
             controlsVisible = true
@@ -70,7 +73,7 @@ public struct RemoteCommandMap: Sendable {
         case .select:
             return .revealControls
         case .playPause:
-            return .togglePlayback
+            return .refreshFeed
         case .up:
             return .previous
         case .down:

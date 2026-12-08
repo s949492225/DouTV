@@ -2,39 +2,43 @@ import SwiftUI
 import UIKit
 
 struct TVLoginView: View {
+    @ObservedObject var model: FeedViewModel
     @ObservedObject var login: DouyinLoginCoordinator
     @Environment(\.dismiss) private var dismiss
     @State private var mfaCode = ""
+    @State private var completionTask: Task<Void, Never>?
     @FocusState private var focused: LoginFocus?
 
     private enum LoginFocus: Hashable {
-        case finish
         case retry
         case refresh
         case mfa
         case submitMFA
         case resendMFA
-        case close
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.97).ignoresSafeArea()
+        TVModalScaffold(width: 980) {
             VStack(spacing: 28) {
                 header
                 content
             }
-            .padding(54)
+            .padding(TVDesign.dialogContentInset)
         }
+        .defaultFocus($focused, .refresh)
         .task {
             if login.phase == .idle {
                 await login.start()
+            }
+            if login.phase == .done {
+                scheduleAutomaticCompletion()
             }
         }
         .onChange(of: login.phase) { _, phase in
             switch phase {
             case .done:
-                focused = .finish
+                focused = nil
+                scheduleAutomaticCompletion()
             case .failed:
                 focused = .retry
             case .requiresMFA:
@@ -44,6 +48,14 @@ struct TVLoginView: View {
             default:
                 break
             }
+        }
+        .onExitCommand {
+            completionTask?.cancel()
+            login.cancel()
+            dismiss()
+        }
+        .onDisappear {
+            completionTask?.cancel()
         }
     }
 
@@ -57,19 +69,6 @@ struct TVLoginView: View {
                     .foregroundStyle(TVDesign.secondaryText)
             }
             Spacer()
-            Button {
-                login.cancel()
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 22, weight: .bold))
-                    .frame(width: 58, height: 58)
-                    .background(.white.opacity(0.1), in: Circle())
-            }
-            .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Circle())))
-            .focused($focused, equals: .close)
-            .accessibilityLabel("关闭登录")
-            .accessibilityIdentifier("doutv.login.close")
         }
     }
 
@@ -103,7 +102,7 @@ struct TVLoginView: View {
     }
 
     private func qrContent(status: String) -> some View {
-        HStack(spacing: 48) {
+        HStack(spacing: 40) {
             Group {
                 if let data = login.qrImageData, let image = UIImage(data: data) {
                     Image(uiImage: image)
@@ -117,10 +116,10 @@ struct TVLoginView: View {
                 } else {
                     ProgressView()
                         .controlSize(.large)
-                        .frame(width: 380, height: 380)
+                        .frame(width: 320, height: 320)
                 }
             }
-            .frame(width: 420, height: 420)
+            .frame(width: 360, height: 360)
 
             VStack(alignment: .leading, spacing: 22) {
                 Label(status, systemImage: "iphone.gen3")
@@ -129,7 +128,7 @@ struct TVLoginView: View {
                 Text("二维码约 55 秒刷新一次。若提示安全验证，请保持此页面打开。")
                     .font(.system(size: TVDesign.bodySize, weight: .regular))
                     .foregroundStyle(TVDesign.secondaryText)
-                    .frame(maxWidth: 520, alignment: .leading)
+                    .frame(maxWidth: 480, alignment: .leading)
                 Button {
                     Task { await login.refreshQRCode() }
                 } label: {
@@ -150,11 +149,11 @@ struct TVLoginView: View {
                 .font(.system(size: 52, weight: .light))
                 .foregroundStyle(TVDesign.accent)
             Text(login.mfaHint.isEmpty ? "抖音要求短信验证" : login.mfaHint)
-                .font(.system(size: 28, weight: .semibold, design: .rounded))
+                .font(.system(size: TVDesign.itemTitleSize, weight: .semibold))
             TextField("短信验证码", text: $mfaCode)
                 .textFieldStyle(.plain)
                 .keyboardType(.numberPad)
-                .font(.system(size: 34, weight: .semibold, design: .monospaced))
+                .font(.system(size: TVDesign.metricSize, weight: .semibold, design: .monospaced))
                 .multilineTextAlignment(.center)
                 .frame(width: 460, height: 76)
                 .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 18))
@@ -188,22 +187,87 @@ struct TVLoginView: View {
 
     private var successContent: some View {
         VStack(spacing: 24) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 68, weight: .regular))
-                .foregroundStyle(.green)
-            Text("登录成功")
-                .font(.system(size: TVDesign.titleSize, weight: .bold))
-            Text("正在恢复个性化推荐与互动权限")
+            if let profile = model.accountProfile {
+                HStack(spacing: 22) {
+                    TVRemoteImage(
+                        url: accountAvatarURL,
+                        loadedAccessibilityIdentifier: "doutv.login.account.avatar"
+                    ) {
+                        Circle()
+                            .fill(.white.opacity(0.12))
+                            .overlay {
+                                Text(accountInitial)
+                                    .font(.system(size: 36, weight: .bold))
+                                    .accessibilityIdentifier("doutv.login.account.initial")
+                            }
+                    }
+                    .frame(width: 92, height: 92)
+                    .clipShape(Circle())
+                    .overlay {
+                        Circle().stroke(Color.white.opacity(0.2), lineWidth: 1)
+                    }
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(profile.name.isEmpty ? "抖音账号" : profile.name)
+                            .font(.system(size: TVDesign.titleSize, weight: .bold))
+                            .lineLimit(1)
+                            .accessibilityIdentifier("doutv.login.account.name")
+                        Text("登录成功")
+                            .font(.system(size: TVDesign.bodySize, weight: .medium))
+                            .foregroundStyle(TVDesign.secondaryText)
+                    }
+
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 42, weight: .semibold))
+                        .foregroundStyle(.green)
+                }
+            } else {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 68, weight: .regular))
+                    .foregroundStyle(.green)
+                Text("登录成功")
+                    .font(.system(size: TVDesign.titleSize, weight: .bold))
+                HStack(spacing: 12) {
+                    ProgressView().controlSize(.small)
+                    Text("正在读取账号头像和昵称")
+                        .font(.system(size: TVDesign.bodySize, weight: .medium))
+                        .foregroundStyle(TVDesign.secondaryText)
+                }
+                .accessibilityIdentifier("doutv.login.account.loading")
+            }
+            Text("登录完成，正在同步账号内容…")
                 .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
-            Button("完成") {
-                dismiss()
-            }
-            .buttonStyle(TVLoginCapsuleStyle())
-            .focused($focused, equals: .finish)
-            .accessibilityIdentifier("doutv.login.finish")
+                .accessibilityIdentifier("doutv.login.complete")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func scheduleAutomaticCompletion() {
+        guard completionTask == nil else { return }
+        completionTask = Task { @MainActor in
+            await model.loadAccountProfile()
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, login.phase == .done else { return }
+            dismiss()
+        }
+    }
+
+    private var accountInitial: String {
+        guard let first = model.accountProfile?.name.first else { return "我" }
+        return String(first)
+    }
+
+    private var accountAvatarURL: URL? {
+        guard
+            let raw = model.accountProfile?.avatar,
+            let url = URL(string: raw),
+            let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https"
+        else {
+            return nil
+        }
+        return url
     }
 
     private func failureContent(_ message: String) -> some View {
@@ -239,10 +303,10 @@ private struct TVLoginCapsuleBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+            .font(.system(size: TVDesign.bodySize, weight: .semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 28)
-            .frame(minHeight: 68)
+            .frame(minHeight: 72)
             .background(
                 isFocused ? Color.white.opacity(0.24) : Color.white.opacity(0.1),
                 in: Capsule()

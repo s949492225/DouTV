@@ -19,9 +19,19 @@ final class FeedSequencerTests: XCTestCase {
 
     func testAppendPreservesCurrentAndDeduplicates() {
         var sequence = FeedSequencer(items: [item("a"), item("b")])
-        XCTAssertEqual(sequence.append([item("b"), item("c")]), 1)
+        let refreshedB = FeedItem(
+            id: "b",
+            desc: "fresh-b",
+            width: 1_080,
+            height: 1_920,
+            duration: 20,
+            play: "https://example.com/fresh-b.mp4",
+            author: FeedAuthor(name: "author")
+        )
+        XCTAssertEqual(sequence.append([refreshedB, item("c")]), 1)
         XCTAssertEqual(sequence.currentID, "a")
         XCTAssertEqual(sequence.items.map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(sequence.items[1].play, refreshedB.play)
     }
 
     func testMoveStopsAtFeedEdges() {
@@ -32,11 +42,13 @@ final class FeedSequencerTests: XCTestCase {
         XCTAssertEqual(sequence.currentID, "b")
     }
 
-    func testNeedsMoreNearTail() {
-        var sequence = FeedSequencer(items: [item("a"), item("b"), item("c")])
+    func testNeedsMorePrefetchesBeforeTail() {
+        var sequence = FeedSequencer(
+            items: [item("a"), item("b"), item("c"), item("d"), item("e"), item("f")]
+        )
         XCTAssertFalse(sequence.needsMore)
         sequence.move(.next)
-        XCTAssertTrue(sequence.needsMore)
+        XCTAssertFalse(sequence.needsMore)
         sequence.move(.next)
         XCTAssertTrue(sequence.needsMore)
     }

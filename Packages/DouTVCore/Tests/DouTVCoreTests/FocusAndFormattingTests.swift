@@ -2,6 +2,20 @@ import XCTest
 @testable import DouTVCore
 
 final class FocusAndFormattingTests: XCTestCase {
+    func testDemoFixtureUsesNetworkCoverAndAvatarArtwork() throws {
+        for item in TVDemoData.items {
+            let coverURL = try XCTUnwrap(item.coverURL)
+            let avatarURL = try XCTUnwrap(
+                item.author.avatar.flatMap(URL.init(string:))
+            )
+
+            XCTAssertEqual(coverURL.scheme, "https")
+            XCTAssertEqual(avatarURL.scheme, "https")
+            XCTAssertFalse(coverURL.isFileURL)
+            XCTAssertFalse(avatarURL.isFileURL)
+        }
+    }
+
     func testActionRailKeepsHorizontalBoundariesAndExitsOnlyLeft() {
         let router = FocusRouter()
         XCTAssertEqual(

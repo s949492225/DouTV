@@ -79,7 +79,14 @@ final class DouyinLoginCoordinator: ObservableObject {
                 base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zt9kAAAAASUVORK5CYII="
             )
             expiresAt = Date().addingTimeInterval(300)
-            phase = .waiting
+            if ProcessInfo.processInfo.environment["DOUTV_UI_LOGIN_SUCCESS"] == "1" {
+                cookies.set("sessionid", "doutv-ui-login-success")
+                cookies.set("uid_tt", "doutv-ui-login-account")
+                client.refreshAuthState()
+                phase = .done
+            } else {
+                phase = .waiting
+            }
             return
         }
         startSession()

@@ -47,20 +47,14 @@ struct TVAmbientBackdrop: View {
             ZStack {
                 Color.black
                 if let url = coverURL {
-                    AsyncImage(url: url) { phase in
-                        if let image = phase.image {
-                            image
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: geometry.size.width, height: geometry.size.height)
-                                .clipped()
-                                .blur(radius: 44)
-                                .saturation(1.35)
-                                .opacity(0.58)
-                        } else {
-                            fallbackGradient
-                        }
+                    TVRemoteImage(url: url) {
+                        fallbackGradient
                     }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                    .blur(radius: 44)
+                    .saturation(1.35)
+                    .opacity(0.58)
                 } else {
                     fallbackGradient
                 }

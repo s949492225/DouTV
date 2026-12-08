@@ -12,6 +12,7 @@
 		150829C6B608C194EE1EDBCF /* DouyinScripts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 856D45AE08BAC657AD8D6D6D /* DouyinScripts.swift */; };
 		18D12ED0BDBF622975F5A878 /* DYDtrait.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB4D1A4DE341A5843FEE2BE /* DYDtrait.swift */; };
 		1B9F07EF34063CE894CBD882 /* TVLoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A03D5878E413393D73D2B66 /* TVLoginView.swift */; };
+		1EEC7D2D55307717D45A642B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 26D3DAFC943A673BD2CA1C5D /* Assets.xcassets */; };
 		2760D131378876F154031187 /* AppleTVWebViewKit in Frameworks */ = {isa = PBXBuildFile; productRef = 2AF46DB6FDAC936C662D9B20 /* AppleTVWebViewKit */; };
 		386B3862BB74B952634EC394 /* DouyinClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B877C03EFE562C897D7A9DB /* DouyinClient.swift */; };
 		3B2DAF7E613C424CAC4B8104 /* DouyinJavaScriptEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB52FB338F609BC4C6DB8B94 /* DouyinJavaScriptEngine.swift */; };
@@ -28,11 +29,14 @@
 		71A0635E51C3A66C73895C3E /* DouyinJavaScriptEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB52FB338F609BC4C6DB8B94 /* DouyinJavaScriptEngine.swift */; };
 		73266E1D11C6E9F437395CA4 /* TVRemotePressObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76E62E95DB4D839BE932B5D5 /* TVRemotePressObserver.swift */; };
 		78F9051C269FDDE56AEA8BD2 /* TVPlayerSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADBAB84861050F0E343F0E6 /* TVPlayerSurface.swift */; };
+		7B74A23533EC8C4D6D4C71FC /* TVNoticesPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01CEEA5771072D7EC96B9FD4 /* TVNoticesPanel.swift */; };
 		887C5570C103EA9D0E6BF53F /* JavaScriptBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6286F76CBBA64EB1AA4A824E /* JavaScriptBridgeTests.swift */; };
 		8B0EAC0AC8D479EC61304215 /* TVAccountPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A943C24F3810DF04FB54911 /* TVAccountPanel.swift */; };
 		8CA740FA3151ABF12FD48B92 /* DYNativeSign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6758A51FE6C1B5C3AEC8C40B /* DYNativeSign.swift */; };
 		90067A436BB91D3B987E1BCA /* DouyinWebKitCrawler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0031BAA1925B7CFF895BD014 /* DouyinWebKitCrawler.swift */; };
+		91823AAE67251C5B098CD1A6 /* DouyinAPILatencyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36ADD23B24675AB2DFF2081F /* DouyinAPILatencyTests.swift */; };
 		953D74BF72ABAB473147460A /* DouTVCore in Frameworks */ = {isa = PBXBuildFile; productRef = A1EE5F07051F55CE15802A37 /* DouTVCore */; };
+		9E913600A98093FB7D3540F5 /* TVCollectionsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A293D25BFFE1F4C6825484F7 /* TVCollectionsPanel.swift */; };
 		A5408F9F97AD49B0C25E748F /* TVSearchPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF7B2125B76640BE9742E3A7 /* TVSearchPanel.swift */; };
 		AA32DC0537288475D6082810 /* TVCommentComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1C23EAF9B9D8914F10BA9EA /* TVCommentComposer.swift */; };
 		B1F2EA37565C1704F3C95D9F /* DouyinSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98BFD5826E326B0A02D69118 /* DouyinSession.swift */; };
@@ -42,9 +46,11 @@
 		CF88FD57F0F1FCCE9C14BBDA /* DouyinSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98BFD5826E326B0A02D69118 /* DouyinSession.swift */; };
 		D8C4FC2E2DE5C14E29F70C88 /* TVDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6366D9047E3032D56A308A5 /* TVDesign.swift */; };
 		E4F65B8D3412A1FA34102731 /* DYDtrait.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB4D1A4DE341A5843FEE2BE /* DYDtrait.swift */; };
+		EC1C5FEACB09D22EB4F69C25 /* TVRelationsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AA5348EFE17A3DEBEBB1546 /* TVRelationsPanel.swift */; };
 		EF0F38B343110A0B6E2E1687 /* DouTVCore in Frameworks */ = {isa = PBXBuildFile; productRef = A3DF881E51CC66CD7C9681E0 /* DouTVCore */; };
 		EF1AF2CB8C24DA5064F6CF67 /* DouyinLoginCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42C7E7153F6688DAFE29A6B1 /* DouyinLoginCoordinator.swift */; };
 		EFEB5BB57506031F8AD68E68 /* DouTVCore in Frameworks */ = {isa = PBXBuildFile; productRef = D662F0B5C97E1F375BEFF40B /* DouTVCore */; };
+		F173FA93C8882BEF758DA23E /* FeedStartupCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28DDDF698AE605B11FE4F062 /* FeedStartupCache.swift */; };
 		F37E1409ADF1D20E0845EBAD /* TVFeedScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E4ABD3171730EFEE5F99382 /* TVFeedScreen.swift */; };
 		FD63BBE85B338165AD74FA68 /* DYNativeSign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6758A51FE6C1B5C3AEC8C40B /* DYNativeSign.swift */; };
 /* End PBXBuildFile section */
@@ -68,6 +74,7 @@
 
 /* Begin PBXFileReference section */
 		0031BAA1925B7CFF895BD014 /* DouyinWebKitCrawler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouyinWebKitCrawler.swift; sourceTree = "<group>"; };
+		01CEEA5771072D7EC96B9FD4 /* TVNoticesPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVNoticesPanel.swift; sourceTree = "<group>"; };
 		025E6781CE3D8D998EDF96FD /* TVRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVRootView.swift; sourceTree = "<group>"; };
 		062A027ED9E3DF130221EE8C /* TVAuthorPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVAuthorPanel.swift; sourceTree = "<group>"; };
 		0CA22C3E9D7D91F51614D1E7 /* DouTVJavaScriptTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DouTVJavaScriptTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -76,8 +83,11 @@
 		14B40ACA3F7B5706D2D6816B /* DouTVCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DouTVCore; path = Packages/DouTVCore; sourceTree = SOURCE_ROOT; };
 		1A943C24F3810DF04FB54911 /* TVAccountPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVAccountPanel.swift; sourceTree = "<group>"; };
 		21A0F9F0B052907DA5BEE379 /* DouTVUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouTVUITests.swift; sourceTree = "<group>"; };
+		26D3DAFC943A673BD2CA1C5D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		28DDDF698AE605B11FE4F062 /* FeedStartupCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedStartupCache.swift; sourceTree = "<group>"; };
 		2BB4D1A4DE341A5843FEE2BE /* DYDtrait.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYDtrait.swift; sourceTree = "<group>"; };
 		2E4ABD3171730EFEE5F99382 /* TVFeedScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVFeedScreen.swift; sourceTree = "<group>"; };
+		36ADD23B24675AB2DFF2081F /* DouyinAPILatencyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouyinAPILatencyTests.swift; sourceTree = "<group>"; };
 		392BEEE94F20AD56B4576528 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		3B877C03EFE562C897D7A9DB /* DouyinClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouyinClient.swift; sourceTree = "<group>"; };
 		42AEC38CA997AF92BFEA872B /* DouTVTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = DouTVTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -92,8 +102,10 @@
 		856D45AE08BAC657AD8D6D6D /* DouyinScripts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouyinScripts.swift; sourceTree = "<group>"; };
 		88A39B4B1059AE7BB80CBA31 /* FeedViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedViewModelTests.swift; sourceTree = "<group>"; };
 		89F821881F1947F37E508061 /* TVProfileScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVProfileScreen.swift; sourceTree = "<group>"; };
+		8AA5348EFE17A3DEBEBB1546 /* TVRelationsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVRelationsPanel.swift; sourceTree = "<group>"; };
 		98BFD5826E326B0A02D69118 /* DouyinSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouyinSession.swift; sourceTree = "<group>"; };
 		9ADBAB84861050F0E343F0E6 /* TVPlayerSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVPlayerSurface.swift; sourceTree = "<group>"; };
+		A293D25BFFE1F4C6825484F7 /* TVCollectionsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVCollectionsPanel.swift; sourceTree = "<group>"; };
 		A51E845A25FEC189034AEAC7 /* DouTVUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = DouTVUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AB52FB338F609BC4C6DB8B94 /* DouyinJavaScriptEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouyinJavaScriptEngine.swift; sourceTree = "<group>"; };
 		B0450365E64AA888B722529C /* PlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackController.swift; sourceTree = "<group>"; };
@@ -136,6 +148,7 @@
 		3536060A31095FFA5B22E507 /* DouTV */ = {
 			isa = PBXGroup;
 			children = (
+				26D3DAFC943A673BD2CA1C5D /* Assets.xcassets */,
 				60ADD82C8DA766977C115E92 /* DouTVApp.swift */,
 				3B877C03EFE562C897D7A9DB /* DouyinClient.swift */,
 				AB52FB338F609BC4C6DB8B94 /* DouyinJavaScriptEngine.swift */,
@@ -143,11 +156,13 @@
 				856D45AE08BAC657AD8D6D6D /* DouyinScripts.swift */,
 				98BFD5826E326B0A02D69118 /* DouyinSession.swift */,
 				0031BAA1925B7CFF895BD014 /* DouyinWebKitCrawler.swift */,
+				28DDDF698AE605B11FE4F062 /* FeedStartupCache.swift */,
 				B1B4B248F1BEF5A1FAF12694 /* FeedViewModel.swift */,
 				392BEEE94F20AD56B4576528 /* Info.plist */,
 				B0450365E64AA888B722529C /* PlaybackController.swift */,
 				1A943C24F3810DF04FB54911 /* TVAccountPanel.swift */,
 				062A027ED9E3DF130221EE8C /* TVAuthorPanel.swift */,
+				A293D25BFFE1F4C6825484F7 /* TVCollectionsPanel.swift */,
 				E1C23EAF9B9D8914F10BA9EA /* TVCommentComposer.swift */,
 				719CAC17FEBC9CD0246DD695 /* TVCommentsPanel.swift */,
 				C6366D9047E3032D56A308A5 /* TVDesign.swift */,
@@ -156,8 +171,10 @@
 				F2870820DF4DFBE6A0DEC774 /* TVLivePlayerScreen.swift */,
 				5A03D5878E413393D73D2B66 /* TVLoginView.swift */,
 				53D8B9ADECF3AE59240539B9 /* TVMorePanel.swift */,
+				01CEEA5771072D7EC96B9FD4 /* TVNoticesPanel.swift */,
 				9ADBAB84861050F0E343F0E6 /* TVPlayerSurface.swift */,
 				89F821881F1947F37E508061 /* TVProfileScreen.swift */,
+				8AA5348EFE17A3DEBEBB1546 /* TVRelationsPanel.swift */,
 				76E62E95DB4D839BE932B5D5 /* TVRemotePressObserver.swift */,
 				025E6781CE3D8D998EDF96FD /* TVRootView.swift */,
 				BF7B2125B76640BE9742E3A7 /* TVSearchPanel.swift */,
@@ -217,6 +234,7 @@
 		ECDFB94259C46A932A093B1E /* DouTVMacTests */ = {
 			isa = PBXGroup;
 			children = (
+				36ADD23B24675AB2DFF2081F /* DouyinAPILatencyTests.swift */,
 				6286F76CBBA64EB1AA4A824E /* JavaScriptBridgeTests.swift */,
 			);
 			path = DouTVMacTests;
@@ -256,6 +274,7 @@
 			buildConfigurationList = BD64A588C94DA54A33E79DA9 /* Build configuration list for PBXNativeTarget "DouTV" */;
 			buildPhases = (
 				9F53B71767D854EAB73B86E6 /* Sources */,
+				CBD6BC44698299F222EA57BC /* Resources */,
 				2A316448936BAD506FBB8351 /* Frameworks */,
 			);
 			buildRules = (
@@ -361,6 +380,17 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		CBD6BC44698299F222EA57BC /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1EEC7D2D55307717D45A642B /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		90D0FDBDD7935BFA6F31DB3C /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -391,10 +421,12 @@
 				558292929CABB05ED8E1E3E0 /* DouyinScripts.swift in Sources */,
 				B1F2EA37565C1704F3C95D9F /* DouyinSession.swift in Sources */,
 				90067A436BB91D3B987E1BCA /* DouyinWebKitCrawler.swift in Sources */,
+				F173FA93C8882BEF758DA23E /* FeedStartupCache.swift in Sources */,
 				4553238052B9BB8A1798F64B /* FeedViewModel.swift in Sources */,
 				676B8DEDBAA1526A2DA0B2BD /* PlaybackController.swift in Sources */,
 				8B0EAC0AC8D479EC61304215 /* TVAccountPanel.swift in Sources */,
 				4AD187EB5FF2E98FA3BA96C6 /* TVAuthorPanel.swift in Sources */,
+				9E913600A98093FB7D3540F5 /* TVCollectionsPanel.swift in Sources */,
 				AA32DC0537288475D6082810 /* TVCommentComposer.swift in Sources */,
 				3C789E642A06C8C746C56440 /* TVCommentsPanel.swift in Sources */,
 				D8C4FC2E2DE5C14E29F70C88 /* TVDesign.swift in Sources */,
@@ -403,8 +435,10 @@
 				CE327686DD2C4282BC5A549A /* TVLivePlayerScreen.swift in Sources */,
 				1B9F07EF34063CE894CBD882 /* TVLoginView.swift in Sources */,
 				C143FA760FADD2087BDB1C15 /* TVMorePanel.swift in Sources */,
+				7B74A23533EC8C4D6D4C71FC /* TVNoticesPanel.swift in Sources */,
 				78F9051C269FDDE56AEA8BD2 /* TVPlayerSurface.swift in Sources */,
 				B435648F2309825F0056A49F /* TVProfileScreen.swift in Sources */,
+				EC1C5FEACB09D22EB4F69C25 /* TVRelationsPanel.swift in Sources */,
 				73266E1D11C6E9F437395CA4 /* TVRemotePressObserver.swift in Sources */,
 				5A6CB8F186738F89716F6782 /* TVRootView.swift in Sources */,
 				A5408F9F97AD49B0C25E748F /* TVSearchPanel.swift in Sources */,
@@ -417,6 +451,7 @@
 			files = (
 				E4F65B8D3412A1FA34102731 /* DYDtrait.swift in Sources */,
 				8CA740FA3151ABF12FD48B92 /* DYNativeSign.swift in Sources */,
+				91823AAE67251C5B098CD1A6 /* DouyinAPILatencyTests.swift in Sources */,
 				386B3862BB74B952634EC394 /* DouyinClient.swift in Sources */,
 				3B2DAF7E613C424CAC4B8104 /* DouyinJavaScriptEngine.swift in Sources */,
 				61766EFE01487165F1AF94CE /* DouyinLoginCoordinator.swift in Sources */,
@@ -476,7 +511,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 16;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -489,7 +524,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MARKETING_VERSION = 0.2.2;
+				MARKETING_VERSION = 0.2.14;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				OTHER_SWIFT_FLAGS = "$(inherited) -file-prefix-map $(HOME)=~ -debug-prefix-map $(HOME)=~";
@@ -621,7 +656,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 16;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -640,7 +675,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MARKETING_VERSION = 0.2.2;
+				MARKETING_VERSION = 0.2.14;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

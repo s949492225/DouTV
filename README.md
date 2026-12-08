@@ -1,35 +1,54 @@
 <p align="center">
-  <img src="docs/brand/app-icon.png" width="128" alt="DouTV icon">
+  <img src="docs/screenshots/doutv-home-icon.png" width="220" alt="DouTV Apple TV 抖音客户端 Home Screen 图标">
 </p>
 
-# DouTV
+# DouTV：Apple TV 版抖音
 
-DouTV 是 [DouDuo](https://github.com/81199000/DouDuo) 默认体验的独立 tvOS 移植版，而不是把 iPhone 界面直接放大到电视。短视频以 Apple TV 上的 YouTube Shorts 为交互基准，DouDuo 只提供内容、接口和功能语义。
+**DouTV 是一个开源的 Apple TV 版抖音客户端。** 在 Apple TV 4K 和 tvOS 上，你可以直接用 Siri Remote 刷推荐、关注、直播、搜索、评论和个人内容。界面围绕电视观看重新设计，支持全屏短视频、遥控器单步切换、长按倍速和沉浸式直播。
+
+> **English:** DouTV is an unofficial, open-source **Douyin client for Apple TV and tvOS**. It brings a remote-first Douyin experience to Apple TV 4K with immersive short videos, live streaming, search, comments, and account libraries.
+
+`Apple TV 版抖音` · `Apple TV 抖音` · `抖音 Apple TV 客户端` · `tvOS 抖音` · `Douyin for Apple TV` · `Douyin tvOS` · `Apple TV 短视频` · `Siri Remote`
+
+如果你正在搜索“Apple TV 版抖音”“抖音 Apple TV 客户端”或“tvOS 抖音”，可以直接从本仓库的 Releases 安装体验。
+
+[下载最新版](https://github.com/s949492225/DouTV/releases/latest) · [安装说明](#下载与安装) · [功能概览](#功能概览) · [本地构建](#本地构建)
 
 > [!IMPORTANT]
-> 本项目非官方、无授权，仅面向 Apple TV 侧载，不提交 App Store。Release 中的 IPA 未签名，需要自备开发证书重新签名后安装。
+> 本项目非官方、无授权，仅面向 Apple TV 侧载，不提交 App Store。Release 中的 IPA 未签名，需要自备开发证书重新签名后安装。抖音名称、商标和内容权利归其权利人所有。
 
 <p align="center">
-  <img src="docs/screenshots/doutv-feed.png" width="49%" alt="DouTV 当前沉浸式短视频播放界面">
-  <img src="docs/screenshots/doutv-sidebar.png" width="49%" alt="DouTV 当前 Menu 主导航界面">
+  <img src="docs/screenshots/doutv-feed.png" width="49%" alt="Apple TV 版抖音真实播放界面">
+  <img src="docs/screenshots/doutv-sidebar.png" width="49%" alt="Apple TV 抖音客户端真实导航界面">
 </p>
 
-以上截图由当前 tvOS UI 测试在 Apple TV 4K 模拟器中自动截取。
+截图来自当前 App 在 tvOS 27.2 Apple TV 4K 模拟器中的真实网络会话和真实登录账号，不是设计稿或手机版截图。
 
-## 当前能力
+## 为什么在 Apple TV 上刷抖音
 
-- 顶层入口为 **关注、推荐、直播、搜索、我的**，使用受控全高侧栏，不使用会与 Menu 和沉浸播放冲突的 tvOS `TabView`。
-- 推荐流可匿名浏览；关注流需要登录。短视频全屏播放，支持单步上下切换、左右快进/快退、长按倍速、播放/暂停、自动收起控制层和 Menu 分层返回。
+- **真正为电视遥控器设计。** 上下切换短视频、左右快进快退、长按倍速、Play/Pause 一键刷新和 Menu 分层返回都使用明确的 tvOS 焦点状态机，不依赖触摸手势。
+- **完整的 Apple TV 大屏体验。** 视频与直播全屏沉浸，导航和侧面板以悬浮玻璃层出现，没有常驻 Tab Bar，也不会把手机页面等比放大。
+- **保留抖音核心能力。** 推荐、关注、直播、搜索、登录、扫码与短信验证、点赞、收藏、评论、弹幕、作者页和个人内容库均保留。
+- **原生请求优先。** `JavaScriptCore + URLSession + a_bogus + SecSDK` 是快速主路径；只有只读请求被页面安全层拒绝时才启用隐藏、不可聚焦的 WebKit crawler，写操作始终走原生登录票据。
+- **登录与内容缓存按账号隔离。** 登录 Cookie 和票据持久化在本机；推荐启动快照与个人内容缓存使用账号作用域，退出或切换账号后不会复用旧账号缓存。
+
+## 功能概览
+
+- 侧栏顶部为 **我的/登录**，随后是 **关注、推荐、直播、搜索**，分隔线后提供一级 **设置** 与 **关于**。导航采用 Apple TV app 风格、四周 40 pt 屏幕边距的圆角烟熏玻璃浮层、白色胶囊焦点和单色图标，不使用会与 Menu 和沉浸播放冲突的 tvOS `TabView`。
+- 推荐流可匿名浏览，并在再次打开时先恢复最近十分钟的启动快照；关注流需要登录。短视频支持单步上下切换、左右快进/快退、长按倍速、遥控器 Play/Pause 一键刷新并显示刷新中状态、自动收起控制层和 Menu 分层返回。
 - 视频右栏按作者头像、点赞、收藏、评论排列。按下视频区进入右栏并默认聚焦作者头像，不切换播放状态。
-- 评论和回复使用右侧可聚焦面板；提供快捷反应、系统听写和完整 tvOS 键盘输入。查看评论时播放不暂停。
+- 评论和回复使用右侧可聚焦面板，与左侧导航统一保留 40 pt 四周屏幕边距；提供快捷反应、系统听写和完整 tvOS 键盘输入。查看评论时播放不暂停。
+- 评论支持分页楼中楼、对具体回复继续回复、图片展示、官方表情和逐条翻译；弹幕与评论共享侧面板，弹幕可按时跳转和发送。
 - 登录使用原生扫码流程，并保留扫码后的短信验证码输入。点赞、收藏、评论发布和关注使用原生 Cookie 与 `bd-ticket-guard` 写链路。
-- 作者详情包含封面、头像、昵称、IP 属地、简介、互动数据和两列作品网格；作品在当前播放器内切换，Menu 可恢复打开作者前的视频与播放状态。
-- 直播分为频道浏览、全屏播放器和横向频道页脚。播放中按上呼出页脚，左右只移动焦点，按下后才切换频道；直播聊天使用独立侧面板。
-- 搜索使用 tvOS 键盘，支持结果分页和本地最近搜索记录。
+- 作者详情是 560 pt 宽的悬浮玻璃页，四周距屏幕边缘 40 pt，直接覆盖全屏视频；容器与左侧菜单面板共用 `ultraThinMaterial`、34 pt 连续圆角、描边、高光和投影，包含头像、昵称、IP 属地、简介、获赞/关注/粉丝统计和双列作品网格。“相关”视图展示网络相关推荐，作品仍在当前播放器内切换。
+- 直播分为频道浏览、全屏播放器和横向频道页脚。播放中按上呼出页脚，左右只移动焦点，按下后才切换频道；直播聊天使用同样保留 40 pt 四周边距的独立悬浮侧面板。
+- 搜索使用暗色影子输入控件进入完整 tvOS 键盘流程，支持热搜、300 ms 防抖联想、结果分页和本地最近搜索记录。
+- “我的”展示网络资料、喜欢、收藏、观看历史、稍后再看，以及收藏音乐、合集和短剧。账号库先恢复账号隔离缓存，再联网刷新；退出或切换账号不会复用旧账号数据。
+- 消息、关系与收藏专题使用独立悬浮页，不再全部贴边弹出；消息支持全部、评论、赞、@、粉丝和系统分组，关联作品可在当前播放器继续播放。
 - 原生 `JavaScriptCore + URLSession + a_bogus + SecSDK` 是首选请求路径；被页面安全层拒绝时，才使用 MIT 许可的 `AppleTVWebViewKit` 启动隐藏、只读的私有 WebKit crawler。
-- `DOUTV_UI_FIXTURE=1` 使用本地固定内容，可离线运行界面和遥控器焦点测试。
+- `DOUTV_UI_FIXTURE=1` 使用固定的测试内容标识；封面和头像仍通过 HTTP(S) 网络获取，应用包不内置媒体数据。
 
-当前仍明确缺少弹幕、私信与通知、完整账号收藏/历史列表、评论图片、表情与翻译、搜索联想与热搜、直播点赞/榜单/礼物等上游能力。逐项对照见 [上游能力对照](docs/upstream-parity.md)。
+当前版本不包含完整手机私信、作品发布/上传、评论相册选图、离线下载和礼物支付。这些能力依赖手机输入、相册、后台文件或支付流程；DouTV 不提供看似可用但实际残缺的入口。能力范围与验证边界见 [能力对照](docs/upstream-parity.md)。
 
 ## 交流
 
@@ -50,9 +69,27 @@ shasum -a 256 -c SHA256SUMS.txt
 
 随后使用支持 tvOS 的签名或侧载工具，以自己的开发证书重新签名并安装。本项目不提供证书、签名服务或设备配置描述文件。
 
+## 常见问题
+
+### DouTV 是官方 Apple TV 版抖音吗？
+
+不是。DouTV 是开源、非官方、无授权的侧载项目，与抖音及 Apple 均无隶属关系，不通过 App Store 分发。
+
+### 如何在 Apple TV 上安装抖音客户端？
+
+从 Releases 下载未签名 IPA 和 SHA-256 文件，校验后使用自己的 Apple Developer 证书和支持 tvOS 的签名工具安装。Apple TV 真机需要开启开发者模式并配置开发签名。
+
+### Apple TV 版抖音可以登录、评论和看直播吗？
+
+可以。项目保留扫码登录、短信二次验证、关注、推荐、直播、搜索、点赞、收藏、评论、弹幕、作者页和个人内容库。写操作使用原生登录 Cookie 与票据，不经过隐藏 WebKit。
+
+### DouTV 支持哪些 Apple TV 设备？
+
+项目构建目标为 tvOS 18 及以上，适用于运行对应 tvOS 版本的 Apple TV。实际安装还取决于所用签名工具的兼容性。
+
 ## 遥控器约定
 
-- **短视频视频焦点**：上/下切换一条视频；左/右快退/快进约 10 秒；长按左/右进入 2×、3×、4× 倍速，松开恢复；按下呼出控件并进入右栏；Play/Pause 全局切换播放。
+- **短视频视频焦点**：上/下切换一条视频；左/右快退/快进约 10 秒；长按左/右进入 2×、3×、4× 倍速，松开恢复；按下呼出控件并进入右栏；Play/Pause 刷新当前推荐或关注视频并显示“正在刷新视频”。
 - **右栏焦点**：上/下/左/右只在按钮间移动；左到边界或 Menu 退出右栏并恢复视频焦点。
 - **评论、作者、搜索和键盘**：各自隔离焦点。面板打开时方向键不会切换底层视频；Menu 只关闭最上层。
 - **直播播放器**：上呼出频道页脚，Select 显示控件；页脚中左右只移动焦点，Select 切换频道，下或 Menu 关闭页脚。
@@ -77,7 +114,7 @@ xcodebuild \
   build
 ```
 
-`project-tv.yml` 生成 tvOS 工程 `DouTV.xcodeproj`；根目录的 `project.yml` 属于上游 iOS 工程，不是 DouTV 的 tvOS 构建入口。
+`project-tv.yml` 生成 tvOS 工程 `DouTV.xcodeproj`；根目录的 `project.yml` 属于 iOS 参考工程，不是 DouTV 的 tvOS 构建入口。
 
 需要在本机运行时，打开 `DouTV.xcodeproj`，选择 `DouTV` scheme 和 Apple TV 模拟器或真机。真机运行需要配置自己的 Apple ID 与 tvOS 开发签名。
 
@@ -146,6 +183,6 @@ git push origin refs/tags/vX.Y.Z:refs/tags/vX.Y.Z
 
 ## 来源与许可
 
-本项目源自 [DouDuo](https://github.com/81199000/DouDuo)，沿用其 GPL-3.0 许可和上游说明。原生 `a_bogus` 签名实现来自 DouDuo 移植的 [Amor5207/douyin-tv](https://github.com/Amor5207/douyin-tv)，详见 [NOTICE](NOTICE) 与 [LICENSE](LICENSE)。
+项目使用 GPL-3.0 许可。部分原生签名实现与项目上游见 [NOTICE](NOTICE)、[LICENSE](LICENSE) 和 [DouDuo](https://github.com/81199000/DouDuo)。
 
 抖音名称、商标和内容权利归其权利人所有。本项目不提供、不存储、不分发视频内容；使用第三方接口时需遵守相关服务条款和当地法律。私有 WebKit 仅在侧载环境中作为只读兜底，升级 tvOS 后可能失效。

@@ -13,51 +13,72 @@ The target is a TV short-video surface rather than an iPhone page translated to 
 | Left | Seek backward about 10 seconds; retain video focus | Return toward video |
 | Right | Seek forward about 10 seconds; retain video focus | Continue within utility group |
 | Select | Reveal controls and focus the right action rail at Author | Activate focused control |
-| Play/Pause | Play or pause | Play or pause |
-| Menu | Close the topmost panel, then follow system navigation | Close panel or return toward video |
+| Play/Pause | Refresh the current short-video feed and show progress | Refresh the current short-video feed and show progress |
+| Menu | Close the topmost application layer, then reach navigation only when the stack is empty | Close one panel layer or return toward video |
 
 The video retains a full-screen stable focus target during paging and horizontal seeking. The former feed-position ornament is removed because the native TabView navigation surface no longer exists.
+
+Live playback retains its separate Play/Pause semantic. On shorts screens the physical remote button refreshes recommendations or the following feed without leaving the current presentation layer; a floating status badge confirms that the network refresh is in progress.
 
 ## Visual hierarchy
 
 1. Video remains the primary layer. Portrait content uses a blurred ambient background instead of crop-to-fill.
-2. Top-level navigation is a controlled full-height leading overlay, not a native `TabView` chrome bar. It is fully hidden from the active playback surface; Menu is the navigation entry point and closes any topmost layer first.
+2. Top-level navigation is a controlled leading-anchored overlay, not a native `TabView` chrome bar. It follows the TV app's rounded smoky-glass hierarchy, 34 pt circular symbol badges, and complete white-capsule focus treatment, with a 320 pt `ultraThinMaterial` panel, 40 pt outer spacing on every side, 18 pt inner horizontal inset, 64 pt actions, and 10 pt action spacing; it is fully hidden from the active playback surface, and Menu closes any topmost layer first.
 3. Playback state, buffering, retry guidance, and remote hints are centered as transient floating overlays.
 4. Author, title, and music are anchored bottom-left; interaction actions are anchored bottom-right.
-5. A thin timeline and elapsed/duration labels appear only while controls are visible.
-6. Comments use a full-height, flush-right side panel while the video shrinks but continues playing. Search remains a focused, keyboard-first panel.
+5. A thin timeline and elapsed/duration labels appear only while controls are visible, with their content kept at least 60 pt above the bottom screen edge while only the gradient continues to the edge. The music/original-audio line keeps at least 28 pt of visual clearance above the progress track.
+6. Comments use a floating right panel with 40 pt clearance on every side while the video shrinks but continues playing. Search remains a focused, keyboard-first page whose leading search field and submit button share one rounded smoky-glass control; the normal page uses a dark shadow-input trigger, and recent searches use a content-sized functional panel while result cards stay in the content layer.
 7. Live playback uses an isolated full-screen surface; its browser and horizontal content footer never reuse shorts paging.
 8. Focus on a transparent playback surface has no visible system focus card. Focus feedback belongs only to real action and transport controls.
-9. Author detail follows the web profile hierarchy with a real cover backdrop, avatar, name/IP, bio, text-only profile metrics, and a two-column works grid. Persistent remote instructions are removed from immersive surfaces and panels.
+9. Author detail follows the web profile hierarchy in the same 560 pt trailing-panel width used by comments and live chat, with 40 pt screen clearance on every side, an avatar, name/IP, a single-row text metric band, a two-line left-aligned bio, and a two-column works grid. The narrower panel scales both columns down so two complete work rows remain visible above the bottom safe boundary. Avatar-to-metrics, metrics-to-bio, mode-to-grid, and card-to-card boundaries are tested explicitly. Its container uses the same `ultraThinMaterial`, corners, border, highlight, and shadow treatment as the leading navigation panel, with no cover atmosphere or page-wide scrim.
+10. Opening author detail keeps the live video full-screen with aspect-fill, hides the playback scrim and all transient feed chrome, and overlays the narrow page directly on the real video frame. The author page does not shrink the player, blur the video, or sample a cover background.
+11. Profile keeps its identity header fixed while shelves scroll. Entering “My” while signed out does not auto-open a sheet or render a second login button; the complete identity header is the single focusable login entry. The scroll region starts with 32 pt top padding so the fixed header and content do not touch. Relations, notices, and collected music, mixes, and series use independently centered glass pages with the same 60 pt clearance.
+12. The signed-in sidebar identity and login-success surface use the network account avatar and nickname. In the sidebar, the avatar sits leading and the single-line username is vertically centered beside it; login state remains available to accessibility without adding a second visible line. Following and followers are single-purpose list pages matching the replicated app: title with loaded/total count, avatar/name/signature rows, automatic paging, and a final “到底了” marker.
+13. Every standalone page shares the same 34 pt continuous corners, `ultraThinMaterial`, border, highlight, shadow, and Reduce Transparency fallback. Author detail is no longer a transparent-container exception and now reuses the leading navigation panel's glass treatment directly. Comments and live chat use the same 40 pt screen clearance and full rounded outline as the leading navigation and author page. No app panel exposes a visible close, cancel, or back button; Menu is the single dismissal path.
+14. The compact playback Menu control is a 60×60 pt icon-only circular glass button. It has no visible “菜单” label and retains the full focus treatment and accessibility name.
+15. Centered profile pages render directly over the profile content without an extra full-screen black scrim. Their glass samples the real underlying surface, while the covered profile remains disabled for directional input. Empty relation lists explicitly move focus to the retry control instead of leaving the panel without a focused element.
+16. Relation pages replace the covered author/profile content instead of stacking another glass surface over it. Opening a relation user hides the covered relation page while the nested author page is visible; closing that author restores the same relation page and paging state.
+17. Presentation ownership is executable in `DouTVCore`: global modal, side panels by depth, page overlays, playback controls, and playback are ranked explicitly. Only the highest layer owns focus and directional input; Menu dismisses one layer. All trailing panels share a 560 pt width, 40 pt screen clearance, 34 pt continuous glass corners, 24 pt content inset, and 12 pt focus clearance. Adjacent focus targets use 16 pt spacing so the restrained 1.05–1.06 scale cannot cover neighboring surfaces. The author page's `作品 / 相关` choice is one 260×56 pt focus target whose border covers the complete button shape and toggles on Select.
 
 ## Author request verification
 
-The native signature path remains the fast path: the app derives the page challenge cookie in Swift, captures the session `webid`, signs the browser-order 46-field author-post query, and applies SecSDK. When Douyin rejects that read, the app creates a hidden private-WebKit crawler through the MIT-licensed `AppleTVWebViewKit`; the crawler runs the same bundled author-post script inside the real Douyin page context so the page security SDK can supply dynamic `UIFID` and request signatures. The crawler view is 390×844 but lives in a hidden, non-interactive host and never participates in focus or presentation. Real scanned login verification completed successfully: author page 1 returned 21 works at cursor `1787390277000`; page 2 returned 18 works at cursor `1776931200000`; cross-page IDs were disjoint. Signed-out second-page requests can still return an empty body, which is a platform session limitation rather than a native-signature or tvOS UI issue.
+The native signature path remains the fast path: the app derives the page challenge cookie in Swift, captures the session `webid`, signs the browser-order 46-field author-post query, and applies SecSDK. When Douyin rejects that read, the app creates a hidden private-WebKit crawler through the MIT-licensed `AppleTVWebViewKit`; the crawler runs the same bundled author-post script inside the real Douyin page context so the page security SDK can supply dynamic `UIFID` and request signatures. Following DouDuo's page bridge, the internal request page uses a 1200×800 desktop environment and remains warm for two minutes; it waits for the XHR request hook and retries transient page results with short backoff. The view lives in a hidden, non-interactive host and never participates in focus or presentation. Real scanned login verification completed successfully: author page 1 returned 21 works at cursor `1787390277000`; page 2 returned 18 works at cursor `1776931200000`; cross-page IDs were disjoint. Signed-out second-page requests can still return an empty body, which is a platform session limitation rather than a native-signature or tvOS UI issue.
+
+Relation fallback stays inside the author/profile context and retries after re-synchronizing cookies, the page security SDK, and the request bridge. Reuse is URL-specific, and a captcha intermediate page is reported as a verification requirement instead of waiting until a generic page timeout.
 
 ## Convenience decisions
 
 - Search is a top-level leading-navigation destination and retains recent queries.
 - Authentication is requested at the point of a like/collect action instead of after an optimistic failure.
 - Search history is persisted on-device and offered before the keyboard flow.
-- Comment rows open a reply composer; the header “写评论” opens a top-level comment.
-- Profile > Settings exposes playback rate, ±10 seconds, previous/next, mute, loop/auto-next, refresh, and close in one focusable panel.
+- Comment rows open a reply composer; reply counts open a focus-isolated, paged thread where a specific reply can be targeted. The header “写评论” opens a top-level comment.
+- Comment rows expose image thumbnails and a separate focusable translation action. Danmaku remains in the second tab and selecting a timed item seeks within the current video.
+- Author profile uses the following/followers statistics themselves as relation-list entries, avoiding a second count display. Each user row can open another author page without replacing the video surface.
+- Following and follower pages are single-purpose lists with a loaded/total title, avatar/name/signature rows, automatic paging, and a final “到底了” marker. The user’s own follower rows expose a separate focusable Remove action rather than relying on an unavailable long-press context menu; removal updates the list and total only after the native write succeeds.
+- Author content switches between the required two-column works grid and network related recommendations inside the same panel. The profile shows only likes, following, and followers; it no longer displays a works count or grid-header count. The bio has explicit vertical clearance from the metric row.
+- Profile quick actions expose grouped notices and collected music/mixes/series near the top of the scroll content; the current work can be added to or removed from watch later.
+- Library snapshots are keyed by a non-reversible account scope. Cache is shown first and then refreshed; cache never crosses login sessions.
+- Sidebar > Settings exposes playback rate, ±10 seconds, previous/next, mute, loop/auto-next, and refresh in one focusable panel. Settings is a first-level utility entry after the content modes because those controls are used during viewing; it is not a content destination or a video action-rail item.
+- Sidebar > About opens an isolated glass panel with the app version, project scope, attribution, MIT-licensed crawler runtime notice, and sideload limitation. It has no visible close or return button; Menu closes it and focus returns to About when the sidebar reopens.
 - Opening search or the comment input cover pauses the short feed and resumes only if it was playing; opening the read-only comments panel does not pause playback.
 - Comment input prioritizes quick reactions and system dictation while retaining the complete tvOS keyboard flow.
-- Closing any panel restores focus to the video surface.
+- Closing any panel restores focus to the layer below it; only closing the final side panel returns focus to the video surface.
 - Menu closes the topmost system sheet or app panel before it can close the leading navigation layer or reach the system.
-- While the action rail or compact Menu control owns focus, that focused control layer is the topmost app surface and Menu collapses it. Passive playback chrome visible while the video owns focus does not consume Menu, so the sidebar still opens with one press.
+- Whenever playback controls or the action rail are visible, that chrome is the topmost app surface for Menu, even when video focus is still active. One Menu collapses the controls and restores video focus; a short reopen guard absorbs duplicate Menu events. The sidebar opens only on a later Menu press after the controls are hidden.
+- Comment, search, login, settings, relation, notice, collection, author, and live-chat surfaces have no visible dismissal controls. Live chat message rows are focusable static content, not empty buttons.
+- Every side panel is an explicit input gate. Comments, author detail, relations, notices, collections, and live chat set their own focus immediately on appearance and disable the underlying video or covered panel for directional input. A declared covered relation page is also removed from the focus and accessibility trees. Arrow presses cannot page or seek until the panel closes; shorts Play/Pause refreshes the current feed while live playback keeps play/pause. Menu dismisses exactly one app layer per press, including a relation author stacked over a relation page.
 
 ## Accessibility
 
 - Every action exposes a spoken label and current value.
 - Focus states use scale, outline, shadow, and foreground contrast rather than color alone.
 - Progress exposes a percentage label.
-- Modal close, search submit, login refresh, comment input, and live room cards have stable identifiers for automation.
+- Menu dismissal, search submit, login refresh, comment input, and live room cards have stable identifiers for automation.
 
 ## Automated verification
 
-- Core unit tests cover feed paging, focus routing, remote mapping, controls, completion policy, and formatting.
+- Core unit tests cover feed paging, focus routing, presentation-layer priority, single-layer dismissal, playback directional gating, remote mapping, controls, completion policy, and formatting.
 - macOS integration tests cover JavaScriptCore, request mapping, live Douyin feed/media, login QR generation, and live room discovery.
-- tvOS unit tests cover fixture feed, login QR, search, likes, script execution, and crypto vectors.
-- XCUITests cover immersive playback, single-step vertical paging with controls visible and hidden, horizontal seek, long-press speed, video-to-action focus transitions, locked right-rail boundaries, sidebar focus restoration after cancellation, full-height comments/reply input, login QR, search input, author profile content and inline work switching, live browser/player/footer/chat, playback settings, and Menu precedence across the leading navigation, sheets, comments, author layers, and live overlays.
-- Run the complete Core, tvOS unit, tvOS UI, generic-build, JavaScript, and live integration suites after any navigation or focus change.
+- tvOS unit tests cover fixture feed, HTTP(S)-only cover/avatar URL contracts, login QR, search, likes, script execution, and crypto vectors.
+- XCUITests cover immersive playback, remote Play/Pause refresh with visible progress, the icon-only 60 pt Menu button, single-step vertical paging with controls visible and hidden, horizontal seek, long-press speed, video-to-action focus transitions, Menu dismissal before sidebar navigation, locked right-rail boundaries, sidebar sizing and account identity, the single unauthenticated profile login entry, focus restoration, shared frosted dialogs, Menu-only sheet dismissal, floating comments/reply input with 40 pt screen clearance, login QR, shadow-keyboard search, authenticated profile libraries, a 560 pt floating glass author page with a fully visible two-row grid, single-purpose following/follower lists, related content, inline work switching, live surfaces, and Menu precedence across all presentation layers.
+- Run `scripts/test-tv-scope.sh` with the affected Core, tvOS unit, and tvOS UI scopes after a navigation or focus change. Reserve the complete regression for cross-layer or release qualification; see [`testing.md`](testing.md).
