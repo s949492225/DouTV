@@ -71,6 +71,9 @@ struct TVRootView: View {
             await model.start()
         }
         .onChange(of: selection) { _, section in
+            model.setFeedPresentationActive(
+                section == .following || section == .recommended
+            )
             switch section {
             case .following, .recommended:
                 if let channel = section.channel {

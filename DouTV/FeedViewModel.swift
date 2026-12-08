@@ -118,6 +118,7 @@ final class FeedViewModel: ObservableObject {
     private var accountProfileLoading = false
     private var followedLiveLoaded = false
     private var sessionWarmupTask: Task<Void, Never>?
+    private var feedPresentationActive = true
 
     private struct AuthorPlaybackSnapshot {
         let sequence: FeedSequencer
@@ -2117,6 +2118,7 @@ final class FeedViewModel: ObservableObject {
     func pauseForInactivity() {
         shouldResumeAfterInactivity = playback.isPlaying
         playback.pause()
+        playback.cancelPreloading()
         playerState.playingDidChange(false)
         revealControls(autoHide: false)
     }
@@ -2124,6 +2126,7 @@ final class FeedViewModel: ObservableObject {
     func beginCover() {
         shouldResumeAfterInactivity = playback.isPlaying
         playback.pause()
+        playback.cancelPreloading()
         playerState.playingDidChange(false)
         revealControls(autoHide: false)
     }
@@ -2133,11 +2136,28 @@ final class FeedViewModel: ObservableObject {
     }
 
     func resumeIfNeeded() {
-        guard shouldResumeAfterInactivity else { return }
-        shouldResumeAfterInactivity = false
-        playback.resume()
-        playerState.playingDidChange(playback.isPlaying)
-        revealControls()
+        if shouldResumeAfterInactivity {
+            shouldResumeAfterInactivity = false
+            playback.resume()
+            playerState.playingDidChange(playback.isPlaying)
+            revealControls()
+        }
+        guard
+            feedPresentationActive,
+            selectedChannel == .recommended
+                || selectedChannel == .following,
+            channelMessage == nil
+        else {
+            return
+        }
+        playback.updateUpcoming(upcomingPlaybackSource())
+    }
+
+    func setFeedPresentationActive(_ active: Bool) {
+        feedPresentationActive = active
+        if !active {
+            playback.cancelPreloading()
+        }
     }
 
     func showToast(_ message: String) {

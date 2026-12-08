@@ -186,7 +186,7 @@ Menu 键必须**始终执行返回/关闭**。事件优先级固定为：
 
 对于竖屏短视频 feed，使用 `AVPlayer` + `AVPlayerLayer`，控件层单独构建。`AVPlayerViewController` 的遥控器拖动、播放/暂停和焦点外观确实是系统现成能力，但它的播放控件是整套系统播放器交互，不是可单独抽取的进度条组件。`showsPlaybackControls`、`playbackControlsIncludeTransportBar` 只能整体开关控制层或信息面板，没有公开 API 只保留进度条、指定首次焦点落在进度轨道，或继续让视频画面独占上下翻页语义。启用内置控件后，系统会接管控制层焦点、Menu 与手势，和 feed 的“视频焦点驻留、单步切换、自定义横向长按倍速、右侧操作栏闭环焦点”冲突。因此这里是明确的产品交互取舍：保留 `AVPlayerViewController` 同类的系统行为语义和视觉语言，但继续使用自定义传输层。
 
-- **有界相邻播放器预热池**：当前视频仅由一个 active `AVPlayer` 输出画面；后台最多保留下一条预热播放器和刚看过的上一条播放器，池总量不超过 3。后台播放器必须静音、暂停、使用 12 秒前向缓冲，并在 `readyToPlay` 后执行一次 `preroll`。切换时把已准备的播放器交给同一个 `AVPlayerLayer`，离开预热窗口的播放器立即释放。不得为整个 feed 或每条内容永久创建 player。
+- **有界相邻播放器预热池**：当前视频仅由一个 active `AVPlayer` 输出画面；后台最多保留两个预热播放器，池总量不超过 3。后台播放器必须静音、暂停、使用 12 秒前向缓冲，并在 `readyToPlay` 后执行一次 `preroll`。切换时把已准备的播放器交给同一个 `AVPlayerLayer`；淘汰时优先保留相邻上一条和下一条，近期次相邻条目可在不突破池上限的前提下短暂保留，以减少反向切换抖动。进入后台、离开短视频 Feed 或收到内存警告时必须清空预热池。不得为整个 feed 或每条内容永久创建 player。
 - 非交互的覆盖层元素设置 `canBecomeFocused = false`，避免它们进入焦点链造成焦点混乱。
 - 进度条聚焦时，Siri Remote 触摸面的横向 Pan 由 `UIPanGestureRecognizer` 接收；横向位移按轨道有效宽度映射为视频时长，拖动期间焦点始终留在进度条，纵向滑动不进入 Scrub 手势。交互直接对齐 [`QvPlayer`](https://github.com/qvcloud/QvPlayer) 的 `startDrag` / `drag` / `endDrag`：拖动过程只更新进度条、滑块和当前时间预览，不连续调用 `AVPlayer.seek`；松手时以预览百分比计算绝对时间并执行一次 `seekTo`。
 - 进度条 Pan 仅在横向运动占优时启动；开始拖动时取消待执行的 10 秒轻按跳转，并抑制方向键翻页与方向键轻按重复 Seek。方向键长按仍用于 2× → 3× → 4× 倍速快退/快进。

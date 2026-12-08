@@ -154,6 +154,7 @@ case "$scope" in
         run_tv_tests \
             "DouTVTests/FeedViewModelTests/testAdvanceDoesNotRevealHiddenPlaybackChrome" \
             "DouTVTests/FeedViewModelTests/testAdjacentPlaybackIsPreparedAndReused" \
+            "DouTVTests/FeedViewModelTests/testMemoryWarningCancelsPreloadedPlayers" \
             "DouTVUITests/DouTVUITests/testVerticalDirectionsSwitchVideos" \
             "DouTVUITests/DouTVUITests/testVerticalPagingStillWorksWhenControlsAreHidden" \
             "DouTVUITests/DouTVUITests/testOpeningSidebarKeepsPlaybackChromeHidden"

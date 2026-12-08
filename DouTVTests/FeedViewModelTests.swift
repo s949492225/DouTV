@@ -1,4 +1,5 @@
 import DouTVCore
+import UIKit
 import XCTest
 @testable import DouTV
 
@@ -624,23 +625,107 @@ final class FeedViewModelTests: XCTestCase {
             second,
             playbackURL: secondURL,
             autoplay: false,
+            upcoming: PlaybackSource(
+                itemID: third.id,
+                url: thirdURL
+            ),
             reusePreparedItem: true
         )
         XCTAssertEqual(
             playback.preparedPlaybackItemIDs,
-            Set([first.id])
+            Set([first.id, third.id])
+        )
+        let thirdIdentity = playback
+            .preparedPlayerObjectIdentifiersForTesting[third.id]
+        XCTAssertNotNil(thirdIdentity)
+
+        playback.load(
+            first,
+            playbackURL: firstURL,
+            autoplay: false,
+            upcoming: PlaybackSource(
+                itemID: second.id,
+                url: secondURL
+            ),
+            reusePreparedItem: true,
+            restartPreparedItem: true
+        )
+        XCTAssertEqual(
+            playback.preparedPlaybackItemIDs,
+            Set([second.id, third.id])
+        )
+        XCTAssertEqual(
+            playback.preparedPlayerObjectIdentifiersForTesting[third.id],
+            thirdIdentity
         )
 
         playback.load(
-            third,
-            playbackURL: thirdURL,
-            autoplay: false
+            second,
+            playbackURL: secondURL,
+            autoplay: false,
+            upcoming: PlaybackSource(
+                itemID: third.id,
+                url: thirdURL
+            ),
+            reusePreparedItem: true
+        )
+        XCTAssertEqual(
+            playback.preparedPlaybackItemIDs,
+            Set([first.id, third.id])
+        )
+        XCTAssertEqual(
+            playback.preparedPlayerObjectIdentifiersForTesting[third.id],
+            thirdIdentity
+        )
+        XCTAssertLessThanOrEqual(playback.preparedPlaybackItemIDs.count, 2)
+        playback.cancelPreloading()
+        XCTAssertTrue(playback.preparedPlaybackItemIDs.isEmpty)
+        playback.pause()
+    }
+
+    @MainActor
+    func testMemoryWarningCancelsPreloadedPlayers() async {
+        let playback = PlaybackController()
+        let firstURL = URL(fileURLWithPath: "/tmp/doutv-memory-first.mp4")
+        let secondURL = URL(fileURLWithPath: "/tmp/doutv-memory-second.mp4")
+        let first = FeedItem(
+            id: "memory-first",
+            desc: "First",
+            width: 1_080,
+            height: 1_920,
+            duration: 10,
+            author: FeedAuthor(name: "Fixture")
+        )
+        let second = FeedItem(
+            id: "memory-second",
+            desc: "Second",
+            width: 1_080,
+            height: 1_920,
+            duration: 10,
+            author: FeedAuthor(name: "Fixture")
+        )
+
+        playback.load(
+            first,
+            playbackURL: firstURL,
+            autoplay: false,
+            upcoming: PlaybackSource(
+                itemID: second.id,
+                url: secondURL
+            )
         )
         XCTAssertEqual(
             playback.preparedPlaybackItemIDs,
             Set([second.id])
         )
-        XCTAssertLessThanOrEqual(playback.preparedPlaybackItemIDs.count, 2)
+
+        NotificationCenter.default.post(
+            name: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil
+        )
+        try? await Task.sleep(for: .milliseconds(100))
+
+        XCTAssertTrue(playback.preparedPlaybackItemIDs.isEmpty)
         playback.pause()
     }
 

@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import DouTVCore
 import Foundation
+import UIKit
 
 struct PlaybackSource: Equatable {
     let itemID: String
@@ -31,6 +32,7 @@ final class PlaybackController: ObservableObject {
     private var loadedPlaybackURL: URL?
     private var loadedLiveRoom: DouyinLiveRoom?
     private var preparedPlayers: [String: PreparedPlayback] = [:]
+    private var memoryWarningCancellable: AnyCancellable?
     private var holdRestoreRate: Float?
     private var holdWasPlaying = false
     private var reverseHoldTask: Task<Void, Never>?
@@ -41,6 +43,7 @@ final class PlaybackController: ObservableObject {
     private struct PreparedPlayback {
         let source: PlaybackSource
         let player: AVPlayer
+        let preparedAt: Date
         var observation: NSKeyValueObservation?
     }
 
@@ -48,12 +51,28 @@ final class PlaybackController: ObservableObject {
         Set(preparedPlayers.keys)
     }
 
+    #if DEBUG
+    var preparedPlayerObjectIdentifiersForTesting: [String: ObjectIdentifier] {
+        preparedPlayers.mapValues { ObjectIdentifier($0.player) }
+    }
+    #endif
+
     init() {
         player.actionAtItemEnd = .pause
         player.automaticallyWaitsToMinimizeStalling = true
+        memoryWarningCancellable = NotificationCenter.default.publisher(
+            for: UIApplication.didReceiveMemoryWarningNotification
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.cancelPreloading()
+            }
+        }
     }
 
     isolated deinit {
+        clearPreparedPlayers()
         if let activeTimeObserver {
             player.removeTimeObserver(activeTimeObserver)
         }
@@ -128,8 +147,8 @@ final class PlaybackController: ObservableObject {
         observeStatus(of: activePlayer)
         installEndObserver(for: activePlayer)
         prefetch(upcoming, excluding: source)
-        prunePreparedPlayers(
-            keeping: [outgoingVideo?.source, upcoming].compactMap { $0 }
+        trimPreparedPlayers(
+            preferring: [outgoingVideo?.source, upcoming].compactMap { $0 }
         )
         if restartPreparedItem {
             player.seek(
@@ -208,6 +227,7 @@ final class PlaybackController: ObservableObject {
         preparedPlayers[source.itemID] = PreparedPlayback(
             source: source,
             player: nextPlayer,
+            preparedAt: Date(),
             observation: observePreparedReadiness(of: nextPlayer)
         )
     }
@@ -223,6 +243,7 @@ final class PlaybackController: ObservableObject {
         preparedPlayers[current.source.itemID] = PreparedPlayback(
             source: current.source,
             player: current.player,
+            preparedAt: Date(),
             observation: observePreparedReadiness(of: current.player)
         )
     }
@@ -263,11 +284,32 @@ final class PlaybackController: ObservableObject {
         return observation
     }
 
-    private func prunePreparedPlayers(
-        keeping sources: [PlaybackSource]
+    private func trimPreparedPlayers(
+        preferring sources: [PlaybackSource],
+        maximumCount: Int = 2
     ) {
-        let staleItemIDs = preparedPlayers.compactMap { itemID, prepared in
-            sources.contains(prepared.source) ? nil : itemID
+        var keptItemIDs: [String] = []
+        for source in sources
+        where keptItemIDs.count < maximumCount {
+            guard
+                !keptItemIDs.contains(source.itemID),
+                preparedPlayers[source.itemID]?.source == source
+            else {
+                continue
+            }
+            keptItemIDs.append(source.itemID)
+        }
+        if keptItemIDs.count < maximumCount {
+            let recentExtras = preparedPlayers
+                .filter { !keptItemIDs.contains($0.key) }
+                .sorted { $0.value.preparedAt > $1.value.preparedAt }
+            for (itemID, _) in recentExtras
+            where keptItemIDs.count < maximumCount {
+                keptItemIDs.append(itemID)
+            }
+        }
+        let staleItemIDs = preparedPlayers.keys.filter {
+            !keptItemIDs.contains($0)
         }
         for itemID in staleItemIDs {
             guard let prepared = preparedPlayers.removeValue(
@@ -297,6 +339,27 @@ final class PlaybackController: ObservableObject {
             prepared.player.replaceCurrentItem(with: nil)
         }
         preparedPlayers.removeAll()
+    }
+
+    func cancelPreloading() {
+        clearPreparedPlayers()
+    }
+
+    func updateUpcoming(_ source: PlaybackSource?) {
+        guard
+            loadedLiveRoom == nil,
+            let loadedItemID,
+            let loadedPlaybackURL,
+            player.currentItem != nil
+        else {
+            return
+        }
+        let currentSource = PlaybackSource(
+            itemID: loadedItemID,
+            url: loadedPlaybackURL
+        )
+        prefetch(source, excluding: currentSource)
+        trimPreparedPlayers(preferring: [source].compactMap { $0 })
     }
 
     private func replaceActivePlayer(with nextPlayer: AVPlayer) {
@@ -366,11 +429,12 @@ final class PlaybackController: ObservableObject {
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
             queue: .main
-        ) { [weak self, weak item] _ in
+        ) { [weak self, weak item, weak player] _ in
             Task { @MainActor in
                 guard
                     let self,
                     let item,
+                    let player,
                     self.player === player,
                     self.player.currentItem === item
                 else {
@@ -495,10 +559,11 @@ final class PlaybackController: ObservableObject {
 
     private func observeStatus(of observedPlayer: AVPlayer) {
         guard let item = observedPlayer.currentItem else { return }
-        itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+        itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self, weak observedPlayer] item, _ in
             Task { @MainActor [weak self] in
                 guard
                     let self,
+                    let observedPlayer,
                     self.player === observedPlayer,
                     self.player.currentItem === item
                 else {
