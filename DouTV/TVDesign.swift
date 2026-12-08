@@ -1,11 +1,12 @@
 import SwiftUI
 
 enum TVDesign {
-    static let contentInset: CGFloat = 60
-    static let topInset: CGFloat = 60
-    static let pageInset: CGFloat = 60
-    static let pageTopInset: CGFloat = 60
-    static let pageBottomInset: CGFloat = 60
+    static let safeAreaInset: CGFloat = 60
+    static let contentInset = safeAreaInset
+    static let topInset = safeAreaInset
+    static let pageInset = safeAreaInset
+    static let pageTopInset = safeAreaInset
+    static let pageBottomInset = safeAreaInset
     static let pageSectionSpacing: CGFloat = 32
     static let accent = Color(red: 1.0, green: 0.24, blue: 0.57)
     static let live = Color(red: 0.94, green: 0.08, blue: 0.16)
@@ -27,10 +28,15 @@ enum TVDesign {
     static let panelTopInset: CGFloat = 28
     static let panelBottomInset: CGFloat = 24
     static let panelSectionSpacing: CGFloat = 20
-    static let controlSpacing: CGFloat = 12
-    static let floatingPageInset: CGFloat = 60
-    static let sidebarScreenInset: CGFloat = 40
-    static let authorPageWidth: CGFloat = 700
+    static let dialogContentInset: CGFloat = 32
+    static let controlSpacing: CGFloat = 16
+    static let focusedControlScale: CGFloat = 1.05
+    static let focusClearance: CGFloat = 12
+    static let floatingPageInset = safeAreaInset
+    static let trailingPanelScreenInset: CGFloat = 40
+    static let sidebarScreenInset = trailingPanelScreenInset
+    static let trailingPanelWidth: CGFloat = 620
+    static let authorPageWidth = trailingPanelWidth
     static let authorPageHeight: CGFloat = 1_000
     static let noticesPageWidth: CGFloat = 960
     static let noticesPageHeight: CGFloat = 680
@@ -38,8 +44,8 @@ enum TVDesign {
     static let collectionsPageHeight: CGFloat = 720
     static let relationsPageWidth: CGFloat = 1_000
     static let relationsPageHeight: CGFloat = 760
-    static let sidePanelWidth: CGFloat = 620
-    static let liveChatPanelWidth: CGFloat = 560
+    static let sidePanelWidth = trailingPanelWidth
+    static let liveChatPanelWidth = trailingPanelWidth
     static let sidebarWidth: CGFloat = 320
     static let sidebarRowHeight: CGFloat = 64
     static let sidebarProfileHeight: CGFloat = 80
@@ -56,6 +62,10 @@ enum TVDesign {
                 style: .continuous
             )
         )
+    }
+
+    static func trailingPanelHeight(for screenHeight: CGFloat) -> CGFloat {
+        max(0, screenHeight - trailingPanelScreenInset * 2)
     }
 }
 
@@ -190,7 +200,10 @@ private struct TVFocusedButtonBody: View {
 
     var body: some View {
         configuration.label
-            .scaleEffect(isFocused ? 1.09 : 1, anchor: scaleAnchor)
+            .scaleEffect(
+                isFocused ? TVDesign.focusedControlScale : 1,
+                anchor: scaleAnchor
+            )
             .shadow(
                 color: isFocused ? .white.opacity(0.42) : .black.opacity(0.42),
                 radius: isFocused ? 18 : 10,

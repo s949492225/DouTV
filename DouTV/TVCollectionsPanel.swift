@@ -70,7 +70,7 @@ struct TVCollectionsPanel: View {
     }
 
     private var tabs: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: TVDesign.controlSpacing) {
             ForEach(DouyinCollectionKind.allCases) { kind in
                 Button {
                     select(kind)

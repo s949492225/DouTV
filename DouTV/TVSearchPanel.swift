@@ -526,7 +526,7 @@ private struct TVSearchInput: View {
                     .accessibilityIdentifier("doutv.search.keyboard.submit")
                 }
             }
-            .padding(32)
+            .padding(TVDesign.dialogContentInset)
             .frame(width: 900)
             .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
         }

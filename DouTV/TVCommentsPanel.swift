@@ -158,7 +158,7 @@ struct TVCommentsPanel: View {
     }
 
     private var tabSelector: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: TVDesign.controlSpacing) {
             ForEach(PanelTab.allCases) { tab in
                 Button {
                     selectedTab = tab
@@ -260,7 +260,7 @@ struct TVCommentsPanel: View {
     private func replyThreadDetail(_ thread: CommentItem) -> some View {
         VStack(spacing: 0) {
             ScrollView {
-                LazyVStack(spacing: 10) {
+                LazyVStack(spacing: TVDesign.controlSpacing) {
                     commentRow(thread)
                         .background(
                             Color.white.opacity(0.045),
@@ -405,7 +405,7 @@ struct TVCommentsPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVStack(spacing: 10) {
+                LazyVStack(spacing: TVDesign.controlSpacing) {
                     ForEach(model.comments) { comment in
                         commentEntry(comment)
                     }
@@ -811,7 +811,7 @@ private struct TVDanmakuComposer: View {
                     .accessibilityIdentifier("doutv.danmaku.send")
                 }
             }
-            .padding(32)
+            .padding(TVDesign.dialogContentInset)
             .frame(width: 900)
             .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
         }

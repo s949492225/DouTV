@@ -27,7 +27,7 @@ struct TVAuthorPanel: View {
     private enum AuthorPanelFocus: Hashable {
         case follow
         case relation(FeedRelationKind)
-        case mode(AuthorContentMode)
+        case contentModePicker
         case loginWorks
         case work(String)
         case retry
@@ -47,8 +47,8 @@ struct TVAuthorPanel: View {
     }
 
     private let columns = [
-        GridItem(.flexible(), spacing: 14),
-        GridItem(.flexible(), spacing: 14)
+        GridItem(.flexible(), spacing: TVDesign.controlSpacing),
+        GridItem(.flexible(), spacing: TVDesign.controlSpacing)
     ]
 
     var body: some View {
@@ -60,14 +60,17 @@ struct TVAuthorPanel: View {
                 worksHeader
                 worksContent
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .tvFrostedPanel(
+                shape: TVDesign.floatingPageShape,
+                elevated: true
+            )
             .disabled(relationTarget != nil || relationAuthorItem != nil)
+            .accessibilityHidden(relationTarget != nil || relationAuthorItem != nil)
+            .opacity(relationTarget == nil && relationAuthorItem == nil ? 1 : 0)
 
             relationOverlayLayer
         }
-        .tvFrostedPanel(
-            shape: TVDesign.floatingPageShape,
-            elevated: true
-        )
         .overlay {
             TVDesign.floatingPageShape
                 .stroke(Color.clear, lineWidth: 0)
@@ -77,7 +80,6 @@ struct TVAuthorPanel: View {
         }
         .focusSection()
         .focusScope(panelFocusScope)
-        .defaultFocus($focused, .relation(.following))
         .onExitCommand(perform: onClose)
         .onAppear {
             focused = .relation(.following)
@@ -120,8 +122,8 @@ struct TVAuthorPanel: View {
                 onOpenUser: openRelationUser
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(24)
             .transition(.move(edge: .trailing).combined(with: .opacity))
+            .opacity(relationAuthorItem == nil ? 1 : 0)
             .zIndex(3)
         }
 
@@ -132,7 +134,6 @@ struct TVAuthorPanel: View {
                 onClose: closeRelationAuthor
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(24)
             .transition(.move(edge: .trailing).combined(with: .opacity))
             .zIndex(4)
             .accessibilityIdentifier("doutv.author.relation.nested.panel")
@@ -249,6 +250,7 @@ struct TVAuthorPanel: View {
             in: RoundedRectangle(cornerRadius: 24, style: .continuous)
         )
         .padding(.horizontal, TVDesign.panelContentInset)
+        .focusSection()
     }
 
     private func relationStat(_ kind: FeedRelationKind) -> some View {
@@ -353,27 +355,56 @@ struct TVAuthorPanel: View {
 
     private var worksHeader: some View {
         HStack {
-            HStack(spacing: 10) {
-                ForEach(AuthorContentMode.allCases) { mode in
-                    Button {
-                        selectContentMode(mode)
-                    } label: {
+            Button {
+                selectContentMode(
+                    contentMode == .works ? .related : .works
+                )
+            } label: {
+                HStack(spacing: 0) {
+                    ForEach(AuthorContentMode.allCases) { mode in
                         Text(mode.rawValue)
-                            .font(.system(size: TVDesign.itemTitleSize, weight: .bold))
-                            .padding(.horizontal, 18)
-                            .frame(minHeight: 52)
+                            .font(
+                                .system(
+                                    size: TVDesign.bodySize,
+                                    weight: .semibold
+                                )
+                            )
+                            .foregroundStyle(
+                                contentMode == mode
+                                    ? Color.white
+                                    : TVDesign.secondaryText
+                            )
+                            .frame(maxWidth: .infinity, minHeight: 60)
                             .background(
                                 contentMode == mode
                                     ? Color.white.opacity(0.16)
-                                    : Color.white.opacity(0.04),
+                                    : Color.clear,
                                 in: Capsule()
                             )
+                            .accessibilityIdentifier(
+                                "doutv.author.mode.\(mode.rawValue)"
+                            )
                     }
-                    .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
-                    .focused($focused, equals: .mode(mode))
-                    .accessibilityIdentifier("doutv.author.mode.\(mode.rawValue)")
                 }
+                .padding(4)
+                .background(
+                    Color.white.opacity(0.045),
+                    in: Capsule()
+                )
             }
+            .frame(width: 280, height: 60)
+            .buttonStyle(
+                TVFocusedButtonStyle(shape: AnyShape(Capsule()))
+            )
+            .focused($focused, equals: .contentModePicker)
+            .accessibilityLabel(
+                "内容模式，当前\(contentMode.rawValue)"
+            )
+            .accessibilityHint(
+                "按下切换到\(contentMode == .works ? "相关" : "作品")"
+            )
+            .accessibilityValue(contentMode.rawValue)
+            .accessibilityIdentifier("doutv.author.mode.toggle")
             Spacer()
             if contentMode == .works, worksNeedsLogin, !model.isLoggedIn {
                 Button("登录查看全部作品") {
@@ -384,7 +415,6 @@ struct TVAuthorPanel: View {
                 .accessibilityIdentifier("doutv.author.login")
             }
         }
-        .focusSection()
         .padding(.horizontal, TVDesign.panelContentInset)
         .padding(.top, 16)
         .padding(.bottom, 12)
@@ -623,11 +653,10 @@ struct TVAuthorPanel: View {
 
     private func closeRelations() {
         guard let target = relationTarget else { return }
-        withAnimation(.easeInOut(duration: 0.2)) {
-            relationTarget = nil
-        }
+        focused = nil
+        relationTarget = nil
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(220))
+            try? await Task.sleep(for: .milliseconds(160))
             focused = .relation(target.kind)
             resetFocus(in: panelFocusScope)
         }
@@ -647,9 +676,7 @@ struct TVAuthorPanel: View {
     }
 
     private func closeRelationAuthor() {
-        withAnimation(.easeInOut(duration: 0.2)) {
-            relationAuthorItem = nil
-        }
+        relationAuthorItem = nil
     }
 
     private func focusInitialControl() async {

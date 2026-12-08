@@ -12,9 +12,11 @@ struct TVProfileScreen: View {
     @State private var relationTarget: RelationTarget?
     @State private var relationAuthorItem: FeedItem?
     @State private var navigationReopenBlockedUntil: TimeInterval = 0
+    @State private var didAutoPresentLogin = false
     @FocusState private var focused: ProfileFocus?
 
     private enum ProfileFocus: Hashable {
+        case login
         case continueWatching
         case relation(FeedRelationKind)
         case collectionTopics
@@ -69,6 +71,9 @@ struct TVProfileScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .disabled(profileOverlayVisible)
             .accessibilityHidden(profileOverlayVisible)
+            .opacity(
+                relationTarget == nil && relationAuthorItem == nil ? 1 : 0
+            )
 
             if showNotices {
                 floatingPage(
@@ -117,6 +122,11 @@ struct TVProfileScreen: View {
                 await model.loadAccountProfile()
                 await model.loadProfileLibraries()
             }
+        }
+        .onAppear {
+            guard !model.isLoggedIn, !didAutoPresentLogin else { return }
+            didAutoPresentLogin = true
+            showLogin = true
         }
         .alert("退出抖音账号？", isPresented: $confirmLogout) {
             Button("退出登录", role: .destructive) {
@@ -181,6 +191,7 @@ struct TVProfileScreen: View {
                 )
             }
             .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            .opacity(relationAuthorItem == nil ? 1 : 0)
             .zIndex(20)
         }
 
@@ -267,6 +278,22 @@ struct TVProfileScreen: View {
                 Text(profileSubtitle)
                     .font(.system(size: TVDesign.bodySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
+
+                if !model.isLoggedIn {
+                    Button {
+                        showLogin = true
+                    } label: {
+                        Label("登录抖音", systemImage: "qrcode")
+                            .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 54)
+                    }
+                    .buttonStyle(TVProfileActionStyle())
+                    .focused($focused, equals: .login)
+                    .accessibilityHint("打开扫码登录")
+                    .accessibilityIdentifier("profile.login")
+                    .padding(.top, 4)
+                }
 
                 if model.isLoggedIn, let profile = model.accountProfile {
                     HStack(spacing: 12) {
@@ -640,11 +667,10 @@ struct TVProfileScreen: View {
     private func closeRelations() {
         guard let target = relationTarget else { return }
         blockNavigationReopen()
-        withAnimation(.easeInOut(duration: 0.2)) {
-            relationTarget = nil
-        }
+        focused = nil
+        relationTarget = nil
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(180))
+            try? await Task.sleep(for: .milliseconds(160))
             focused = .relation(target.kind)
         }
     }
@@ -696,19 +722,17 @@ struct TVProfileScreen: View {
 
     private func closeRelationAuthor() {
         blockNavigationReopen()
-        withAnimation(.easeInOut(duration: 0.2)) {
-            relationAuthorItem = nil
-        }
+        relationAuthorItem = nil
     }
 
     private var defaultFocus: ProfileFocus {
+        if !model.isLoggedIn {
+            return .login
+        }
         if model.current != nil {
             return .continueWatching
         }
-        if model.isLoggedIn {
-            return .logout
-        }
-        return .libraryAction(.collections)
+        return .logout
     }
 }
 

@@ -74,7 +74,7 @@ struct TVNoticesPanel: View {
     }
 
     private var groupSelector: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: TVDesign.controlSpacing) {
             ForEach(DouyinNoticeGroup.allCases) { group in
                 Button {
                     select(group)
@@ -140,7 +140,7 @@ struct TVNoticesPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVStack(spacing: 10) {
+                LazyVStack(spacing: TVDesign.controlSpacing) {
                     ForEach(items) { notice in
                         noticeEntry(notice)
                             .onAppear {

@@ -115,7 +115,7 @@ struct TVCommentComposer: View {
                     .accessibilityIdentifier("doutv.comment.send")
                 }
             }
-            .padding(32)
+            .padding(TVDesign.dialogContentInset)
             .frame(width: 900)
             .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
         }

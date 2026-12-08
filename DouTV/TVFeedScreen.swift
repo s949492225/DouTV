@@ -28,7 +28,8 @@ struct TVFeedScreen: View {
     @State private var horizontalReleaseTask: Task<Void, Never>?
     @State private var lastHorizontalDirection: FeedDirection?
     @State private var lastHorizontalMoveAt: TimeInterval = 0
-    private let sidePanelWidth = TVDesign.sidePanelWidth
+    @State private var navigationReopenBlockedUntil: TimeInterval = 0
+    private let trailingPanelWidth = TVDesign.trailingPanelWidth
 
     var body: some View {
         sidePanelLifecycle
@@ -60,7 +61,7 @@ struct TVFeedScreen: View {
         .padding(
             .trailing,
             showComments
-                ? sidePanelWidth + TVDesign.sidebarScreenInset
+                ? trailingPanelWidth + TVDesign.trailingPanelScreenInset
                 : 0
         )
         .focusSection()
@@ -131,29 +132,25 @@ struct TVFeedScreen: View {
                         }
                     })
                     .frame(
-                        width: sidePanelWidth,
-                        height: max(
-                            0,
-                            proxy.size.height
-                                - TVDesign.sidebarScreenInset * 2
+                        width: trailingPanelWidth,
+                        height: TVDesign.trailingPanelHeight(
+                            for: proxy.size.height
                         )
                     )
                     .clipShape(TVDesign.floatingPageShape)
                     .overlay {
                         Color.clear
                             .frame(
-                                width: sidePanelWidth,
-                                height: max(
-                                    0,
-                                    proxy.size.height
-                                        - TVDesign.sidebarScreenInset * 2
+                                width: trailingPanelWidth,
+                                height: TVDesign.trailingPanelHeight(
+                                    for: proxy.size.height
                                 )
                             )
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("评论与弹幕边栏")
                             .accessibilityIdentifier("doutv.comments.panel.frame")
                     }
-                    .padding(TVDesign.sidebarScreenInset)
+                    .padding(TVDesign.trailingPanelScreenInset)
                 }
                 .frame(
                     maxWidth: .infinity,
@@ -173,14 +170,12 @@ struct TVFeedScreen: View {
                         onClose: closeAuthorPanel
                     )
                     .frame(
-                        width: TVDesign.authorPageWidth,
-                        height: max(
-                            0,
-                            proxy.size.height
-                                - TVDesign.sidebarScreenInset * 2
+                        width: TVDesign.trailingPanelWidth,
+                        height: TVDesign.trailingPanelHeight(
+                            for: proxy.size.height
                         )
                     )
-                    .padding(TVDesign.sidebarScreenInset)
+                    .padding(TVDesign.trailingPanelScreenInset)
                     .frame(
                         maxWidth: .infinity,
                         maxHeight: .infinity,
@@ -359,7 +354,7 @@ struct TVFeedScreen: View {
                             .padding(.horizontal, TVDesign.videoOverlayInset)
                             .padding(.vertical, 26)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.bottom, 72)
+                            .padding(.bottom, TVDesign.pageBottomInset + 40)
                         }
 
                         actionRail(item)
@@ -428,6 +423,7 @@ struct TVFeedScreen: View {
             HStack(spacing: 18) {
                 Label(item.music.isEmpty ? "原声" : item.music, systemImage: "music.note")
                     .lineLimit(1)
+                    .accessibilityIdentifier("doutv.music")
                 if item.isAd == true {
                     Text("广告")
                         .padding(.horizontal, 10)
@@ -812,6 +808,7 @@ struct TVFeedScreen: View {
     }
 
     private func leaveActionRail() {
+        blockNavigationReopen()
         model.dismissControls()
         actionRailActive = false
         focused = .playback
@@ -819,6 +816,7 @@ struct TVFeedScreen: View {
 
     private func handleMenuExit() {
         if showComments {
+            blockNavigationReopen()
             withAnimation(.easeInOut(duration: 0.22)) {
                 showComments = false
             }
@@ -828,14 +826,22 @@ struct TVFeedScreen: View {
             closeAuthorPanel()
             return
         }
-        if actionRailActive || navigationMenuFocused {
+        if actionRailActive || navigationMenuFocused || model.controlsVisible {
             leaveActionRail()
+            return
+        }
+        guard ProcessInfo.processInfo.systemUptime >= navigationReopenBlockedUntil else {
             return
         }
         onShowNavigation()
     }
 
+    private func blockNavigationReopen() {
+        navigationReopenBlockedUntil = ProcessInfo.processInfo.systemUptime + 0.35
+    }
+
     private func closeAuthorPanel() {
+        blockNavigationReopen()
         model.endAuthorPlayback()
         withAnimation(.easeInOut(duration: 0.22)) {
             showAuthor = false

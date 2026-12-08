@@ -24,7 +24,7 @@ struct TVLoginView: View {
                 header
                 content
             }
-            .padding(32)
+            .padding(TVDesign.dialogContentInset)
             .frame(width: 980)
             .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
             .padding(TVDesign.floatingPageInset)

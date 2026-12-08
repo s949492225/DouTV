@@ -45,8 +45,8 @@ struct TVMorePanel: View {
                     }
                 }
 
-                VStack(spacing: 14) {
-                    HStack(spacing: 14) {
+                VStack(spacing: TVDesign.controlSpacing) {
+                    HStack(spacing: TVDesign.controlSpacing) {
                         Button {
                             model.seek(by: -10)
                         } label: {
@@ -69,7 +69,7 @@ struct TVMorePanel: View {
                     }
                     .frame(width: 600)
 
-                    HStack(spacing: 14) {
+                    HStack(spacing: TVDesign.controlSpacing) {
                         Button {
                             model.advance(.previous)
                             isPresented = false
@@ -96,7 +96,7 @@ struct TVMorePanel: View {
                     }
                     .frame(width: 600)
 
-                    HStack(spacing: 14) {
+                    HStack(spacing: TVDesign.controlSpacing) {
                         Button {
                             model.toggleMuted()
                         } label: {
@@ -137,7 +137,7 @@ struct TVMorePanel: View {
                     .accessibilityIdentifier("doutv.more.refresh")
                 }
             }
-            .padding(32)
+            .padding(TVDesign.dialogContentInset)
             .frame(width: 920)
             .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
             .padding(TVDesign.floatingPageInset)
@@ -212,7 +212,7 @@ struct TVAboutPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             }
-            .padding(32)
+            .padding(TVDesign.dialogContentInset)
             .frame(width: 960, alignment: .leading)
             .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
             .padding(TVDesign.floatingPageInset)
@@ -228,7 +228,7 @@ struct TVAboutPanel: View {
     private var appVersion: String {
         Bundle.main.object(
             forInfoDictionaryKey: "CFBundleShortVersionString"
-        ) as? String ?? "0.2.11"
+        ) as? String ?? "0.2.12"
     }
 }
 

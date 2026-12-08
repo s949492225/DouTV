@@ -57,29 +57,25 @@ struct TVLivePlayerScreen: View {
                         onClose: closeChat
                     )
                     .frame(
-                        width: TVDesign.liveChatPanelWidth,
-                        height: max(
-                            0,
-                            geometry.size.height
-                                - TVDesign.sidebarScreenInset * 2
+                        width: TVDesign.trailingPanelWidth,
+                        height: TVDesign.trailingPanelHeight(
+                            for: geometry.size.height
                         )
                     )
                     .clipShape(TVDesign.floatingPageShape)
                     .overlay {
                         Color.clear
                             .frame(
-                                width: TVDesign.liveChatPanelWidth,
-                                height: max(
-                                    0,
-                                    geometry.size.height
-                                        - TVDesign.sidebarScreenInset * 2
+                                width: TVDesign.trailingPanelWidth,
+                                height: TVDesign.trailingPanelHeight(
+                                    for: geometry.size.height
                                 )
                             )
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("直播聊天边栏")
                             .accessibilityIdentifier("doutv.live.chat.panel.frame")
                     }
-                    .padding(TVDesign.sidebarScreenInset)
+                    .padding(TVDesign.trailingPanelScreenInset)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                     .zIndex(3)
                 }
@@ -762,7 +758,7 @@ struct TVLiveChatPanel: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 10) {
+                    LazyVStack(spacing: TVDesign.controlSpacing) {
                         ForEach(model.liveChatMessages) { message in
                             chatMessageRow(message)
                             .focusable()
@@ -822,7 +818,7 @@ struct TVLiveChatPanel: View {
 
             LazyVGrid(
                 columns: [GridItem(.flexible()), GridItem(.flexible())],
-                spacing: 10
+                spacing: TVDesign.controlSpacing
             ) {
                 ForEach(reactions, id: \.self) { reaction in
                     Button {
@@ -961,7 +957,7 @@ private struct TVLiveChatComposer: View {
                     .accessibilityIdentifier("doutv.live.chat.send")
                 }
             }
-            .padding(32)
+            .padding(TVDesign.dialogContentInset)
             .frame(width: 900)
             .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
         }

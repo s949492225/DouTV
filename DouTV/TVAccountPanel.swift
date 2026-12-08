@@ -24,7 +24,7 @@ struct TVAccountPanel: View {
                     .font(.system(size: TVDesign.bodySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
 
-                VStack(spacing: 14) {
+                VStack(spacing: TVDesign.controlSpacing) {
                     Button {
                         dismiss()
                         Task { await model.refresh() }
@@ -45,7 +45,7 @@ struct TVAccountPanel: View {
                     .focused($focused, equals: .logout)
                 }
             }
-            .padding(32)
+            .padding(TVDesign.dialogContentInset)
             .frame(width: 760)
             .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
             .padding(TVDesign.floatingPageInset)
