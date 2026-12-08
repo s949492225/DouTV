@@ -95,5 +95,41 @@ final class PlayerStateTests: XCTestCase {
             ),
             0
         )
+        XCTAssertEqual(
+            PlaybackScrubber.seekTarget(
+                startTime: 30,
+                horizontalTranslation: 300,
+                trackWidth: 1_800,
+                duration: 120
+            ),
+            50
+        )
+        XCTAssertEqual(
+            PlaybackScrubber.seekTarget(
+                startTime: 110,
+                horizontalTranslation: 600,
+                trackWidth: 1_800,
+                duration: 120
+            ),
+            120
+        )
+        XCTAssertEqual(
+            PlaybackScrubber.seekTarget(
+                startTime: 5,
+                horizontalTranslation: -600,
+                trackWidth: 1_800,
+                duration: 120
+            ),
+            0
+        )
+        XCTAssertEqual(
+            PlaybackScrubber.seekTarget(
+                startTime: 5,
+                horizontalTranslation: 300,
+                trackWidth: 1_800,
+                duration: .infinity
+            ),
+            5
+        )
     }
 }

@@ -34,7 +34,8 @@ struct TVFeedScreen: View {
     @State private var lastHorizontalMoveAt: TimeInterval = 0
     @State private var horizontalSeekFocusTarget: TVFocusTarget = .playback
     @State private var progressTouchActive = false
-    @State private var progressPanLastTranslation: CGFloat = 0
+    @State private var progressPanStartTime: Double?
+    @State private var progressPanPreviewTime: Double?
     @State private var progressTrackWidth: CGFloat = 0
     @State private var navigationReopenBlockedUntil: TimeInterval = 0
     @State private var playPauseRouter = ShortsPlayPauseRouter()
@@ -732,9 +733,13 @@ struct TVFeedScreen: View {
     }
 
     private func progressChrome(_ item: FeedItem) -> some View {
-        let total = model.playback.duration > 0 ? model.playback.duration : item.duration
+        let playbackDuration = model.playback.duration
+        let total = playbackDuration.isFinite && playbackDuration > 0
+            ? playbackDuration
+            : item.duration
+        let displayedTime = progressPanPreviewTime ?? model.playback.currentTime
         let progress = total > 0
-            ? min(max(model.playback.currentTime / total, 0), 1)
+            ? min(max(displayedTime / total, 0), 1)
             : model.progress
         let isProgressFocused = focused == .progress
         return VStack(spacing: 0) {
@@ -814,10 +819,10 @@ struct TVFeedScreen: View {
                     }
                     .accessibilityLabel("播放进度 \(Int(progress * 100))%")
                     .accessibilityValue(
-                        "\(FeedFormatting.duration(model.playback.currentTime))，" +
+                        "\(FeedFormatting.duration(displayedTime))，" +
                         "\(model.isPlaying ? "播放中" : "已暂停")"
                     )
-                    .accessibilityHint("左右快退快进，上下切换到右侧操作按钮")
+                    .accessibilityHint("左右快退快进，触摸面拖动预览时间并在松手后定位，上下切换到右侧操作按钮")
                     .accessibilityIdentifier("doutv.progress")
                 }
                 .frame(height: TVProgressChromeMetrics.frameHeight)
@@ -837,7 +842,8 @@ struct TVFeedScreen: View {
                             )
                         )
                         .accessibilityIdentifier("doutv.progress.status")
-                    Text(FeedFormatting.duration(model.playback.currentTime))
+                    Text(FeedFormatting.duration(displayedTime))
+                        .accessibilityIdentifier("doutv.progress.current-time")
                     Spacer()
                     Text(FeedFormatting.duration(total))
                 }
@@ -1317,10 +1323,16 @@ struct TVFeedScreen: View {
 
     private func handleProgressPanBegan() {
         guard focused == .progress else { return }
+        // Match QvPlayer's web transport: dragging previews the value and
+        // commits one absolute seek only after the gesture ends.
         progressTouchActive = true
-        progressPanLastTranslation = 0
+        progressPanStartTime = model.playback.currentTime
+        progressPanPreviewTime = model.playback.currentTime
         horizontalTapTask?.cancel()
         horizontalTapTask = nil
+        seekFeedbackTask?.cancel()
+        seekFeedbackTask = nil
+        seekFeedback = nil
         if activeHoldDirection != nil {
             endHorizontalHold()
         }
@@ -1335,54 +1347,35 @@ struct TVFeedScreen: View {
         else {
             return
         }
-        let duration = model.playback.duration > 0
-            ? model.playback.duration
+        let playbackDuration = model.playback.duration
+        let duration = playbackDuration.isFinite && playbackDuration > 0
+            ? playbackDuration
             : (model.current?.duration ?? 0)
-        guard duration > 0 else { return }
-
-        let deltaPoints = translation - progressPanLastTranslation
-        guard abs(deltaPoints) >= TVProgressChromeMetrics.panCommitDistance else {
+        guard duration.isFinite, duration > 0, let progressPanStartTime else {
             return
         }
-        progressPanLastTranslation = translation
-        let deltaSeconds = PlaybackScrubber.seekDelta(
-            horizontalTranslation: Double(deltaPoints),
+        let targetTime = PlaybackScrubber.seekTarget(
+            startTime: progressPanStartTime,
+            horizontalTranslation: Double(translation),
             trackWidth: Double(progressTrackWidth),
             duration: duration
         )
-        seekFromProgressPan(by: deltaSeconds, duration: duration)
+        progressPanPreviewTime = targetTime
+        focused = .progress
         model.userInteracted()
     }
 
     private func handleProgressPanEnded() {
         guard progressTouchActive else { return }
+        let targetTime = progressPanPreviewTime
         progressTouchActive = false
-        progressPanLastTranslation = 0
-        seekFeedbackTask?.cancel()
-        seekFeedbackTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(900))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeIn(duration: 0.14)) {
-                seekFeedback = nil
-            }
+        progressPanStartTime = nil
+        if let targetTime {
+            model.playback.seek(to: targetTime)
         }
-    }
-
-    private func seekFromProgressPan(by seconds: Double, duration: Double) {
-        guard seconds != 0 else { return }
-        model.seek(by: seconds)
+        progressPanPreviewTime = nil
         focused = .progress
-
-        let targetTime = min(
-            max(model.playback.currentTime + seconds, 0),
-            duration
-        )
-        let prefix = seconds < 0 ? "快退" : "快进"
-        seekFeedbackTask?.cancel()
-        seekFeedbackTask = nil
-        withAnimation(.easeOut(duration: 0.08)) {
-            seekFeedback = "\(prefix) · \(FeedFormatting.duration(targetTime))"
-        }
+        model.userInteracted()
     }
 
     private func focusActionRailFromProgress(_ target: TVFocusTarget) {
@@ -1734,7 +1727,6 @@ private enum TVProgressChromeMetrics {
     static let trackVerticalInset: CGFloat = 12
     static let frameHeight: CGFloat = 34
     static let thumbSize: CGFloat = 12
-    static let panCommitDistance: CGFloat = 4
     static let statusSpacing: CGFloat = 16
     static let bottomPadding: CGFloat = 32
 }
