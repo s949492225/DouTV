@@ -77,7 +77,7 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 
 ## Required engineering workflow
 
-0. Every functional, interaction, networking, asset, or build change must receive a new semantic version. Create a branch named exactly `vMAJOR.MINOR.PATCH`, update `MARKETING_VERSION`, add `docs/releases/vMAJOR.MINOR.PATCH.md`, then create the matching tag from that branch. The release workflow rejects version/tag/branch mismatches.
+0. Every functional, interaction, networking, asset, or build change must receive a new semantic version. Create a branch named exactly `vMAJOR.MINOR.PATCH`, update `MARKETING_VERSION`, add `docs/releases/vMAJOR.MINOR.PATCH.md`, complete the selected verification, merge the release branch into `main`, and push `main` before creating or pushing the matching tag. The tag must point to a commit that is an ancestor of `origin/main`. The release workflow rejects version/tag/branch mismatches and tags that have not been merged into `main`.
 1. Inspect the affected views, state owners, and tests before editing.
 2. Put reusable navigation and playback rules in `Packages/DouTVCore` where practical, and add unit tests before or with the SwiftUI integration.
 3. Add or update automated tests for every changed remote mapping, focus transition, panel dismissal, channel switch, and preserved feature.
@@ -90,4 +90,4 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 
 Do not report the port complete while the project does not compile, a claimed interaction lacks a test or documented manual verification, or any section 10 conformance item remains unresolved.
 
-Release branches and tags are retained. Pushing a `v*` tag runs `.github/workflows/release.yml`, builds a Release tvOS app, packages an unsigned sideload IPA plus SHA-256, and publishes the GitHub Release from `docs/releases/<tag>.md` without running a full test suite.
+Release branches and tags are retained. Every release must first be merged into `main` and pushed there. Pushing a `v*` tag then runs `.github/workflows/release.yml`, verifies that the tagged commit is contained in `main`, builds a Release tvOS app, packages an unsigned sideload IPA plus SHA-256, and publishes the GitHub Release from `docs/releases/<tag>.md` without running a full test suite.

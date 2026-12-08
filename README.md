@@ -154,22 +154,25 @@ tag： vMAJOR.MINOR.PATCH
 2. 更新 `project-tv.yml` 中的 `MARKETING_VERSION` 和 `CURRENT_PROJECT_VERSION`，再运行 `xcodegen generate --spec project-tv.yml`，提交生成后的 `DouTV.xcodeproj`。
 3. 新增 `docs/releases/vX.Y.Z.md`，记录修复、变化、验证和侧载限制。该文件必须包含一行完全匹配 `## 修复内容` 的标题。
 4. 运行与改动范围对应的完整测试，然后提交发布内容。
-5. 先推送版本分支，再创建并推送同名 tag：
+5. 推送版本分支，合并到 `main` 并推送 `main`。发布 tag 必须指向已经进入 `main` 的提交。
+6. 创建并推送同名 tag：
 
 ```bash
 git push origin refs/heads/vX.Y.Z:refs/heads/vX.Y.Z
+git switch main
+git merge --ff-only vX.Y.Z
+git push origin main
 git tag vX.Y.Z
 git push origin refs/tags/vX.Y.Z:refs/tags/vX.Y.Z
 ```
 
 推送 `v*` tag 后，[release.yml](.github/workflows/release.yml) 会：
 
-1. 校验 tag、远端同名分支、提交、`MARKETING_VERSION` 与 Release Notes。
-2. 运行 Core 和 JavaScriptCore 测试。
-3. 使用固定的 Xcode 26.3 构建 Release tvOS app。
-4. 打包 `Payload/DouTV.app`，生成 `DouTV-X.Y.Z-unsigned.ipa` 与 `SHA256SUMS.txt`。
-5. 先创建草稿 GitHub Release，核对资产名称、大小和摘要。
-6. 校验通过后才公开 Release，并将标题设为 `DouTV tvOS X.Y.Z (vX.Y.Z)`、标记为 Latest。
+1. 校验 tag、远端同名分支、提交、`MARKETING_VERSION`、Release Notes，以及 tag 提交是否已经包含在远端 `main`。
+2. 使用固定的 Xcode 26.3 构建 Release tvOS app。
+3. 打包 `Payload/DouTV.app`，生成 `DouTV-X.Y.Z-unsigned.ipa` 与 `SHA256SUMS.txt`。
+4. 先创建草稿 GitHub Release，核对资产名称、大小和摘要。
+5. 校验通过后才公开 Release，并将标题设为 `DouTV tvOS X.Y.Z (vX.Y.Z)`、标记为 Latest。
 
 工作流不会覆盖已经存在的 Release。若自动触发失败，可手动运行 `Release IPA` 工作流并输入已经推送的 tag；修复问题后应重新走版本校验，而不是替换已公开资产的校验值。完整规则见 [发布流程](docs/release-process.md)。
 

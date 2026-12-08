@@ -16,6 +16,8 @@
 - 分支：`v0.2.0`
 - tag：`v0.2.0`
 - 二者必须指向同一个提交。
+- 推送 tag 前，发布提交必须已经合并到 `main` 并推送到 `origin/main`。
+- tag 提交必须是远端 `main` 的祖先；未合并到 `main` 的 tag 不允许发布。
 
 发布提交至少包含：
 
@@ -28,7 +30,7 @@
 
 推送 `v*` tag 后，`.github/workflows/release.yml` 会：
 
-1. 验证版本号、Release Notes、同名远端分支和 tag 指向同一提交。
+1. 验证版本号、Release Notes、同名远端分支和 tag 指向同一提交，并确认 tag 提交已包含在 `origin/main`。
 2. 构建 Release tvOS App。
 3. 打包 `Payload/DouTV.app` 为未签名 IPA。
 4. 生成 `SHA256SUMS.txt`。
@@ -42,8 +44,8 @@ GitHub Release 标题固定为 `DouTV tvOS X.Y.Z (vX.Y.Z)`，同时显示版本�
 - 本次 GitHub Actions 自动构建的直达链接与发布提交链接。
 - IPA、`SHA256SUMS.txt` 和侧载限制。
 
-工作流也会拒绝没有同名发布分支、版本号不一致、缺少 Release Notes、已存在同名 Release 或资产校验失败的发布。
+工作流也会拒绝没有同名发布分支、未合并到 `main`、版本号不一致、缺少 Release Notes、已存在同名 Release 或资产校验失败的发布。
 
 `CI` 与 `Release IPA` 必须使用同一个固定 Xcode 26.3；runner 默认 Xcode 不具备工程所需的新版 tvOS SDK，不能作为构建基线。
 
-Release workflow 只在轻量 Ubuntu job 校验 tag、分支、版本和发布说明，然后在单个 macOS runner 中构建 Release tvOS app、打包并发布，不运行全量 Core/JavaScriptCore/UI 测试。功能测试必须在合并前按 [`testing.md`](testing.md) 只选择改动范围执行。CI 只做 generic tvOS 编译验证，不再把完整测试套件塞入每个 push。
+Release workflow 只在轻量 Ubuntu job 校验 tag、分支、版本、发布说明和 `main` 合并状态，然后在单个 macOS runner 中构建 Release tvOS app、打包并发布，不运行全量 Core/JavaScriptCore/UI 测试。功能测试必须在合并到 `main` 和推送 tag 前按 [`testing.md`](testing.md) 只选择改动范围执行。CI 只做 generic tvOS 编译验证，不再把完整测试套件塞入每个 push。

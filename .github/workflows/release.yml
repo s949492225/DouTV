@@ -43,6 +43,8 @@ jobs:
           test -f "docs/releases/${TAG}.md"
           git fetch origin "refs/heads/${TAG}:refs/remotes/origin/${TAG}"
           test "$(git rev-parse HEAD)" = "$(git rev-parse "origin/${TAG}")"
+          git fetch origin refs/heads/main:refs/remotes/origin/main
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
 
   build-and-release:
     needs: validate
