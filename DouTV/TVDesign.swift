@@ -20,7 +20,7 @@ enum TVDesign {
     static let titleSize: CGFloat = 36
     static let heroSize: CGFloat = 44
     static let sectionTitleSize: CGFloat = 36
-    static let metricSize: CGFloat = 28
+    static let metricSize: CGFloat = 25
     static let itemTitleSize: CGFloat = 28
     static let videoOverlayInset: CGFloat = 60
     static let panelHeaderInset: CGFloat = 24
@@ -35,7 +35,7 @@ enum TVDesign {
     static let floatingPageInset = safeAreaInset
     static let trailingPanelScreenInset: CGFloat = 40
     static let sidebarScreenInset = trailingPanelScreenInset
-    static let trailingPanelWidth: CGFloat = 620
+    static let trailingPanelWidth: CGFloat = 560
     static let authorPageWidth = trailingPanelWidth
     static let authorPageHeight: CGFloat = 1_000
     static let noticesPageWidth: CGFloat = 960
@@ -54,6 +54,7 @@ enum TVDesign {
     static let actionRailTargetHeight: CGFloat = 96
     static let glassBorderOpacity: Double = 0.13
     static let glassHighlightOpacity: Double = 0.055
+    static let modalBackdropOpacity: Double = 0.52
 
     static var floatingPageShape: AnyShape {
         AnyShape(
@@ -159,6 +160,35 @@ struct TVFrostedPanelModifier: ViewModifier {
                 radius: elevated ? 32 : 18,
                 y: elevated ? 16 : 8
             )
+    }
+}
+
+struct TVModalScaffold<Content: View>: View {
+    let width: CGFloat
+    let content: () -> Content
+
+    init(
+        width: CGFloat,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.width = width
+        self.content = content
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black
+                .opacity(TVDesign.modalBackdropOpacity)
+                .ignoresSafeArea()
+
+            content()
+                .frame(width: width)
+                .tvFrostedPanel(
+                    shape: TVDesign.floatingPageShape,
+                    elevated: true
+                )
+                .padding(TVDesign.floatingPageInset)
+        }
     }
 }
 

@@ -18,16 +18,12 @@ struct TVLoginView: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.9).ignoresSafeArea()
+        TVModalScaffold(width: 980) {
             VStack(spacing: 28) {
                 header
                 content
             }
             .padding(TVDesign.dialogContentInset)
-            .frame(width: 980)
-            .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
-            .padding(TVDesign.floatingPageInset)
         }
         .defaultFocus($focused, .refresh)
         .task {

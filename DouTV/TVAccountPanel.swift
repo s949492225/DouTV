@@ -12,8 +12,7 @@ struct TVAccountPanel: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.96).ignoresSafeArea()
+        TVModalScaffold(width: 760) {
             VStack(spacing: 32) {
                 Image(systemName: "person.crop.circle.badge.checkmark")
                     .font(.system(size: 64, weight: .light))
@@ -46,9 +45,6 @@ struct TVAccountPanel: View {
                 }
             }
             .padding(TVDesign.dialogContentInset)
-            .frame(width: 760)
-            .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
-            .padding(TVDesign.floatingPageInset)
         }
         .defaultFocus($focused, .refresh)
         .onExitCommand {

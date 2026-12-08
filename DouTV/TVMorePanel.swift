@@ -18,8 +18,7 @@ struct TVMorePanel: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.9).ignoresSafeArea()
+        TVModalScaffold(width: 920) {
             VStack(spacing: 28) {
                 Text("播放设置")
                     .font(.system(size: TVDesign.titleSize, weight: .bold))
@@ -138,9 +137,6 @@ struct TVMorePanel: View {
                 }
             }
             .padding(TVDesign.dialogContentInset)
-            .frame(width: 920)
-            .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
-            .padding(TVDesign.floatingPageInset)
         }
         .defaultFocus($focused, .speed(1))
         .onExitCommand {
@@ -162,26 +158,32 @@ struct TVAboutPanel: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.82).ignoresSafeArea()
-
+        TVModalScaffold(width: 960) {
             VStack(alignment: .leading, spacing: 28) {
                 HStack(spacing: 24) {
-                    Image(systemName: "play.rectangle.on.rectangle.fill")
-                        .font(.system(size: 54, weight: .semibold))
-                        .foregroundStyle(.white)
+                    ZStack {
+                        Color.black
+                        Text("DouTV")
+                            .font(.system(size: TVDesign.itemTitleSize, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
                         .frame(width: 112, height: 112)
-                        .background(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.16, green: 0.56, blue: 0.70),
-                                    Color(red: 0.92, green: 0.18, blue: 0.48)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .clipShape(
+                            RoundedRectangle(
+                                cornerRadius: 28,
+                                style: .continuous
+                            )
                         )
+                        .overlay {
+                            RoundedRectangle(
+                                cornerRadius: 28,
+                                style: .continuous
+                            )
+                            .stroke(
+                                Color.white.opacity(TVDesign.glassBorderOpacity),
+                                lineWidth: 1
+                            )
+                        }
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text("DouTV")
@@ -213,9 +215,7 @@ struct TVAboutPanel: View {
 
             }
             .padding(TVDesign.dialogContentInset)
-            .frame(width: 960, alignment: .leading)
-            .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
-            .padding(TVDesign.floatingPageInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onExitCommand {
             isPresented = false
@@ -228,7 +228,7 @@ struct TVAboutPanel: View {
     private var appVersion: String {
         Bundle.main.object(
             forInfoDictionaryKey: "CFBundleShortVersionString"
-        ) as? String ?? "0.2.12"
+        ) as? String ?? "0.2.13"
     }
 }
 

@@ -141,7 +141,7 @@ struct TVAuthorPanel: View {
     }
 
     private var profileSection: some View {
-        HStack(alignment: .top, spacing: 20) {
+        HStack(alignment: .top, spacing: 16) {
             TVRemoteImage(
                 url: profileAvatarURL,
                 loadedAccessibilityIdentifier: "doutv.author.avatar.image"
@@ -156,20 +156,19 @@ struct TVAuthorPanel: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("作者头像")
             .accessibilityIdentifier("doutv.author.avatar.image")
-            .frame(width: 88, height: 88)
+            .frame(width: 76, height: 76)
             .clipShape(Circle())
             .overlay {
                 Circle().stroke(Color.white.opacity(0.8), lineWidth: 2)
             }
             .shadow(color: .black.opacity(0.55), radius: 16, y: 6)
 
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(profileName)
-                            .font(.system(size: TVDesign.heroSize, weight: .bold))
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .font(.system(size: TVDesign.itemTitleSize, weight: .bold))
+                            .lineLimit(1)
                             .accessibilityIdentifier("doutv.author.name")
 
                         if let ip = profile?.ip, !ip.isEmpty {
@@ -193,15 +192,14 @@ struct TVAuthorPanel: View {
             }
         }
         .padding(.horizontal, TVDesign.panelContentInset)
-        .padding(.top, 28)
-        .padding(.bottom, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 32)
     }
 
     private var profileBioSection: some View {
         profileBio
             .padding(.horizontal, TVDesign.panelContentInset)
-            .padding(.top, 18)
-            .padding(.bottom, 18)
+            .padding(.vertical, 10)
     }
 
     @ViewBuilder
@@ -210,8 +208,10 @@ struct TVAuthorPanel: View {
             Text(signature)
                 .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .foregroundStyle(.white.opacity(0.84))
-                .lineLimit(4)
-                .lineSpacing(4)
+                .lineLimit(2)
+                .lineSpacing(2)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("doutv.author.signature")
         } else if profileLoading {
@@ -233,7 +233,7 @@ struct TVAuthorPanel: View {
     }
 
     private var stats: some View {
-        HStack(alignment: .top, spacing: 6) {
+        HStack(alignment: .center, spacing: 12) {
             profileStat(
                 profile.map { FeedFormatting.compactCount($0.likes) }
                     ?? FeedFormatting.compactCount(item.stats.digg),
@@ -243,11 +243,11 @@ struct TVAuthorPanel: View {
             relationStat(.following)
             relationStat(.followers)
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
         .background(
             Color.black.opacity(0.18),
-            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
         )
         .padding(.horizontal, TVDesign.panelContentInset)
         .focusSection()
@@ -288,8 +288,8 @@ struct TVAuthorPanel: View {
             .foregroundStyle(
                 profile?.isFollowing == true ? Color.white : Color.black
             )
-            .padding(.horizontal, 22)
-            .frame(height: 64)
+            .padding(.horizontal, 18)
+            .frame(height: 56)
             .background(
                 profile?.isFollowing == true
                     ? Color.white.opacity(0.1)
@@ -329,8 +329,9 @@ struct TVAuthorPanel: View {
         identifier: String
     ) -> some View {
         profileStatContent(value, label)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier(identifier)
@@ -340,7 +341,7 @@ struct TVAuthorPanel: View {
         _ value: String,
         _ label: String
     ) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(value)
                 .font(.system(size: TVDesign.metricSize, weight: .bold))
                 .lineLimit(1)
@@ -350,6 +351,7 @@ struct TVAuthorPanel: View {
                 .foregroundStyle(TVDesign.secondaryText)
                 .lineLimit(1)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -374,7 +376,7 @@ struct TVAuthorPanel: View {
                                     ? Color.white
                                     : TVDesign.secondaryText
                             )
-                            .frame(maxWidth: .infinity, minHeight: 60)
+                            .frame(maxWidth: .infinity, minHeight: 56)
                             .background(
                                 contentMode == mode
                                     ? Color.white.opacity(0.16)
@@ -391,8 +393,8 @@ struct TVAuthorPanel: View {
                     Color.white.opacity(0.045),
                     in: Capsule()
                 )
+                .frame(width: 260, height: 56)
             }
-            .frame(width: 280, height: 60)
             .buttonStyle(
                 TVFocusedButtonStyle(shape: AnyShape(Capsule()))
             )
@@ -416,8 +418,7 @@ struct TVAuthorPanel: View {
             }
         }
         .padding(.horizontal, TVDesign.panelContentInset)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
+        .padding(.top, 6)
     }
 
     @ViewBuilder
@@ -463,7 +464,11 @@ struct TVAuthorPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVGrid(columns: columns, spacing: 16) {
+                LazyVGrid(
+                    columns: columns,
+                    alignment: .leading,
+                    spacing: TVDesign.controlSpacing
+                ) {
                     ForEach(works) { work in
                         Button {
                             play(work)
@@ -490,6 +495,7 @@ struct TVAuthorPanel: View {
                     }
                 }
                 .padding(.horizontal, TVDesign.panelContentInset)
+                .padding(.top, TVDesign.panelContentInset)
                 .padding(.bottom, TVDesign.panelBottomInset)
 
                 if loading {
@@ -498,6 +504,7 @@ struct TVAuthorPanel: View {
                         .padding(.bottom, 24)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .scrollIndicators(.hidden)
             .focusSection()
         }
@@ -791,7 +798,7 @@ private struct TVAuthorStatButtonBody: View {
 
     var body: some View {
         configuration.label
-            .padding(.vertical, 8)
+            .padding(.horizontal, 8)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(isFocused ? Color.white.opacity(0.14) : Color.clear)

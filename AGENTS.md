@@ -81,8 +81,8 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 1. Inspect the affected views, state owners, and tests before editing.
 2. Put reusable navigation and playback rules in `Packages/DouTVCore` where practical, and add unit tests before or with the SwiftUI integration.
 3. Add or update automated tests for every changed remote mapping, focus transition, panel dismissal, channel switch, and preserved feature.
-4. Build for generic tvOS and run the tvOS simulator unit/UI tests when the runtime is available. Run `DouTVWebKitTests` whenever a request fallback, author-page crawler, Cookie bridge, or private-WebKit integration changes.
-5. Run the macOS JavaScriptCore and live integration suites when the change affects networking, authentication, requests, media, comments, or live discovery.
+4. Build for generic tvOS and run only the unit/UI scopes affected by the change through `scripts/test-tv-scope.sh`. Run `tv-unit` only for cross-module state-owner changes; run the complete simulator regression only for release qualification or changes that span every presentation layer.
+5. Run `DouTVWebKitTests` only when a request fallback, author-page crawler, Cookie bridge, or private-WebKit integration changes. Run macOS JavaScriptCore and live integration suites only when networking, authentication request construction, media discovery, comments transport, or live discovery changes.
 6. Review every item in section 10 of `docs/tvos-design-spec.md`. Record any item that cannot be automated and verify it manually.
 
 Do not report the port complete while the project does not compile, a claimed interaction lacks a test or documented manual verification, or any section 10 conformance item remains unresolved.

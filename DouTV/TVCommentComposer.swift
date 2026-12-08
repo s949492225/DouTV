@@ -31,8 +31,7 @@ struct TVCommentComposer: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.96).ignoresSafeArea()
+        TVModalScaffold(width: 900) {
             VStack(alignment: .leading, spacing: 26) {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
@@ -116,8 +115,6 @@ struct TVCommentComposer: View {
                 }
             }
             .padding(TVDesign.dialogContentInset)
-            .frame(width: 900)
-            .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
         }
         .defaultFocus($focused, .draft)
         .onExitCommand {

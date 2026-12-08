@@ -12,7 +12,6 @@ struct TVProfileScreen: View {
     @State private var relationTarget: RelationTarget?
     @State private var relationAuthorItem: FeedItem?
     @State private var navigationReopenBlockedUntil: TimeInterval = 0
-    @State private var didAutoPresentLogin = false
     @FocusState private var focused: ProfileFocus?
 
     private enum ProfileFocus: Hashable {
@@ -62,6 +61,7 @@ struct TVProfileScreen: View {
                             management
                         }
                     }
+                    .padding(.top, TVDesign.pageSectionSpacing)
                     .padding(.bottom, 24)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -122,11 +122,6 @@ struct TVProfileScreen: View {
                 await model.loadAccountProfile()
                 await model.loadProfileLibraries()
             }
-        }
-        .onAppear {
-            guard !model.isLoggedIn, !didAutoPresentLogin else { return }
-            didAutoPresentLogin = true
-            showLogin = true
         }
         .alert("退出抖音账号？", isPresented: $confirmLogout) {
             Button("退出登录", role: .destructive) {
@@ -247,6 +242,27 @@ struct TVProfileScreen: View {
     }
 
     private var profileHeader: some View {
+        Group {
+            if model.isLoggedIn {
+                profileHeaderContent
+            } else {
+                Button {
+                    showLogin = true
+                } label: {
+                    profileHeaderContent
+                }
+                .buttonStyle(TVProfileHeaderStyle())
+                .focused($focused, equals: .login)
+                .accessibilityLabel("尚未登录，登录抖音")
+                .accessibilityHint("打开扫码登录")
+                .accessibilityIdentifier("profile.login")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("profile.header")
+    }
+
+    private var profileHeaderContent: some View {
         HStack(spacing: 24) {
             TVRemoteImage(
                 url: model.accountProfile?.avatar.flatMap(URL.init(string:))
@@ -265,7 +281,7 @@ struct TVProfileScreen: View {
                         .foregroundStyle(Color.black.opacity(0.78))
                 }
             }
-            .frame(width: 80, height: 80)
+            .frame(width: 76, height: 76)
             .clipShape(Circle())
             .overlay {
                 Circle().stroke(Color.white.opacity(0.18), lineWidth: 1)
@@ -278,22 +294,6 @@ struct TVProfileScreen: View {
                 Text(profileSubtitle)
                     .font(.system(size: TVDesign.bodySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
-
-                if !model.isLoggedIn {
-                    Button {
-                        showLogin = true
-                    } label: {
-                        Label("登录抖音", systemImage: "qrcode")
-                            .font(.system(size: TVDesign.bodySize, weight: .semibold))
-                            .padding(.horizontal, 18)
-                            .frame(minHeight: 54)
-                    }
-                    .buttonStyle(TVProfileActionStyle())
-                    .focused($focused, equals: .login)
-                    .accessibilityHint("打开扫码登录")
-                    .accessibilityIdentifier("profile.login")
-                    .padding(.top, 4)
-                }
 
                 if model.isLoggedIn, let profile = model.accountProfile {
                     HStack(spacing: 12) {
@@ -312,9 +312,13 @@ struct TVProfileScreen: View {
                 }
             }
             Spacer()
+            if !model.isLoggedIn {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                    .foregroundStyle(TVDesign.secondaryText)
+                    .accessibilityHidden(true)
+            }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("profile.header")
     }
 
     private var profileTitle: String {
@@ -352,7 +356,7 @@ struct TVProfileScreen: View {
 
     private var profileSubtitle: String {
         guard model.isLoggedIn else {
-            return "登录后可点赞、收藏和发表评论"
+            return "点击登录抖音"
         }
         guard let profile = model.accountProfile else {
             return "正在从网络更新账号资料"
@@ -383,7 +387,7 @@ struct TVProfileScreen: View {
                                 endPoint: .bottomTrailing
                             )
                         }
-                        .frame(width: 960, height: 420)
+                        .frame(width: 880, height: 360)
                         .clipped()
 
                         LinearGradient(
@@ -410,7 +414,7 @@ struct TVProfileScreen: View {
                         }
                         .padding(34)
                     }
-                    .frame(width: 960, height: 420)
+                    .frame(width: 880, height: 360)
                     .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 }
                 .buttonStyle(TVProfileCardStyle())
@@ -450,14 +454,11 @@ struct TVProfileScreen: View {
             }
 
             if !model.isLoggedIn {
-                Button {
-                    showLogin = true
-                } label: {
-                    Label("登录后查看\(kind.title)", systemImage: kind.symbol)
-                }
-                .buttonStyle(TVProfileActionStyle())
-                .focused($focused, equals: .libraryAction(kind))
-                .accessibilityIdentifier("profile.library.login.\(kind.rawValue)")
+                Label("登录后显示\(kind.title)", systemImage: kind.symbol)
+                    .font(.system(size: TVDesign.bodySize, weight: .medium))
+                    .foregroundStyle(TVDesign.secondaryText)
+                    .frame(minHeight: 60)
+                    .accessibilityHidden(true)
             } else if items.isEmpty, model.isLibraryLoading(kind) {
                 HStack(spacing: 14) {
                     ProgressView().controlSize(.small)
@@ -510,7 +511,7 @@ struct TVProfileScreen: View {
                                     Text("加载更多")
                                         .font(.system(size: TVDesign.bodySize, weight: .semibold))
                                 }
-                                .frame(width: 220, height: 330)
+                                .frame(width: 220, height: 300)
                                 .background(
                                     Color.white.opacity(0.06),
                                     in: RoundedRectangle(
@@ -600,7 +601,7 @@ struct TVProfileScreen: View {
             }
             .padding(16)
         }
-        .frame(width: 250, height: 330)
+        .frame(width: 230, height: 300)
         .clipShape(
             RoundedRectangle(
                 cornerRadius: TVDesign.cardCornerRadius,
@@ -736,6 +737,46 @@ struct TVProfileScreen: View {
     }
 }
 
+private struct TVProfileHeaderStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVProfileHeaderBody(configuration: configuration)
+    }
+}
+
+private struct TVProfileHeaderBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .padding(12)
+            .background(
+                isFocused ? Color.white.opacity(0.08) : Color.clear,
+                in: RoundedRectangle(
+                    cornerRadius: TVDesign.innerControlCornerRadius,
+                    style: .continuous
+                )
+            )
+            .overlay {
+                RoundedRectangle(
+                    cornerRadius: TVDesign.innerControlCornerRadius,
+                    style: .continuous
+                )
+                .stroke(
+                    isFocused ? Color.white.opacity(0.9) : Color.clear,
+                    lineWidth: 2
+                )
+            }
+            .scaleEffect(isFocused ? 1.01 : 1, anchor: .leading)
+            .shadow(
+                color: isFocused ? .white.opacity(0.16) : .clear,
+                radius: 12
+            )
+            .animation(.easeOut(duration: 0.14), value: isFocused)
+            .opacity(configuration.isPressed ? 0.84 : 1)
+    }
+}
+
 private struct TVProfileActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         TVProfileActionBody(configuration: configuration)
@@ -750,7 +791,7 @@ private struct TVProfileActionBody: View {
         configuration.label
             .font(.system(size: TVDesign.bodySize, weight: .semibold))
             .padding(.horizontal, 24)
-            .frame(minHeight: 70)
+            .frame(minHeight: 64)
             .background(
                 isFocused ? Color.white.opacity(0.22) : Color.white.opacity(0.08),
                 in: Capsule()

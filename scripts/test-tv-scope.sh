@@ -1,0 +1,189 @@
+#!/bin/zsh
+
+set -euo pipefail
+
+root_dir="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root_dir"
+
+usage() {
+    cat <<'EOF'
+Usage: scripts/test-tv-scope.sh <scope>
+
+Scopes:
+  core-author         Author works pager
+  core-focus          Focus routing and formatting
+  core-pages          Relations and feed pagination
+  core-player         Playback and presentation state
+  core-all            All DouTVCore tests
+  tv-author-unit      Author model and restore behavior
+  tv-author-panel-ui  Author page geometry and two-row work grid
+  tv-author-ui        Author panel, relations, and inline playback
+  tv-profile-guest-ui Signed-out profile login entry and continue watching
+  tv-profile-ui       Signed-out, signed-in, and relation profile flows
+  tv-feed-ui          Feed remote, menus, seeking, and action rail
+  tv-shared-panel-ui  Comments and live-chat trailing panel geometry
+  tv-live-ui          Live browser, player, footer, and chat
+  tv-dialog-ui        Shared frosted dialog shell
+  tv-modal-ui         Login, comments, settings, and About presentations
+  tv-login-ui         Login-specific UI flow
+  tv-unit             All tvOS unit tests, excluding UI tests
+  all                 Complete unit and UI regression (release-only)
+
+Set DOUTV_TEST_DESTINATION to override automatic tvOS simulator selection.
+EOF
+}
+
+resolve_destination() {
+    if [[ -n "${DOUTV_TEST_DESTINATION:-}" ]]; then
+        print -r -- "$DOUTV_TEST_DESTINATION"
+        return
+    fi
+
+    python3 - <<'PY'
+import json
+import subprocess
+
+payload = json.loads(subprocess.check_output([
+    "xcrun", "simctl", "list", "devices", "available", "-j"
+]))
+devices = [
+    device
+    for runtime, runtime_devices in payload["devices"].items()
+    if ".tvOS-" in runtime
+    for device in runtime_devices
+    if device.get("isAvailable")
+]
+devices.sort(key=lambda device: device["name"], reverse=True)
+if not devices:
+    raise SystemExit("No available tvOS simulator found")
+print(f"platform=tvOS Simulator,id={devices[0]['udid']}")
+PY
+}
+
+run_core_tests() {
+    swift test --package-path Packages/DouTVCore "$@"
+}
+
+run_tv_tests() {
+    local destination
+    destination="$(resolve_destination)"
+    local -a only_testing
+    only_testing=()
+    for identifier in "$@"; do
+        only_testing+=("-only-testing:$identifier")
+    done
+
+    xcodebuild \
+        -project DouTV.xcodeproj \
+        -scheme DouTV \
+        -configuration Debug \
+        -destination "$destination" \
+        "${only_testing[@]}" \
+        test
+}
+
+scope="${1:-}"
+
+case "$scope" in
+    core-author)
+        run_core_tests --filter AuthorWorksPagerTests
+        ;;
+    core-focus)
+        run_core_tests --filter FocusAndFormattingTests
+        ;;
+    core-pages)
+        run_core_tests --filter FeedSequencerTests
+        run_core_tests --filter RelationModelsTests
+        ;;
+    core-player)
+        run_core_tests --filter PlayerStateTests
+        run_core_tests --filter TVPresentationStackTests
+        ;;
+    core-all)
+        run_core_tests
+        ;;
+    tv-author-unit)
+        run_tv_tests \
+            "DouTVTests/FeedViewModelTests/testFixtureAuthorWorksArePlayableAndUnique" \
+            "DouTVTests/FeedViewModelTests/testAuthorPlaybackRestoresUnderlyingFeed"
+        ;;
+    tv-author-panel-ui)
+        run_tv_tests \
+            "DouTVUITests/DouTVUITests/testAuthorPanelUsesWorkGridAndMenuReturnsToVideo"
+        ;;
+    tv-author-ui)
+        run_tv_tests \
+            "DouTVUITests/DouTVUITests/testAuthorPanelUsesWorkGridAndMenuReturnsToVideo" \
+            "DouTVUITests/DouTVUITests/testAuthorRelationsAndRelatedVideosStayInsidePanel" \
+            "DouTVUITests/DouTVUITests/testAuthorWorkPlaysInlineAndMenuRestoresUnderlyingVideo"
+        ;;
+    tv-profile-guest-ui)
+        run_tv_tests \
+            "DouTVUITests/DouTVUITests/testUnauthenticatedProfileHeaderIsTheOnlyLoginEntry" \
+            "DouTVUITests/DouTVUITests/testProfileContinueReturnsToThePlayingFeed"
+        ;;
+    tv-profile-ui)
+        run_tv_tests \
+            "DouTVUITests/DouTVUITests/testUnauthenticatedProfileHeaderIsTheOnlyLoginEntry" \
+            "DouTVUITests/DouTVUITests/testProfileContinueReturnsToThePlayingFeed" \
+            "DouTVUITests/DouTVUITests/testAuthenticatedProfileExposesNetworkLibraryAndUtilityPanels" \
+            "DouTVUITests/DouTVUITests/testAuthenticatedSidebarShowsAccountAvatarAndNickname" \
+            "DouTVUITests/DouTVUITests/testProfileFollowersPanelClosesWithMenuBeforeNavigation" \
+            "DouTVUITests/DouTVUITests/testEmptyRelationsPanelFocusesRetryAndClosesWithMenu"
+        ;;
+    tv-feed-ui)
+        run_tv_tests \
+            "DouTVUITests/DouTVUITests/testDefaultFeedExposesSidebarContentAndActions" \
+            "DouTVUITests/DouTVUITests/testActiveFeedIsImmersiveFullScreen" \
+            "DouTVUITests/DouTVUITests/testVerticalDirectionsSwitchVideos" \
+            "DouTVUITests/DouTVUITests/testVerticalPagingStillWorksWhenControlsAreHidden" \
+            "DouTVUITests/DouTVUITests/testHorizontalSeekKeepsCurrentVideo" \
+            "DouTVUITests/DouTVUITests/testVideoSelectOpensActionRailWithoutChangingPlayback" \
+            "DouTVUITests/DouTVUITests/testActionRailOwnsDirectionsAndReturnsToVideo" \
+            "DouTVUITests/DouTVUITests/testLongHorizontalPressDoesNotChangeFocusOrVideo"
+        ;;
+    tv-shared-panel-ui)
+        run_tv_tests \
+            "DouTVUITests/DouTVUITests/testCommentsUseFocusableTVPanel" \
+            "DouTVUITests/DouTVUITests/testLiveBrowserPlayerAndContentFooterUseSeparateFocus"
+        ;;
+    tv-live-ui)
+        run_tv_tests \
+            "DouTVUITests/DouTVUITests/testLiveBrowserPlayerAndContentFooterUseSeparateFocus"
+        ;;
+    tv-dialog-ui)
+        run_tv_tests \
+            "DouTVUITests/DouTVUITests/testAboutPanelClosesWithMenuAndRestoresSidebarFocus" \
+            "DouTVUITests/DouTVUITests/testPlaybackSettingsLiveInSidebar" \
+            "DouTVUITests/DouTVUITests/testLoginShowsPhoneScannableQRCode"
+        ;;
+    tv-modal-ui)
+        run_tv_tests \
+            "DouTVUITests/DouTVUITests/testAboutPanelClosesWithMenuAndRestoresSidebarFocus" \
+            "DouTVUITests/DouTVUITests/testPlaybackSettingsLiveInSidebar" \
+            "DouTVUITests/DouTVUITests/testCommentsUseFocusableTVPanel" \
+            "DouTVUITests/DouTVUITests/testCommentRepliesUseNestedMenuLayerWithoutVisibleBackButton" \
+            "DouTVUITests/DouTVUITests/testSearchFieldOpensShadowKeyboardComposer"
+        ;;
+    tv-login-ui)
+        run_tv_tests \
+            "DouTVUITests/DouTVUITests/testLoginShowsPhoneScannableQRCode" \
+            "DouTVUITests/DouTVUITests/testLoginSuccessShowsAccountAvatarAndNickname" \
+            "DouTVUITests/DouTVUITests/testUnauthenticatedProfileHeaderIsTheOnlyLoginEntry"
+        ;;
+    tv-unit)
+        run_tv_tests "DouTVTests"
+        ;;
+    all)
+        run_core_tests
+        run_tv_tests "DouTVTests" "DouTVUITests"
+        ;;
+    ""|-h|--help)
+        usage
+        ;;
+    *)
+        print -u2 -- "Unknown test scope: $scope"
+        usage >&2
+        exit 2
+        ;;
+esac

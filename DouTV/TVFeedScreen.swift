@@ -526,13 +526,12 @@ struct TVFeedScreen: View {
 
     private var playbackNavigationButton: some View {
         Button(action: onShowNavigation) {
-            Label("菜单", systemImage: "line.3.horizontal")
+            Image(systemName: "line.3.horizontal")
                 .font(.system(size: TVDesign.bodySize, weight: .semibold))
-                .padding(.horizontal, 18)
-                .frame(minHeight: 60)
-                .background(.ultraThinMaterial, in: Capsule())
+                .frame(width: 60, height: 60)
+                .background(.ultraThinMaterial, in: Circle())
                 .overlay {
-                    Capsule().stroke(
+                    Circle().stroke(
                         Color.white.opacity(TVDesign.glassBorderOpacity),
                         lineWidth: 1
                     )
@@ -540,7 +539,7 @@ struct TVFeedScreen: View {
         }
         .buttonStyle(
             TVFocusedButtonStyle(
-                shape: AnyShape(Capsule()),
+                shape: AnyShape(Circle()),
                 scaleAnchor: .topLeading
             )
         )
