@@ -59,8 +59,8 @@ enum TVDesign {
     static let actionRailTargetHeight: CGFloat = 96
     static let glassBorderOpacity: Double = 0.09
     static let glassHighlightOpacity: Double = 0.055
-    static let modalBackdropOpacity: Double = 0.22
-    static let modalGlassOpacity: Double = 0.88
+    static let modalBackdropOpacity: Double = 0.30
+    static let modalSmokeOpacity: Double = 0.24
 
     static var floatingPageShape: AnyShape {
         AnyShape(
@@ -246,12 +246,19 @@ struct TVModalScaffold<Content: View>: View {
                 .fill(
                     reduceTransparency
                         ? AnyShapeStyle(TVDesign.panel.opacity(0.98))
-                        : AnyShapeStyle(.ultraThinMaterial)
+                        : AnyShapeStyle(.regularMaterial)
                 )
                 .ignoresSafeArea()
-                .opacity(
-                    reduceTransparency ? 1 : TVDesign.modalGlassOpacity
-                )
+
+            if !reduceTransparency {
+                Rectangle()
+                    .fill(
+                        TVDesign.panel.opacity(
+                            TVDesign.modalSmokeOpacity
+                        )
+                    )
+                    .ignoresSafeArea()
+            }
 
             content()
                 .padding(TVDesign.dialogContentInset)

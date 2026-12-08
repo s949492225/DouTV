@@ -122,7 +122,7 @@ All user-readable TV text is at least 21 pt for secondary copy, 25 pt for body c
 
 **Applied:** Search, Profile, and Live Browser use `TVPageGlassScaffold` with 60 pt outer clearance and `ultraThinMaterial`. Settings, About, login, and input dialogs no longer use tvOS `.sheet`; they present as in-app full-screen frosted work surfaces, which removes the system card border from the outer edge. All custom button styles disable the system focus effect and draw their own inset outline over the complete padded target. Profile following/follower targets are now at least 180 x 64 pt, and adjacent targets keep 16 pt spacing. The signed-in sidebar nickname is reduced to the 21 pt secondary tier so identity remains legible without competing with the navigation labels.
 
-The full-screen dialog material is intentionally more opaque than a playback HUD: approximately 88% regular material over a 22% darkening layer. This keeps video context visible through the glass while preserving television-distance text contrast; a near-clear variant made dense settings and comment forms harder to read and was rejected.
+The full-screen dialog material is intentionally more opaque than a playback HUD. `materials.md > Liquid Glass` recommends the regular variant when a surface contains significant text or its background could hurt legibility, so the shared scaffold now uses `.regularMaterial` directly, followed by a 30% black backdrop and a 24% neutral smoke layer. This keeps only a subdued trace of video context visible while preserving television-distance text contrast; the former near-clear and ultra-thin treatments made dense settings and comment forms harder to read and were rejected.
 
 ### High: the play/pause semantic lacked direct state feedback
 
