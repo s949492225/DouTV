@@ -563,6 +563,88 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testAdvanceDoesNotRevealHiddenPlaybackChrome() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        let firstID = model.current?.id
+        model.dismissControls()
+
+        model.advance(.next)
+
+        XCTAssertNotEqual(model.current?.id, firstID)
+        XCTAssertFalse(model.controlsVisible)
+    }
+
+    @MainActor
+    func testAdjacentPlaybackIsPreparedAndReused() {
+        let playback = PlaybackController()
+        let firstURL = URL(fileURLWithPath: "/tmp/doutv-preload-first.mp4")
+        let secondURL = URL(fileURLWithPath: "/tmp/doutv-preload-second.mp4")
+        let thirdURL = URL(fileURLWithPath: "/tmp/doutv-preload-third.mp4")
+        let first = FeedItem(
+            id: "preload-first",
+            desc: "First",
+            width: 1_080,
+            height: 1_920,
+            duration: 10,
+            author: FeedAuthor(name: "Fixture")
+        )
+        let second = FeedItem(
+            id: "preload-second",
+            desc: "Second",
+            width: 1_080,
+            height: 1_920,
+            duration: 10,
+            author: FeedAuthor(name: "Fixture")
+        )
+        let third = FeedItem(
+            id: "preload-third",
+            desc: "Third",
+            width: 1_080,
+            height: 1_920,
+            duration: 10,
+            author: FeedAuthor(name: "Fixture")
+        )
+
+        playback.load(
+            first,
+            playbackURL: firstURL,
+            autoplay: false,
+            upcoming: PlaybackSource(
+                itemID: second.id,
+                url: secondURL
+            )
+        )
+        XCTAssertEqual(
+            playback.preparedPlaybackItemIDs,
+            Set([second.id])
+        )
+
+        playback.load(
+            second,
+            playbackURL: secondURL,
+            autoplay: false,
+            reusePreparedItem: true
+        )
+        XCTAssertEqual(
+            playback.preparedPlaybackItemIDs,
+            Set([first.id])
+        )
+
+        playback.load(
+            third,
+            playbackURL: thirdURL,
+            autoplay: false
+        )
+        XCTAssertEqual(
+            playback.preparedPlaybackItemIDs,
+            Set([second.id])
+        )
+        XCTAssertLessThanOrEqual(playback.preparedPlaybackItemIDs.count, 2)
+        playback.pause()
+    }
+
+    @MainActor
     func testFixtureRefreshPublishesInProgressState() async {
         let model = FeedViewModel(usesFixture: true)
         await model.start()

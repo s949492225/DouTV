@@ -96,7 +96,7 @@ Apple 文档：
 - 所有 WebKit 只读请求通过单租约队列串行执行，禁止并发覆盖页面 URL、Cookie 或 `window.__doutvWebKitResult`。
 - 请求页保持温热 120 秒，避免短时间连续打开评论、搜索、作者或相关推荐时反复冷启动安全 SDK；暂停销毁前额外保留 500 ms，避开私有 WebKit 的 navigation-transition 断言。
 - crawler 页面禁用图片资源；每次脚本执行完成后清空 `window.__doutvWebKitResult`，避免保留上一页完整 JSON。
-- `URLCache` 限制为 64 MB 内存 / 256 MB 磁盘；普通视频预缓冲 12 秒，直播预缓冲 8 秒。
+- `URLCache` 限制为 64 MB 内存 / 256 MB 磁盘；短视频仅保留当前、下一条和刚看过的上一条共最多三个播放器，相邻条目使用 12 秒预缓冲，直播预缓冲 8 秒；离开相邻窗口立即释放。
 - 直播聊天只保留最近 200 条。作品、搜索和 feed 仅保留轻量元数据，封面由 `LazyVGrid`/`AsyncImage` 按可见区域加载。
 - tvOS 27.2 模拟器完整登录态链路（作者两页、推荐、评论、搜索、直播）采样峰值约 479 MB；测试同时验证 crawler 主动释放后不再持有页面。
 

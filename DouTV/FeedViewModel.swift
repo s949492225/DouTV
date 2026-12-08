@@ -411,9 +411,13 @@ final class FeedViewModel: ObservableObject {
             return
         }
         sequence = next
-        loadPlayback(item)
+        loadPlayback(
+            item,
+            revealingControls: false,
+            reusePreparedItem: true,
+            restartPreparedItem: direction == .previous
+        )
         persistLikeState()
-        revealControls()
         rememberFeedStartupSnapshot()
         guard authorPlaybackContext == nil else { return }
         Task {
@@ -2264,20 +2268,49 @@ final class FeedViewModel: ObservableObject {
         if (item.isCollect ?? 0) == 1 { collected.insert(item.id) }
     }
 
-    private func loadPlayback(_ item: FeedItem) {
+    private func loadPlayback(
+        _ item: FeedItem,
+        revealingControls: Bool = true,
+        reusePreparedItem: Bool = false,
+        restartPreparedItem: Bool = false
+    ) {
+        let sourceURL = item.playbackURL(
+            maxResolution: videoQuality.maxResolution
+        )
+        let upcoming = upcomingPlaybackSource()
         playback.load(
             item,
-            playbackURL: item.playbackURL(
-                maxResolution: videoQuality.maxResolution
-            )
+            playbackURL: sourceURL,
+            upcoming: upcoming,
+            reusePreparedItem: reusePreparedItem,
+            restartPreparedItem: restartPreparedItem
         )
         playback.setMuted(isMuted)
         playback.setRate(playbackRate)
-        playerState.playingDidChange(playbackRate > 0)
+        playerState.playingDidChange(
+            playbackRate > 0,
+            revealingControls: revealingControls
+        )
         revealFixturePlaybackStatusIfNeeded()
         Task {
             await client.reportWatch(item)
         }
+    }
+
+    private func upcomingPlaybackSource() -> PlaybackSource? {
+        guard
+            let index = sequence.currentIndex,
+            sequence.items.indices.contains(index + 1)
+        else {
+            return nil
+        }
+        let item = sequence.items[index + 1]
+        guard let url = item.playbackURL(
+            maxResolution: videoQuality.maxResolution
+        ) else {
+            return nil
+        }
+        return PlaybackSource(itemID: item.id, url: url)
     }
 
     private func preferredFeedItems(_ items: [FeedItem]) -> [FeedItem] {

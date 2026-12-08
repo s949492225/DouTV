@@ -187,6 +187,7 @@ The progress track is 8 pt high and 10 pt focused, with 16 pt separation from st
 
 - Content remains full-screen and visually dominant.
 - Direction semantics are separated with an explicit video state and button state.
+- Adjacent short videos are prepared behind the active one and handed to the visible player layer without reopening transport or action chrome.
 - Current live channel is marked, and the footer preserves playback while switching.
 - Loading, buffering, playback failure, and retry states provide feedback in context.
 - Side panels do not resize or pause the video in the comment flow, and compact live chat remains separate from the player image.

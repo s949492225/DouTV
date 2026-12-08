@@ -380,6 +380,9 @@ struct TVRootView: View {
 
     private func showNavigation() {
         guard !navigationVisible, !suppressNavigationReopen else { return }
+        // The sidebar is a higher presentation layer. Playback chrome must
+        // disappear before focus moves instead of remaining behind the panel.
+        model.dismissControls()
         withAnimation(.easeInOut(duration: 0.2)) {
             navigationVisible = true
         }

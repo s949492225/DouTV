@@ -20,9 +20,14 @@ public struct PlayerState: Equatable, Sendable {
 
     public init() {}
 
-    public mutating func playingDidChange(_ isPlaying: Bool) {
+    public mutating func playingDidChange(
+        _ isPlaying: Bool,
+        revealingControls: Bool = true
+    ) {
         self.isPlaying = isPlaying
-        controlsVisible = true
+        if revealingControls {
+            controlsVisible = true
+        }
     }
 
     public mutating func apply(_ command: PlayerCommand) {
@@ -39,7 +44,7 @@ public struct PlayerState: Equatable, Sendable {
         case .hideControls:
             if isPlaying { controlsVisible = false }
         case .next, .previous:
-            controlsVisible = true
+            break
         case .openComments:
             controlsVisible = true
         case .dismiss:

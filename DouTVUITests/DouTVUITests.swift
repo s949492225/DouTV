@@ -1007,32 +1007,95 @@ final class DouTVUITests: XCTestCase {
     @MainActor
     func testVerticalDirectionsSwitchVideos() {
         enterVideo()
-        let title = app.staticTexts["doutv.title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 8))
-        XCTAssertTrue(title.label.contains("城市的夜色"))
+        let playback = app.buttons["doutv.playback"]
+        XCTAssertTrue(
+            waitUntilValueContains(
+                playback,
+                "城市的夜色",
+                timeout: 8
+            )
+        )
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.progress"]
+                .waitForNonExistence(timeout: 5)
+        )
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
 
         press(.down)
         pause()
-        XCTAssertTrue(app.staticTexts["doutv.title"].label.contains("海岸线"))
+        XCTAssertTrue(
+            waitUntilValueContains(playback, "海岸线", timeout: 3)
+        )
+        XCTAssertTrue(playback.hasFocus)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.progress"].exists
+        )
+        XCTAssertFalse(app.buttons["doutv.action.author"].exists)
 
         press(.up)
         pause()
-        XCTAssertTrue(app.staticTexts["doutv.title"].label.contains("城市的夜色"))
+        XCTAssertTrue(
+            waitUntilValueContains(playback, "城市的夜色", timeout: 3)
+        )
         XCTAssertTrue(app.buttons["doutv.playback"].hasFocus)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.progress"].exists
+        )
+        XCTAssertFalse(app.buttons["doutv.action.author"].exists)
     }
 
     @MainActor
     func testVerticalPagingStillWorksWhenControlsAreHidden() {
         enterVideo()
         XCTAssertTrue(app.staticTexts["doutv.title"].waitForNonExistence(timeout: 8))
+        let playback = app.buttons["doutv.playback"]
 
         press(.down)
         pause()
-        XCTAssertTrue(app.staticTexts["doutv.title"].label.contains("海岸线"))
+        XCTAssertTrue(
+            waitUntilValueContains(playback, "海岸线", timeout: 3)
+        )
+        XCTAssertTrue(playback.hasFocus)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.progress"].exists
+        )
+        XCTAssertFalse(app.buttons["doutv.action.author"].exists)
 
         press(.up)
         pause()
-        XCTAssertTrue(app.staticTexts["doutv.title"].label.contains("城市的夜色"))
+        XCTAssertTrue(
+            waitUntilValueContains(playback, "城市的夜色", timeout: 3)
+        )
+    }
+
+    @MainActor
+    func testOpeningSidebarKeepsPlaybackChromeHidden() {
+        enterVideo()
+        let playback = app.buttons["doutv.playback"]
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.progress"]
+                .waitForNonExistence(timeout: 5)
+        )
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+        pause(0.6)
+
+        press(.menu)
+        pause(0.6)
+
+        XCTAssertTrue(
+            app.buttons["doutv.navigation.搜索"]
+                .waitForExistence(timeout: 5)
+        )
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.progress"]
+                .waitForNonExistence(timeout: 5)
+        )
+        XCTAssertTrue(
+            app.buttons["doutv.action.author"]
+                .waitForNonExistence(timeout: 5)
+        )
+        attach("sidebar-without-playback-chrome")
     }
 
     @MainActor
@@ -2197,6 +2260,22 @@ final class DouTVUITests: XCTestCase {
     ) -> Bool {
         let expectation = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label == %@", label),
+            object: element
+        )
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+    }
+
+    @MainActor
+    private func waitUntilValueContains(
+        _ element: XCUIElement,
+        _ text: String,
+        timeout: TimeInterval
+    ) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(
+                format: "value CONTAINS[c] %@",
+                text
+            ),
             object: element
         )
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed

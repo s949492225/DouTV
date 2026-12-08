@@ -537,7 +537,14 @@ struct TVFeedScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .accessibilityLabel("短视频画面")
-        .accessibilityValue(model.isPlaying ? "播放中" : "已暂停")
+        .accessibilityValue(
+            [
+                model.current?.desc,
+                model.isPlaying ? "播放中" : "已暂停"
+            ]
+            .compactMap { $0 }
+            .joined(separator: "，")
+        )
         .accessibilityHint(playbackAccessibilityHint)
         .accessibilityIdentifier("doutv.playback")
     }

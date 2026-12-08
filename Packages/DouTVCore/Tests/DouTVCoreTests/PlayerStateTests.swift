@@ -36,6 +36,28 @@ final class PlayerStateTests: XCTestCase {
         XCTAssertTrue(state.controlsVisible)
     }
 
+    func testPagingPreservesHiddenPlaybackControls() {
+        var state = PlayerState()
+        state.dismissControls()
+        state.playingDidChange(true, revealingControls: false)
+
+        state.apply(.next)
+        XCTAssertFalse(state.controlsVisible)
+
+        state.apply(.previous)
+        XCTAssertFalse(state.controlsVisible)
+    }
+
+    func testPlaybackReloadCanPreserveHiddenControls() {
+        var state = PlayerState()
+        state.dismissControls()
+
+        state.playingDidChange(true, revealingControls: false)
+
+        XCTAssertTrue(state.isPlaying)
+        XCTAssertFalse(state.controlsVisible)
+    }
+
     func testMenuDismissesVisibleControls() {
         var state = PlayerState()
         state.apply(.dismiss)

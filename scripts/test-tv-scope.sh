@@ -21,6 +21,7 @@ Scopes:
   tv-profile-guest-ui Signed-out profile login entry and continue watching
   tv-profile-ui       Signed-out, signed-in, and relation profile flows
   tv-feed-ui          Feed remote, menus, seeking, and action rail
+  tv-feed-chrome-ui   Feed paging, sidebar, and playback-chrome visibility
   tv-search-ui        Search page layout, keyboard flow, and hot results
   tv-shared-panel-ui  Comments and live-chat trailing panel geometry
   tv-live-ui          Live browser, player, footer, and chat
@@ -148,6 +149,14 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback" \
             "DouTVUITests/DouTVUITests/testProgressAndActionRailOwnDirectionsWithoutPaging" \
             "DouTVUITests/DouTVUITests/testLongHorizontalPressDoesNotChangeFocusOrVideo"
+        ;;
+    tv-feed-chrome-ui)
+        run_tv_tests \
+            "DouTVTests/FeedViewModelTests/testAdvanceDoesNotRevealHiddenPlaybackChrome" \
+            "DouTVTests/FeedViewModelTests/testAdjacentPlaybackIsPreparedAndReused" \
+            "DouTVUITests/DouTVUITests/testVerticalDirectionsSwitchVideos" \
+            "DouTVUITests/DouTVUITests/testVerticalPagingStillWorksWhenControlsAreHidden" \
+            "DouTVUITests/DouTVUITests/testOpeningSidebarKeepsPlaybackChromeHidden"
         ;;
     tv-shared-panel-ui)
         run_tv_tests \

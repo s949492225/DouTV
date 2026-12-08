@@ -3,9 +3,14 @@ import Combine
 import DouTVCore
 import Foundation
 
+struct PlaybackSource: Equatable {
+    let itemID: String
+    let url: URL
+}
+
 @MainActor
 final class PlaybackController: ObservableObject {
-    let player = AVPlayer()
+    @Published private(set) var player = AVPlayer()
 
     @Published private(set) var isPlaying = false
     @Published private(set) var currentTime: Double = 0
@@ -17,14 +22,15 @@ final class PlaybackController: ObservableObject {
 
     var onEnded: (() -> Void)?
 
-    private var timeObserver: Any?
+    private var activeTimeObserver: Any?
+    private var activePlayerTimeControlObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
     private var loadedItemID: String?
     private var itemStatusObservation: NSKeyValueObservation?
-    private var playerTimeControlObservation: NSKeyValueObservation?
     private var loadedFeedItem: FeedItem?
     private var loadedPlaybackURL: URL?
     private var loadedLiveRoom: DouyinLiveRoom?
+    private var preparedPlayers: [String: PreparedPlayback] = [:]
     private var holdRestoreRate: Float?
     private var holdWasPlaying = false
     private var reverseHoldTask: Task<Void, Never>?
@@ -32,52 +38,43 @@ final class PlaybackController: ObservableObject {
     private var fixturePlaybackFailure = false
     private var loadStartedAt: TimeInterval?
 
+    private struct PreparedPlayback {
+        let source: PlaybackSource
+        let player: AVPlayer
+        var observation: NSKeyValueObservation?
+    }
+
+    var preparedPlaybackItemIDs: Set<String> {
+        Set(preparedPlayers.keys)
+    }
+
     init() {
         player.actionAtItemEnd = .pause
         player.automaticallyWaitsToMinimizeStalling = true
-        playerTimeControlObservation = player.observe(
-            \.timeControlStatus,
-            options: [.initial, .new]
-        ) { [weak self] _, _ in
-            Task { @MainActor [weak self] in
-                self?.updateBufferingState()
-            }
-        }
-        timeObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
-            queue: .main
-        ) { [weak self] time in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                let seconds = time.seconds
-                if seconds.isFinite {
-                    self.currentTime = max(0, seconds)
-                }
-                let itemDuration = self.player.currentItem?.duration.seconds ?? 0
-                if itemDuration.isFinite, itemDuration > 0 {
-                    self.duration = itemDuration
-                }
-                self.updateLiveEdge(currentTime: self.currentTime)
-                self.isPlaying = self.player.rate > 0
-            }
-        }
     }
 
-    deinit {
-        if let timeObserver {
-            player.removeTimeObserver(timeObserver)
+    isolated deinit {
+        if let activeTimeObserver {
+            player.removeTimeObserver(activeTimeObserver)
         }
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
         }
-        playerTimeControlObservation?.invalidate()
+        activePlayerTimeControlObservation?.invalidate()
+        itemStatusObservation?.invalidate()
     }
 
     func load(
         _ item: FeedItem,
         playbackURL: URL? = nil,
-        autoplay: Bool = true
+        autoplay: Bool = true,
+        upcoming: PlaybackSource? = nil,
+        reusePreparedItem: Bool = false,
+        restartPreparedItem: Bool = false
     ) {
+        let outgoingVideo = currentVideoItem()
+        detachActivePlayerObservers()
+        player.pause()
         loadedItemID = item.id
         loadedFeedItem = item
         loadedPlaybackURL = playbackURL ?? item.playbackURL
@@ -93,41 +90,53 @@ final class PlaybackController: ObservableObject {
         loadStartedAt = ProcessInfo.processInfo.systemUptime
 
         guard let url = loadedPlaybackURL else {
-            player.replaceCurrentItem(with: nil)
+            replaceActivePlayer(with: AVPlayer())
             isPlaying = false
             loadStartedAt = nil
+            clearPreparedPlayers()
+            outgoingVideo?.player.replaceCurrentItem(with: nil)
             return
         }
+        let source = PlaybackSource(itemID: item.id, url: url)
         if url.host == "example.invalid" {
-            player.replaceCurrentItem(with: nil)
+            replaceActivePlayer(with: AVPlayer())
             isPlaying = autoplay
             loadStartedAt = nil
+            clearPreparedPlayers()
+            outgoingVideo?.player.replaceCurrentItem(with: nil)
             return
         }
 
-        if let endObserver {
-            NotificationCenter.default.removeObserver(endObserver)
+        let prepared = reusePreparedItem
+            ? takePreparedPlayer(matching: source)
+            : nil
+        if !reusePreparedItem {
+            discardPreparedPlayer(forItemID: source.itemID)
         }
-        let asset = AVURLAsset(
-            url: url,
-            options: ["AVURLAssetHTTPHeaderFieldsKey": Self.mediaHeaders]
+        if let outgoingVideo, outgoingVideo.source != source {
+            retainForFastReturn(outgoingVideo)
+        } else {
+            outgoingVideo?.player.replaceCurrentItem(with: nil)
+        }
+
+        let activePlayer = prepared ?? makeVideoPlayer(
+            source: source,
+            preferredForwardBufferDuration: 0,
+            muted: false
         )
-        let playerItem = AVPlayerItem(asset: asset)
-        // Match the replicated app's first-frame priority: let AVPlayer use
-        // its automatic low-latency target until the item is ready, then
-        // extend the forward buffer for uninterrupted short-video playback.
-        playerItem.preferredForwardBufferDuration = 0
-        observeStatus(of: playerItem)
-        player.replaceCurrentItem(with: playerItem)
-        endObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: playerItem,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.isPlaying = false
-                self?.onEnded?()
-            }
+        replaceActivePlayer(with: activePlayer)
+        observeStatus(of: activePlayer)
+        installEndObserver(for: activePlayer)
+        prefetch(upcoming, excluding: source)
+        prunePreparedPlayers(
+            keeping: [outgoingVideo?.source, upcoming].compactMap { $0 }
+        )
+        if restartPreparedItem {
+            player.seek(
+                to: .zero,
+                toleranceBefore: .zero,
+                toleranceAfter: .zero
+            )
         }
         if autoplay {
             player.play()
@@ -135,7 +144,249 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    private func currentVideoItem() -> CurrentVideo? {
+        guard
+            loadedLiveRoom == nil,
+            let loadedItemID,
+            let loadedPlaybackURL,
+            player.currentItem != nil
+        else {
+            return nil
+        }
+        return CurrentVideo(
+            source: PlaybackSource(
+                itemID: loadedItemID,
+                url: loadedPlaybackURL
+            ),
+            player: player
+        )
+    }
+
+    private struct CurrentVideo {
+        let source: PlaybackSource
+        let player: AVPlayer
+    }
+
+    private func makeVideoPlayer(
+        source: PlaybackSource,
+        preferredForwardBufferDuration: TimeInterval,
+        muted: Bool
+    ) -> AVPlayer {
+        let asset = AVURLAsset(
+            url: source.url,
+            options: ["AVURLAssetHTTPHeaderFieldsKey": Self.mediaHeaders]
+        )
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = preferredForwardBufferDuration
+        let player = AVPlayer(playerItem: item)
+        player.actionAtItemEnd = .pause
+        player.automaticallyWaitsToMinimizeStalling = true
+        player.isMuted = muted
+        return player
+    }
+
+    private func prefetch(
+        _ source: PlaybackSource?,
+        excluding currentSource: PlaybackSource
+    ) {
+        guard
+            let source,
+            source != currentSource,
+            source.url.host != "example.invalid"
+        else {
+            return
+        }
+        if preparedPlayers[source.itemID]?.source == source {
+            return
+        }
+        discardPreparedPlayer(forItemID: source.itemID)
+        let nextPlayer = makeVideoPlayer(
+            source: source,
+            preferredForwardBufferDuration: 12,
+            muted: true
+        )
+        preparedPlayers[source.itemID] = PreparedPlayback(
+            source: source,
+            player: nextPlayer,
+            observation: observePreparedReadiness(of: nextPlayer)
+        )
+    }
+
+    private func retainForFastReturn(_ current: CurrentVideo) {
+        guard current.player.currentItem?.status != .failed else {
+            current.player.replaceCurrentItem(with: nil)
+            return
+        }
+        current.player.pause()
+        current.player.isMuted = true
+        discardPreparedPlayer(forItemID: current.source.itemID)
+        preparedPlayers[current.source.itemID] = PreparedPlayback(
+            source: current.source,
+            player: current.player,
+            observation: observePreparedReadiness(of: current.player)
+        )
+    }
+
+    private func takePreparedPlayer(
+        matching source: PlaybackSource
+    ) -> AVPlayer? {
+        guard
+            let prepared = preparedPlayers.removeValue(
+                forKey: source.itemID
+            )
+        else {
+            return nil
+        }
+        prepared.observation?.invalidate()
+        guard
+            prepared.source == source,
+            prepared.player.currentItem?.status != AVPlayerItem.Status.failed
+        else {
+            prepared.player.replaceCurrentItem(with: nil)
+            return nil
+        }
+        prepared.player.pause()
+        return prepared.player
+    }
+
+    private func observePreparedReadiness(
+        of player: AVPlayer
+    ) -> NSKeyValueObservation? {
+        guard let item = player.currentItem else { return nil }
+        let observation = item.observe(
+            \.status,
+            options: [.initial, .new]
+        ) { [weak player] item, _ in
+            guard item.status == .readyToPlay else { return }
+            player?.preroll(atRate: 1) { _ in }
+        }
+        return observation
+    }
+
+    private func prunePreparedPlayers(
+        keeping sources: [PlaybackSource]
+    ) {
+        let staleItemIDs = preparedPlayers.compactMap { itemID, prepared in
+            sources.contains(prepared.source) ? nil : itemID
+        }
+        for itemID in staleItemIDs {
+            guard let prepared = preparedPlayers.removeValue(
+                forKey: itemID
+            ) else {
+                continue
+            }
+            prepared.observation?.invalidate()
+            prepared.player.pause()
+            prepared.player.replaceCurrentItem(with: nil)
+        }
+    }
+
+    private func discardPreparedPlayer(forItemID itemID: String) {
+        guard let prepared = preparedPlayers.removeValue(forKey: itemID) else {
+            return
+        }
+        prepared.observation?.invalidate()
+        prepared.player.pause()
+        prepared.player.replaceCurrentItem(with: nil)
+    }
+
+    private func clearPreparedPlayers() {
+        for prepared in preparedPlayers.values {
+            prepared.observation?.invalidate()
+            prepared.player.pause()
+            prepared.player.replaceCurrentItem(with: nil)
+        }
+        preparedPlayers.removeAll()
+    }
+
+    private func replaceActivePlayer(with nextPlayer: AVPlayer) {
+        detachActivePlayerObservers()
+        nextPlayer.actionAtItemEnd = .pause
+        nextPlayer.automaticallyWaitsToMinimizeStalling = true
+        player = nextPlayer
+        installActivePlayerObservers(on: nextPlayer)
+    }
+
+    private func installActivePlayerObservers(on player: AVPlayer) {
+        activePlayerTimeControlObservation = player.observe(
+            \.timeControlStatus,
+            options: [.initial, .new]
+        ) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.updateBufferingState()
+            }
+        }
+        activeTimeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
+            queue: .main
+        ) { [weak self, weak player] time in
+            Task { @MainActor [weak self, weak player] in
+                guard
+                    let self,
+                    let player,
+                    self.player === player
+                else {
+                    return
+                }
+                let seconds = time.seconds
+                if seconds.isFinite {
+                    self.currentTime = max(0, seconds)
+                }
+                let itemDuration = player.currentItem?.duration.seconds ?? 0
+                if itemDuration.isFinite, itemDuration > 0 {
+                    self.duration = itemDuration
+                }
+                self.updateLiveEdge(currentTime: self.currentTime)
+                self.isPlaying = player.rate > 0
+            }
+        }
+    }
+
+    private func detachActivePlayerObservers() {
+        if let activeTimeObserver {
+            player.removeTimeObserver(activeTimeObserver)
+            self.activeTimeObserver = nil
+        }
+        activePlayerTimeControlObservation?.invalidate()
+        activePlayerTimeControlObservation = nil
+        itemStatusObservation?.invalidate()
+        itemStatusObservation = nil
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+            self.endObserver = nil
+        }
+    }
+
+    private func installEndObserver(for player: AVPlayer) {
+        guard let item = player.currentItem else { return }
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+        }
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self, weak item] _ in
+            Task { @MainActor in
+                guard
+                    let self,
+                    let item,
+                    self.player === player,
+                    self.player.currentItem === item
+                else {
+                    return
+                }
+                self.isPlaying = false
+                self.onEnded?()
+            }
+        }
+    }
+
     func loadLive(_ room: DouyinLiveRoom, autoplay: Bool = true) {
+        clearPreparedPlayers()
+        detachActivePlayerObservers()
+        player.pause()
+        player.replaceCurrentItem(with: nil)
         loadedItemID = "live_" + room.id
         loadedFeedItem = nil
         loadedPlaybackURL = nil
@@ -148,18 +399,15 @@ final class PlaybackController: ObservableObject {
         playbackError = nil
         loadStartedAt = nil
         guard let url = room.bestHLS else {
-            player.replaceCurrentItem(with: nil)
+            replaceActivePlayer(with: AVPlayer())
             isPlaying = false
             return
         }
         if url.host == "example.invalid" {
-            player.replaceCurrentItem(with: nil)
+            replaceActivePlayer(with: AVPlayer())
             isBuffering = false
             isPlaying = autoplay
             return
-        }
-        if let endObserver {
-            NotificationCenter.default.removeObserver(endObserver)
         }
         let headers = DouyinLivePlaybackHeaders.values(webRID: room.webRID)
         let asset = AVURLAsset(
@@ -168,8 +416,11 @@ final class PlaybackController: ObservableObject {
         )
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.preferredForwardBufferDuration = 8
-        observeStatus(of: playerItem)
-        player.replaceCurrentItem(with: playerItem)
+        let livePlayer = AVPlayer(playerItem: playerItem)
+        livePlayer.actionAtItemEnd = .pause
+        livePlayer.automaticallyWaitsToMinimizeStalling = true
+        replaceActivePlayer(with: livePlayer)
+        observeStatus(of: livePlayer)
         duration = 0
         currentTime = 0
         if autoplay {
@@ -242,10 +493,17 @@ final class PlaybackController: ObservableObject {
         playbackError = message
     }
 
-    private func observeStatus(of item: AVPlayerItem) {
+    private func observeStatus(of observedPlayer: AVPlayer) {
+        guard let item = observedPlayer.currentItem else { return }
         itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor [weak self] in
-                guard let self, self.player.currentItem === item else { return }
+                guard
+                    let self,
+                    self.player === observedPlayer,
+                    self.player.currentItem === item
+                else {
+                    return
+                }
                 guard !self.fixturePlaybackFailure else {
                     self.isBuffering = false
                     return
