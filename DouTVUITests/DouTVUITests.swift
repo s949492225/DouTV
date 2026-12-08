@@ -137,13 +137,13 @@ final class DouTVUITests: XCTestCase {
         press(.playPause)
         press(.playPause)
 
-        XCTAssertTrue(
-            app.descendants(matching: .any)["doutv.refresh.status"]
-                .waitForExistence(timeout: 2)
+        let refresh = app.descendants(matching: .any)[
+            "doutv.refresh.status"
+        ]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 2))
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.playback.state"].exists
         )
-        let state = app.descendants(matching: .any)["doutv.playback.state"]
-        XCTAssertTrue(state.waitForExistence(timeout: 2))
-        XCTAssertEqual(state.label, "正在刷新推荐")
         XCTAssertTrue(playback.hasFocus)
         XCTAssertEqual(app.state, .runningForeground)
     }

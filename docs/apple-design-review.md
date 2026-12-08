@@ -122,11 +122,15 @@ All user-readable TV text is at least 21 pt for secondary copy, 25 pt for body c
 
 **Applied:** Search, Profile, and Live Browser use `TVPageGlassScaffold` with 60 pt outer clearance and `ultraThinMaterial`. Settings, About, login, and input dialogs no longer use tvOS `.sheet`; they present as in-app full-screen frosted work surfaces, which removes the system card border from the outer edge. All custom button styles disable the system focus effect and draw their own inset outline over the complete padded target. Profile following/follower targets are now at least 180 x 64 pt, and adjacent targets keep 16 pt spacing. The signed-in sidebar nickname is reduced to the 21 pt secondary tier so identity remains legible without competing with the navigation labels.
 
+The full-screen dialog material is intentionally more opaque than a playback HUD: approximately 88% regular material over a 22% darkening layer. This keeps video context visible through the glass while preserving television-distance text contrast; a near-clear variant made dense settings and comment forms harder to read and was rejected.
+
 ### High: the play/pause semantic lacked direct state feedback
 
 `feedback.md` asks for feedback in the interface, while `playing-video.md > Best practices` asks a custom player to preserve familiar transport expectations. The previous shorts mapping used Play/Pause only for refresh and exposed state mainly through a small progress icon.
 
 **Applied:** one Play/Pause press now toggles playback and shows a centered glass badge with “播放中” or “已暂停”; a second press within 0.38 seconds restores the prior state and refreshes the current recommendation or following stream. The persistent progress row also includes the current play/pause word, and the accessibility value updates immediately. Live keeps its independent play/pause behavior.
+
+The double-press refresh path clears the transient playback badge before starting the network request, so only the top refresh status remains visible.
 
 ### Medium: page spacing and alignment were uneven
 

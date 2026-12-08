@@ -1097,15 +1097,18 @@ struct TVFeedScreen: View {
             // The first press already toggled playback. Restore it before a
             // double press is interpreted as refresh rather than play/pause.
             model.togglePlayback()
-            showPlaybackFeedback(
-                PlaybackFeedback(
-                    symbol: "arrow.clockwise",
-                    title: "正在刷新推荐"
-                )
-            )
+            clearPlaybackFeedback()
             Task {
                 await model.refreshCurrentPlaybackPage()
             }
+        }
+    }
+
+    private func clearPlaybackFeedback() {
+        playbackFeedbackTask?.cancel()
+        playbackFeedbackTask = nil
+        withAnimation(.easeIn(duration: 0.12)) {
+            playbackFeedback = nil
         }
     }
 
