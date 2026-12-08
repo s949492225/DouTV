@@ -771,25 +771,30 @@ struct TVFeedScreen: View {
                     Button(action: {}) {
                         ZStack(alignment: .leading) {
                             Capsule()
-                                .fill(Color.white.opacity(0.2))
+                                .fill(
+                                    Color.white.opacity(
+                                        isProgressFocused ? 0.32 : 0.24
+                                    )
+                                )
                                 .frame(width: trackWidth, height: trackHeight)
                             Capsule()
-                                .fill(Color.white.opacity(0.92))
+                                .fill(Color.blue)
                                 .frame(
                                     width: trackWidth * progress,
                                     height: trackHeight
                                 )
                             if isProgressFocused {
                                 Circle()
-                                    .fill(Color.white)
+                                    .fill(Color.blue)
                                     .frame(
                                         width: TVProgressChromeMetrics.thumbSize,
                                         height: TVProgressChromeMetrics.thumbSize
                                     )
                                     .offset(x: thumbLeading)
                                     .shadow(
-                                        color: .white.opacity(0.35),
-                                        radius: 5
+                                        color: .black.opacity(0.4),
+                                        radius: 6,
+                                        y: 2
                                     )
                             }
                         }
@@ -1726,7 +1731,7 @@ private enum TVProgressChromeMetrics {
     static let trackHorizontalInset: CGFloat = 12
     static let trackVerticalInset: CGFloat = 12
     static let frameHeight: CGFloat = 34
-    static let thumbSize: CGFloat = 12
+    static let thumbSize: CGFloat = 14
     static let statusSpacing: CGFloat = 16
     static let bottomPadding: CGFloat = 32
 }
