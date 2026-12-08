@@ -38,7 +38,7 @@ public struct PlayerState: Equatable, Sendable {
         case .refreshFeed:
             controlsVisible = true
         case .seekBackward, .seekForward:
-            controlsVisible = true
+            break
         case .revealControls:
             controlsVisible = true
         case .hideControls:

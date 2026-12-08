@@ -577,6 +577,17 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testSeekDoesNotRevealHiddenPlaybackChrome() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        model.dismissControls()
+
+        model.seek(by: ShortsRemoteRouter.seekInterval)
+
+        XCTAssertFalse(model.controlsVisible)
+    }
+
+    @MainActor
     func testAdjacentPlaybackIsPreparedAndReused() {
         let playback = PlaybackController()
         let firstURL = URL(fileURLWithPath: "/tmp/doutv-preload-first.mp4")
@@ -938,6 +949,25 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertEqual(model.currentLiveRoom?.id, room.id)
         XCTAssertFalse(model.liveChatMessages.isEmpty)
         XCTAssertNil(model.liveChatError)
+    }
+
+    @MainActor
+    func testLivePlaybackStartsWithPlayerFocusAndHiddenControls() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.loadLiveRooms()
+        let room = try! XCTUnwrap(model.liveRooms.first)
+
+        model.playLive(room)
+
+        XCTAssertEqual(model.currentLiveRoom?.id, room.id)
+        XCTAssertTrue(model.playback.isPlaying)
+        XCTAssertTrue(model.playback.hasReadyMedia)
+        XCTAssertFalse(model.controlsVisible)
+
+        model.toggleLivePlayback()
+
+        XCTAssertFalse(model.playback.isPlaying)
+        XCTAssertFalse(model.controlsVisible)
     }
 
     @MainActor

@@ -693,6 +693,17 @@ final class FeedViewModel: ObservableObject {
         revealControls()
     }
 
+    func toggleLivePlayback() {
+        playback.togglePlayback()
+        playerState.playingDidChange(
+            playback.isPlaying,
+            revealingControls: false
+        )
+        if playerState.controlsVisible {
+            scheduleControlHide()
+        }
+    }
+
     func primaryPlaybackAction() {
         if playback.playbackError != nil {
             playback.retryCurrent()
@@ -705,8 +716,6 @@ final class FeedViewModel: ObservableObject {
 
     func seek(by seconds: Double) {
         playback.seek(by: seconds)
-        playerState.apply(seconds < 0 ? .seekBackward(seconds: abs(seconds)) : .seekForward(seconds: seconds))
-        revealControls()
     }
 
     func setPlaybackRate(_ rate: Float) {
@@ -1918,6 +1927,13 @@ final class FeedViewModel: ObservableObject {
         liveRoomsLoading = true
         channelMessage = nil
         async let followedLoad: Void = loadFollowedLiveRooms(reset: reset)
+        if usesFixture,
+           let rawDelay = ProcessInfo.processInfo.environment[
+               "DOUTV_UI_LIVE_LOAD_DELAY_MS"
+           ],
+           let delay = UInt64(rawDelay) {
+            try? await Task.sleep(for: .milliseconds(delay))
+        }
         if reset {
             liveRoomsLoaded = false
         }
@@ -1980,8 +1996,8 @@ final class FeedViewModel: ObservableObject {
         playback.loadLive(room)
         playback.setMuted(isMuted)
         playback.setRate(1)
-        playerState.playingDidChange(true)
-        revealControls()
+        playerState.playingDidChange(true, revealingControls: false)
+        playerState.apply(.hideControls)
         liveUpgradeTask?.cancel()
         if usesFixture,
            ProcessInfo.processInfo.environment[
@@ -1992,19 +2008,41 @@ final class FeedViewModel: ObservableObject {
             )
             return
         }
+        if usesFixture,
+           ProcessInfo.processInfo.environment[
+               "DOUTV_UI_LIVE_READY_BUFFERING"
+           ] == "1" {
+            playback.presentSimulatedBufferingForUITests()
+        }
         liveUpgradeTask = Task { [weak self] in
             guard let self,
                   let upgraded = await DouyinLiveStreamResolver.shared.resolve(room) else {
                 return
             }
             guard !Task.isCancelled, self.currentLiveRoom?.id == room.id else { return }
-            let shouldPlay = self.playback.isPlaying
             self.currentLiveRoom = upgraded
+            self.liveRooms = self.liveRooms.map {
+                $0.id == upgraded.id ? upgraded : $0
+            }
+            self.followedLiveRooms = self.followedLiveRooms.map {
+                $0.id == upgraded.id ? upgraded : $0
+            }
+            guard
+                !self.playback.hasReadyMedia
+                    || self.playback.playbackError != nil,
+                upgraded.bestHLS != room.bestHLS
+                    || self.playback.playbackError != nil
+            else {
+                return
+            }
+            let shouldPlay = self.playback.isPlaying
             self.playback.loadLive(upgraded, autoplay: shouldPlay)
             self.playback.setMuted(self.isMuted)
             self.playback.setRate(1)
-            self.playerState.playingDidChange(shouldPlay)
-            self.revealControls()
+            self.playerState.playingDidChange(
+                shouldPlay,
+                revealingControls: false
+            )
         }
     }
 
@@ -2012,9 +2050,9 @@ final class FeedViewModel: ObservableObject {
         liveUpgradeTask?.cancel()
         liveUpgradeTask = nil
         playback.pause()
-        playerState.playingDidChange(false)
+        playerState.playingDidChange(false, revealingControls: false)
         hideControlsTask?.cancel()
-        playerState.apply(.hideControls)
+        playerState.dismissControls()
     }
 
     func seekToLiveEdge() {
@@ -2092,6 +2130,10 @@ final class FeedViewModel: ObservableObject {
         if !playerState.controlsVisible {
             playerState.apply(.revealControls)
         }
+        scheduleControlHide()
+    }
+
+    func registerPlaybackInteraction() {
         scheduleControlHide()
     }
 
@@ -2497,30 +2539,59 @@ final class FeedViewModel: ObservableObject {
         )
     ]
 
-    private static let fixtureLiveRooms: [DouyinLiveRoom] = [
-        DouyinLiveRoom(
-            id: "live-fixture-1",
-            webRID: "fixture-1",
-            title: "海边的落日直播",
-            owner: "山海之间",
-            avatar: nil,
-            cover: nil,
-            viewers: "2.4万",
-            likes: "18.6万",
-            hls: ["HD1": "https://example.invalid/live-1.m3u8"]
-        ),
-        DouyinLiveRoom(
-            id: "live-fixture-2",
-            webRID: "fixture-2",
-            title: "夜间城市漫步",
-            owner: "城市漫游",
-            avatar: nil,
-            cover: nil,
-            viewers: "8,600",
-            likes: "4.2万",
-            hls: ["HD1": "https://example.invalid/live-2.m3u8"]
-        )
-    ]
+    private static var fixtureLiveRooms: [DouyinLiveRoom] {
+        let base = [
+            DouyinLiveRoom(
+                id: "live-fixture-1",
+                webRID: "fixture-1",
+                title: "海边的落日直播",
+                owner: "山海之间",
+                avatar: nil,
+                cover: nil,
+                viewers: "2.4万",
+                likes: "18.6万",
+                hls: ["HD1": "https://example.invalid/live-1.m3u8"],
+                ownerSec: "fixture-sec-1",
+                ownerUID: "fixture-owner-1",
+                isFollowing: true
+            ),
+            DouyinLiveRoom(
+                id: "live-fixture-2",
+                webRID: "fixture-2",
+                title: "夜间城市漫步",
+                owner: "城市漫游",
+                avatar: nil,
+                cover: nil,
+                viewers: "8,600",
+                likes: "4.2万",
+                hls: ["HD1": "https://example.invalid/live-2.m3u8"],
+                ownerSec: "fixture-sec-2",
+                ownerUID: "fixture-owner-2"
+            )
+        ]
+        guard ProcessInfo.processInfo.environment[
+            "DOUTV_UI_LIVE_LONG_LIST"
+        ] == "1" else {
+            return base
+        }
+        return base + (3...18).map { index in
+            DouyinLiveRoom(
+                id: "live-fixture-\(index)",
+                webRID: "fixture-\(index)",
+                title: "长列表直播频道 \(index)",
+                owner: "主播 \(index)",
+                avatar: nil,
+                cover: nil,
+                viewers: "\(index * 1_000)",
+                likes: "\(index * 2_000)",
+                hls: [
+                    "HD1": "https://example.invalid/live-\(index).m3u8"
+                ],
+                ownerSec: "fixture-sec-\(index)",
+                ownerUID: "fixture-owner-\(index)"
+            )
+        }
+    }
 
     private static let fixtureLiveMessages: [LiveChatMessage] = [
         LiveChatMessage(id: "live-chat-1", author: "山海之间", text: "今天的晚霞刚刚好。"),

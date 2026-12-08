@@ -66,26 +66,9 @@ jobs:
       - name: Generate tvOS project
         run: xcodegen generate --spec project-tv.yml
 
-      - name: Build app and run validation in parallel
+      - name: Build release app
         run: |
           set -euo pipefail
-          VALIDATION_LOG="$RUNNER_TEMP/validation.log"
-          (
-            set -euo pipefail
-            cd "$GITHUB_WORKSPACE/Packages/DouTVCore"
-            swift test
-            cd "$GITHUB_WORKSPACE"
-            xcodebuild \
-              -project DouTV.xcodeproj \
-              -scheme DouTVJavaScriptTests \
-              -destination 'platform=macOS' \
-              -derivedDataPath "$RUNNER_TEMP/DouTVValidationDerivedData" \
-              CODE_SIGNING_ALLOWED=NO \
-              test
-          ) > "$VALIDATION_LOG" 2>&1 &
-          VALIDATION_PID=$!
-
-          set +e
           xcodebuild \
             -project DouTV.xcodeproj \
             -scheme DouTV \
@@ -94,17 +77,6 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/DouTVDerivedData" \
             CODE_SIGNING_ALLOWED=NO \
             build
-          BUILD_STATUS=$?
-          wait "$VALIDATION_PID"
-          VALIDATION_STATUS=$?
-          set -e
-
-          tail -n 120 "$VALIDATION_LOG"
-          if (( BUILD_STATUS != 0 )); then
-            echo "tvOS Release build failed with status ${BUILD_STATUS}" >&2
-            exit "$BUILD_STATUS"
-          fi
-          exit "$VALIDATION_STATUS"
 
       - name: Package unsigned IPA
         run: |

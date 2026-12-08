@@ -6,8 +6,8 @@ final class PlayerStateTests: XCTestCase {
         let map = RemoteCommandMap()
         XCTAssertEqual(map.command(for: .up), .previous)
         XCTAssertEqual(map.command(for: .down), .next)
-        XCTAssertEqual(map.command(for: .left), .seekBackward(seconds: 10))
-        XCTAssertEqual(map.command(for: .right), .seekForward(seconds: 10))
+        XCTAssertEqual(map.command(for: .left), .seekBackward(seconds: 15))
+        XCTAssertEqual(map.command(for: .right), .seekForward(seconds: 15))
         XCTAssertEqual(map.command(for: .select), .revealControls)
         XCTAssertEqual(map.command(for: .playPause), .refreshFeed)
     }
@@ -34,6 +34,18 @@ final class PlayerStateTests: XCTestCase {
 
         XCTAssertTrue(state.isPlaying)
         XCTAssertTrue(state.controlsVisible)
+    }
+
+    func testSeekingDoesNotRevealHiddenControls() {
+        var state = PlayerState()
+        state.playingDidChange(true)
+        state.dismissControls()
+
+        state.apply(.seekForward(seconds: 15))
+        XCTAssertFalse(state.controlsVisible)
+
+        state.apply(.seekBackward(seconds: 15))
+        XCTAssertFalse(state.controlsVisible)
     }
 
     func testPagingPreservesHiddenPlaybackControls() {
@@ -143,6 +155,38 @@ final class PlayerStateTests: XCTestCase {
                 duration: 120
             ),
             0
+        )
+        XCTAssertEqual(
+            PlaybackScrubber.seekTarget(
+                startTime: 30,
+                horizontalTranslation: 300,
+                trackWidth: 1_800,
+                duration: 120,
+                sensitivity: PlaybackScrubber.tvOSDragSensitivity
+            ),
+            40
+        )
+        XCTAssertEqual(
+            PlaybackScrubber.seekTarget(
+                startTime: 20,
+                horizontalTranslation: 1_800,
+                trackWidth: 1_800,
+                duration: 120,
+                sensitivity: PlaybackScrubber.tvOSDragSensitivity
+            ),
+            80
+        )
+        XCTAssertFalse(
+            PlaybackScrubber.shouldCommit(
+                startTime: 30,
+                targetTime: 30 + PlaybackScrubber.minimumCommitDelta / 2
+            )
+        )
+        XCTAssertTrue(
+            PlaybackScrubber.shouldCommit(
+                startTime: 30,
+                targetTime: 30 + PlaybackScrubber.minimumCommitDelta
+            )
         )
         XCTAssertEqual(
             PlaybackScrubber.seekTarget(

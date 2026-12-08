@@ -162,20 +162,20 @@ struct TVPlaybackMorePanel: View {
                     model.togglePlayback()
                 }
                 moreAction(
-                    title: "快退 10 秒",
+                    title: "快退 15 秒",
                     detail: "回到稍前画面",
-                    symbol: "gobackward.10",
+                    symbol: "gobackward.15",
                     focus: .seekBackward
                 ) {
-                    model.seek(by: -10)
+                    model.seek(by: -ShortsRemoteRouter.seekInterval)
                 }
                 moreAction(
-                    title: "快进 10 秒",
+                    title: "快进 15 秒",
                     detail: "跳到稍后画面",
-                    symbol: "goforward.10",
+                    symbol: "goforward.15",
                     focus: .seekForward
                 ) {
-                    model.seek(by: 10)
+                    model.seek(by: ShortsRemoteRouter.seekInterval)
                 }
                 moreAction(
                     title: "上一条",

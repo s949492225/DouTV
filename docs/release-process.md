@@ -29,12 +29,11 @@
 推送 `v*` tag 后，`.github/workflows/release.yml` 会：
 
 1. 验证版本号、Release Notes、同名远端分支和 tag 指向同一提交。
-2. 运行 Core 和 JavaScriptCore 测试。
-3. 构建 Release tvOS App。
-4. 打包 `Payload/DouTV.app` 为未签名 IPA。
-5. 生成 `SHA256SUMS.txt`。
-6. 创建草稿 Release，上传 IPA 与校验文件并验证资产名称、大小和可用摘要。
-7. 验证通过后才公开 Release，并标记为 Latest。
+2. 构建 Release tvOS App。
+3. 打包 `Payload/DouTV.app` 为未签名 IPA。
+4. 生成 `SHA256SUMS.txt`。
+5. 创建草稿 Release，上传 IPA 与校验文件并验证资产名称、大小和可用摘要。
+6. 验证通过后才公开 Release，并标记为 Latest。
 
 GitHub Release 标题固定为 `DouTV tvOS X.Y.Z (vX.Y.Z)`，同时显示版本号与完整 tag。Release 正文由工作流自动组装，必须包含：
 
@@ -47,4 +46,4 @@ GitHub Release 标题固定为 `DouTV tvOS X.Y.Z (vX.Y.Z)`，同时显示版本�
 
 `CI` 与 `Release IPA` 必须使用同一个固定 Xcode 26.3；runner 默认 Xcode 不具备工程所需的新版 tvOS SDK，不能作为构建基线。
 
-Release workflow 先在轻量 Ubuntu job 校验 tag、分支、版本和发布说明，然后在同一个 macOS runner 内后台执行 Core + JavaScriptCore 测试，同时前台构建 tvOS Release app；构建完成后等待验证结果，再打包并发布。这样既避免测试阻塞构建，也避免多个 `macos-15` job 因容量限制排队。CI 使用同一策略，让 Core + JavaScriptCore 验证与 tvOS `build-for-testing` 在同机并行。
+Release workflow 只在轻量 Ubuntu job 校验 tag、分支、版本和发布说明，然后在单个 macOS runner 中构建 Release tvOS app、打包并发布，不运行全量 Core/JavaScriptCore/UI 测试。功能测试必须在合并前按 [`testing.md`](testing.md) 只选择改动范围执行。CI 只做 generic tvOS 编译验证，不再把完整测试套件塞入每个 push。

@@ -168,6 +168,16 @@ The reference app groups settings by purpose and exposes version, release notes,
 
 **Applied:** live playback failure is now a frosted recovery card with a single “重新连接” action and retry focus. Chat and footer entry points are absent until playback context exists.
 
+### High: live controls and long-list focus were not deterministic
+
+The live player still mapped Left/Right to Seek, exposed timeshift semantics, left the full-screen player focus surface active under visible controls, and only handled Up/Left from action-rail buttons. Visible controls could therefore open without owning a stable focus target, and Follow-down could fall through to geometry instead of reaching Chat.
+
+**Applied:** live playback is now real-time only. Left/Right are inert, the timeshift feedback and Return to Live action are removed, and the full-screen player surface leaves the focus tree whenever controls, footer, chat, or failure owns the screen. Play/Pause, optional Follow, Chat, and Browse form an explicit focus loop using the shared `LivePlaybackControlFocusRouter`; Follow-down deterministically reaches Chat and Chat-down reaches Browse.
+
+The browser header is fixed above the data scroll area. Loading uses shelf-shaped placeholders, Refresh owns focus while no channel exists, and Retry owns failure focus. Retained and current-channel targets use container-specific anchors, and vertical/horizontal lazy containers scroll the target into view before focus is restored. A generation token cancels stale delayed requests, and covered browser updates no longer reset player focus.
+
+Live loading presentation now depends on `hasReadyMedia` as well as `isBuffering`. A ready stream that temporarily waits no longer displays the central loader. If the asynchronous stream resolver finds a different HLS URL while playback is already ready, it updates metadata for future reconnect without replacing the active player or reopening controls.
+
 ### High: page roles and entries diverged from the reference app
 
 The reference app keeps application settings, the current-video action menu, messages, and personal content in separate destinations. TV width also supports denser grids than the phone source.

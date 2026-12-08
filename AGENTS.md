@@ -29,8 +29,8 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 ### Shorts feed
 
 - Up/down switches exactly one previous/next short and keeps focus on the video.
-- Left/right seeks backward/forward by about 10 seconds and keeps focus on the video.
-- A horizontal short press seeks by 10 seconds. Holding left/right enters 2x, 3x, or 4x reverse/forward playback and restores the normal rate on release without moving focus.
+- Left/right seeks backward/forward by 15 seconds and keeps focus on the video.
+- A horizontal short press commits 15 seconds after a brief 310 ms debounce. Repeated presses inside the debounce window accumulate. Holding left/right enters 2x, 3x, or 4x reverse/forward playback and restores the normal rate on release without moving focus.
 - Select on the video only reveals the lightweight controls and moves focus into the right action rail, defaulting to the author avatar. It must not toggle playback.
 - Play/Pause toggles playback globally, including when the action rail or a side panel owns focus.
 - In action-rail focus, Up/down/left/right navigate buttons only. Left at the boundary or Menu hides controls and restores video focus.
@@ -81,11 +81,12 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 1. Inspect the affected views, state owners, and tests before editing.
 2. Put reusable navigation and playback rules in `Packages/DouTVCore` where practical, and add unit tests before or with the SwiftUI integration.
 3. Add or update automated tests for every changed remote mapping, focus transition, panel dismissal, channel switch, and preserved feature.
-4. Build for generic tvOS and run only the unit/UI scopes affected by the change through `scripts/test-tv-scope.sh`. Run `tv-unit` only for cross-module state-owner changes; run the complete simulator regression only for release qualification or changes that span every presentation layer.
-   - Routine incremental work must test only the directly affected surface. Prefer one or a few `-only-testing:` cases; do not run the full regression merely because several fixes are included in one release.
+4. Build for generic tvOS and run only the smallest unit/UI scope affected by the change through `scripts/test-tv-scope.sh`. Prefer one or a few `-only-testing:` cases.
+   - Never run `tv-unit`, `all`, the complete simulator regression, or a whole cross-layer UI suite merely because several fixes are included in one branch or release.
+   - Release qualification uses the generic/Release build and the directly affected tests already recorded for that change; release is not an exception that permits full regression.
 5. Run `DouTVWebKitTests` only when a request fallback, author-page crawler, Cookie bridge, or private-WebKit integration changes. Run macOS JavaScriptCore and live integration suites only when networking, authentication request construction, media discovery, comments transport, or live discovery changes.
 6. Review every item in section 10 of `docs/tvos-design-spec.md`. Record any item that cannot be automated and verify it manually.
 
 Do not report the port complete while the project does not compile, a claimed interaction lacks a test or documented manual verification, or any section 10 conformance item remains unresolved.
 
-Release branches and tags are retained. Pushing a `v*` tag runs `.github/workflows/release.yml`, builds a Release tvOS app, packages an unsigned sideload IPA plus SHA-256, and publishes the GitHub Release from `docs/releases/<tag>.md`.
+Release branches and tags are retained. Pushing a `v*` tag runs `.github/workflows/release.yml`, builds a Release tvOS app, packages an unsigned sideload IPA plus SHA-256, and publishes the GitHub Release from `docs/releases/<tag>.md` without running a full test suite.

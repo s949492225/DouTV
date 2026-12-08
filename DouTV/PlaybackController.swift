@@ -17,6 +17,7 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var currentTime: Double = 0
     @Published private(set) var duration: Double = 0
     @Published private(set) var isBuffering = false
+    @Published private(set) var hasReadyMedia = false
     @Published private(set) var playbackError: String?
     @Published private(set) var isBehindLive = false
     @Published private(set) var supportsTimeshift = false
@@ -105,6 +106,7 @@ final class PlaybackController: ObservableObject {
         fixtureBufferingOverride = false
         fixturePlaybackFailure = false
         isBuffering = false
+        hasReadyMedia = false
         playbackError = nil
         loadStartedAt = ProcessInfo.processInfo.systemUptime
 
@@ -120,6 +122,7 @@ final class PlaybackController: ObservableObject {
         if url.host == "example.invalid" {
             replaceActivePlayer(with: AVPlayer())
             isPlaying = autoplay
+            hasReadyMedia = true
             loadStartedAt = nil
             clearPreparedPlayers()
             outgoingVideo?.player.replaceCurrentItem(with: nil)
@@ -391,6 +394,10 @@ final class PlaybackController: ObservableObject {
                 else {
                     return
                 }
+                guard player.currentItem != nil else {
+                    self.isPlaying = player.rate > 0
+                    return
+                }
                 let seconds = time.seconds
                 if seconds.isFinite {
                     self.currentTime = max(0, seconds)
@@ -460,6 +467,7 @@ final class PlaybackController: ObservableObject {
         fixtureBufferingOverride = false
         fixturePlaybackFailure = false
         isBuffering = false
+        hasReadyMedia = false
         playbackError = nil
         loadStartedAt = nil
         guard let url = room.bestHLS else {
@@ -471,6 +479,7 @@ final class PlaybackController: ObservableObject {
             replaceActivePlayer(with: AVPlayer())
             isBuffering = false
             isPlaying = autoplay
+            hasReadyMedia = true
             return
         }
         let headers = DouyinLivePlaybackHeaders.values(webRID: room.webRID)
@@ -574,12 +583,14 @@ final class PlaybackController: ObservableObject {
                     return
                 }
                 if item.status == .failed {
+                    self.hasReadyMedia = false
                     if self.loadedLiveRoom != nil {
                         self.playbackError = "直播线路暂时无法播放，请重试"
                     } else {
                         self.playbackError = item.error?.localizedDescription ?? "视频加载失败"
                     }
                 } else if item.status == .readyToPlay {
+                    self.hasReadyMedia = true
                     self.playbackError = nil
                     if item.preferredForwardBufferDuration != 12 {
                         item.preferredForwardBufferDuration = 12
@@ -620,8 +631,11 @@ final class PlaybackController: ObservableObject {
     }
 
     func seek(by seconds: Double) {
-        guard player.currentItem != nil else { return }
         let target = min(max(0, currentTime + seconds), duration > 0 ? duration : .greatestFiniteMagnitude)
+        guard player.currentItem != nil else {
+            currentTime = target
+            return
+        }
         seek(to: target)
     }
 

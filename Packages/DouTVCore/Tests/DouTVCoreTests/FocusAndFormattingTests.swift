@@ -63,8 +63,8 @@ final class FocusAndFormattingTests: XCTestCase {
     func testVideoDirectionsPageVerticallyAndSeekHorizontally() {
         XCTAssertEqual(ShortsRemoteRouter.command(for: .up), .previousShort)
         XCTAssertEqual(ShortsRemoteRouter.command(for: .down), .nextShort)
-        XCTAssertEqual(ShortsRemoteRouter.command(for: .left), .seekBackward(seconds: 10))
-        XCTAssertEqual(ShortsRemoteRouter.command(for: .right), .seekForward(seconds: 10))
+        XCTAssertEqual(ShortsRemoteRouter.command(for: .left), .seekBackward(seconds: 15))
+        XCTAssertEqual(ShortsRemoteRouter.command(for: .right), .seekForward(seconds: 15))
     }
 
     func testShortVideoPlayPauseDistinguishesSingleAndDoublePress() {
@@ -90,13 +90,140 @@ final class FocusAndFormattingTests: XCTestCase {
         )
     }
 
-    func testLivePlayerUsesUpForFooterAndHorizontalDirectionsForSeeking() {
+    func testLivePlayerUsesUpForFooterWithoutSeeking() {
         XCTAssertEqual(LivePlayerRemoteRouter.command(for: .up), .openContentFooter)
-        XCTAssertEqual(LivePlayerRemoteRouter.command(for: .left), .seekBackward(seconds: 10))
-        XCTAssertEqual(LivePlayerRemoteRouter.command(for: .right), .seekForward(seconds: 10))
         XCTAssertEqual(LivePlayerRemoteRouter.command(for: .select), .revealControls)
         XCTAssertEqual(LivePlayerRemoteRouter.command(for: .playPause), .togglePlayback)
+        XCTAssertNil(LivePlayerRemoteRouter.command(for: .left))
+        XCTAssertNil(LivePlayerRemoteRouter.command(for: .right))
         XCTAssertNil(LivePlayerRemoteRouter.command(for: .down))
+    }
+
+    func testLiveControlRailMovesFromFollowedDownToChat() {
+        let controls: [LivePlaybackControl] = [
+            .playPause,
+            .followHost,
+            .chat,
+            .browse
+        ]
+
+        XCTAssertEqual(
+            LivePlaybackControlFocusRouter.move(
+                from: .followHost,
+                direction: .down,
+                available: controls
+            ),
+            .chat
+        )
+        XCTAssertEqual(
+            LivePlaybackControlFocusRouter.move(
+                from: .chat,
+                direction: .down,
+                available: controls
+            ),
+            .browse
+        )
+        XCTAssertEqual(
+            LivePlaybackControlFocusRouter.move(
+                from: .browse,
+                direction: .down,
+                available: controls
+            ),
+            .playPause
+        )
+        XCTAssertEqual(
+            LivePlaybackControlFocusRouter.move(
+                from: .followHost,
+                direction: .left,
+                available: controls
+            ),
+            .playPause
+        )
+        XCTAssertEqual(
+            LivePlaybackControlFocusRouter.move(
+                from: .playPause,
+                direction: .right,
+                available: controls
+            ),
+            .followHost
+        )
+        XCTAssertNil(
+            LivePlaybackControlFocusRouter.move(
+                from: .chat,
+                direction: .right,
+                available: controls
+            )
+        )
+    }
+
+    func testLiveLoadingIsInitialOnly() {
+        XCTAssertTrue(
+            LivePlaybackPresentation.showsLoading(
+                isBuffering: true,
+                hasReadyMedia: false
+            )
+        )
+        XCTAssertFalse(
+            LivePlaybackPresentation.showsLoading(
+                isBuffering: true,
+                hasReadyMedia: true
+            )
+        )
+        XCTAssertFalse(
+            LivePlaybackPresentation.showsLoading(
+                isBuffering: false,
+                hasReadyMedia: false
+            )
+        )
+    }
+
+    func testLiveBrowserFocusPrefersAndRetainsCurrentRoomAcrossContainers() {
+        let followed = ["room-1", "room-2"]
+        let live = (1...20).map { "room-\($0)" }
+
+        XCTAssertEqual(
+            LiveBrowserFocusResolver.preferred(
+                currentRoomID: "room-18",
+                followedRoomIDs: followed,
+                liveRoomIDs: live
+            ),
+            .grid("room-18")
+        )
+        XCTAssertEqual(
+            LiveBrowserFocusResolver.resolved(
+                retaining: .grid("room-18"),
+                currentRoomID: "room-1",
+                followedRoomIDs: followed,
+                liveRoomIDs: live
+            ),
+            .grid("room-18")
+        )
+        XCTAssertEqual(
+            LiveBrowserFocusResolver.resolved(
+                retaining: .followed("room-2"),
+                currentRoomID: "room-18",
+                followedRoomIDs: ["room-1"],
+                liveRoomIDs: live
+            ),
+            .featured("room-2")
+        )
+        XCTAssertEqual(
+            LiveBrowserFocusResolver.resolved(
+                retaining: .grid("removed-room"),
+                currentRoomID: "room-20",
+                followedRoomIDs: followed,
+                liveRoomIDs: live
+            ),
+            .grid("room-20")
+        )
+        XCTAssertEqual(
+            LiveBrowserFocusResolver.preferred(
+                currentRoomID: nil,
+                followedRoomIDs: [],
+                liveRoomIDs: []
+            ),
+            .refresh
+        )
     }
 
     func testLiveFooterMovesWithoutSwitchingUntilSelect() {

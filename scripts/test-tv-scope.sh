@@ -21,6 +21,7 @@ Scopes:
   tv-profile-guest-ui Signed-out profile login entry and continue watching
   tv-profile-ui       Signed-out, signed-in, and relation profile flows
   tv-feed-ui          Feed remote, menus, seeking, and action rail
+  tv-feed-seek-ui     Feed progress tap, drag, hold, and focus behavior
   tv-feed-chrome-ui   Feed paging, sidebar, and playback-chrome visibility
   tv-search-ui        Search page layout, keyboard flow, and hot results
   tv-shared-panel-ui  Comments and live-chat trailing panel geometry
@@ -150,6 +151,15 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testProgressAndActionRailOwnDirectionsWithoutPaging" \
             "DouTVUITests/DouTVUITests/testLongHorizontalPressDoesNotChangeFocusOrVideo"
         ;;
+    tv-feed-seek-ui)
+        run_core_tests --filter FocusAndFormattingTests
+        run_core_tests --filter PlayerStateTests
+        run_tv_tests \
+            "DouTVUITests/DouTVUITests/testHorizontalSeekKeepsCurrentVideo" \
+            "DouTVUITests/DouTVUITests/testDoubleHorizontalPressAccumulatesSeeks" \
+            "DouTVUITests/DouTVUITests/testLongHorizontalPressDoesNotChangeFocusOrVideo" \
+            "DouTVUITests/DouTVUITests/testProgressAndActionRailOwnDirectionsWithoutPaging"
+        ;;
     tv-feed-chrome-ui)
         run_tv_tests \
             "DouTVTests/FeedViewModelTests/testAdvanceDoesNotRevealHiddenPlaybackChrome" \
@@ -174,7 +184,9 @@ case "$scope" in
     tv-live-ui)
         run_tv_tests \
             "DouTVUITests/DouTVUITests/testLiveBrowserPlayerAndContentFooterUseSeparateFocus" \
-            "DouTVUITests/DouTVUITests/testLivePlaybackFailureHidesChatActionAndFocusesRetry"
+            "DouTVUITests/DouTVUITests/testLivePlaybackFailureHidesChatActionAndFocusesRetry" \
+            "DouTVUITests/DouTVUITests/testLiveReadyBufferingDoesNotShowInitialLoader" \
+            "DouTVUITests/DouTVUITests/testLiveBrowserKeepsHeaderAndCanReachLongGridBottom"
         ;;
     tv-dialog-ui)
         run_tv_tests \

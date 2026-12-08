@@ -7,23 +7,18 @@ struct TVLivePlayerScreen: View {
     let room: DouyinLiveRoom
     let onReturn: () -> Void
 
-    @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: LivePlayerFocus?
     @State private var footerVisible = false
     @State private var chatVisible = false
     @State private var activeModal: LivePlayerModal?
     @State private var loginModalWasPresented = false
-    @State private var seekFeedback: String?
-    @State private var seekFeedbackTask: Task<Void, Never>?
+    @State private var focusTask: Task<Void, Never>?
+    @State private var focusGeneration = 0
     @Namespace private var liveFocusScope
 
     private enum LivePlayerFocus: Hashable {
         case player
-        case playPause
-        case followHost
-        case chat
-        case browse
-        case returnLive
+        case control(LivePlaybackControl)
         case retry
         case footer(String)
     }
@@ -102,7 +97,11 @@ struct TVLivePlayerScreen: View {
             TVRemoteInputObserver(
                 isActive: true,
                 captureDirectionalPresses: {
-                    focused == .player && !footerVisible && !chatVisible
+                    focused == .player
+                        && !model.controlsVisible
+                        && !footerVisible
+                        && !chatVisible
+                        && model.playback.playbackError == nil
                 },
                 onDirectionBegan: handlePlayerDirectionBegan,
                 onHoldBegan: { _ in },
@@ -113,33 +112,49 @@ struct TVLivePlayerScreen: View {
         }
         .defaultFocus($focused, .player)
         .onAppear {
-            focused = model.playback.playbackError == nil ? .player : .retry
             model.prepareLiveChat(for: activeRoom)
+            requestInitialFocus()
         }
         .onPlayPauseCommand {
-            model.togglePlayback()
+            model.toggleLivePlayback()
         }
         .onExitCommand(perform: handleExit)
         .onChange(of: model.controlsVisible) { _, visible in
-            if !visible, !footerVisible, !chatVisible {
-                focused = .player
+            guard !footerVisible, !chatVisible else { return }
+            if visible, model.playback.playbackError == nil {
+                requestFocus(.control(.playPause), after: 40)
+            } else if !visible {
+                requestFocus(.player, after: 40)
             }
         }
         .onChange(of: model.currentLiveRoom?.id) { _, _ in
-            if footerVisible, let id = model.currentLiveRoom?.id {
-                focused = .footer(id)
+            if footerVisible {
+                requestFocus(.footer(footerTargetID), after: 80) {
+                    footerVisible
+                }
             }
         }
         .onChange(of: model.playback.playbackError) { _, error in
-            if error != nil, !footerVisible, !chatVisible {
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(180))
-                    guard model.playback.playbackError != nil,
-                          !footerVisible,
-                          !chatVisible else { return }
-                    focused = .retry
+            if error != nil {
+                chatVisible = false
+                footerVisible = false
+                model.dismissControls()
+                requestFocus(.retry, after: 100) {
+                    model.playback.playbackError != nil
+                        && !footerVisible
+                        && !chatVisible
                 }
+            } else if focused == .retry {
+                requestFocus(
+                    model.controlsVisible
+                        ? .control(.playPause)
+                        : .player,
+                    after: 80
+                )
             }
+        }
+        .onDisappear {
+            cancelFocusRequest()
         }
         .fullScreenCover(
             item: $activeModal,
@@ -178,7 +193,10 @@ struct TVLivePlayerScreen: View {
             TVPlayerSurface(player: model.playback.player)
                 .ignoresSafeArea()
 
-            if !footerVisible, !chatVisible {
+            if !footerVisible,
+               !chatVisible,
+               !model.controlsVisible,
+               model.playback.playbackError == nil {
                 playerFocusSurface
             }
 
@@ -197,13 +215,14 @@ struct TVLivePlayerScreen: View {
 
             persistentLiveHeader
 
-            if model.playback.isBuffering {
+            if showsLiveInitialLoading {
                 ProgressView()
                     .controlSize(.large)
                     .tint(.white)
                     .padding(28)
                     .background(.black.opacity(0.56), in: Circle())
                     .accessibilityLabel("直播正在缓冲")
+                    .accessibilityIdentifier("doutv.live.buffering")
             } else if let error = model.playback.playbackError {
                 playbackError(error)
                     .zIndex(2)
@@ -215,11 +234,6 @@ struct TVLivePlayerScreen: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
 
-            if let seekFeedback {
-                liveSeekFeedback(seekFeedback)
-                    .transition(.scale(scale: 0.94).combined(with: .opacity))
-                    .zIndex(5)
-            }
         }
         .focusSection()
     }
@@ -234,20 +248,14 @@ struct TVLivePlayerScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .onMoveCommand { direction in
-            switch direction {
-            case .up:
+            guard !model.controlsVisible else { return }
+            if direction == .up {
                 openFooter()
-            case .left:
-                seekLive(by: -LivePlayerRemoteRouter.seekInterval)
-            case .right:
-                seekLive(by: LivePlayerRemoteRouter.seekInterval)
-            default:
-                break
             }
         }
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("直播播放器")
-        .accessibilityHint("向上浏览频道，左右在支持时移时快退快进，按选择键显示播放控件")
+        .accessibilityHint("向上浏览频道，按选择键显示播放控件")
         .accessibilityValue(livePlaybackAccessibilityValue)
         .accessibilityIdentifier("doutv.live.player.surface")
     }
@@ -342,22 +350,16 @@ struct TVLivePlayerScreen: View {
                                 }
                         }
                         .buttonStyle(TVLiveControlButtonStyle())
-                        .focused($focused, equals: .playPause)
-                        .onMoveCommand { direction in
-                            if direction == .up {
-                                openFooter()
-                            } else if direction == .right {
-                                focused = canFollowHost ? .followHost : .chat
-                            } else if direction == .down {
-                                focused = .browse
-                            }
+                        .focused($focused, equals: .control(.playPause))
+                        .onMoveCommand {
+                            handleLiveControlMove($0, from: .playPause)
                         }
                         .accessibilityLabel(
                             model.isPlaying ? "暂停直播" : "继续播放直播"
                         )
                         .accessibilityIdentifier("doutv.live.playpause")
 
-                        if !model.playback.isBuffering {
+                        if !showsLiveInitialLoading {
                             Text(model.isPlaying ? "播放中" : "已暂停")
                                 .font(
                                     .system(
@@ -383,6 +385,7 @@ struct TVLivePlayerScreen: View {
                                 )
                         }
                     }
+                    .focusSection()
                 }
 
                 Spacer()
@@ -394,7 +397,7 @@ struct TVLivePlayerScreen: View {
                             symbol: activeRoom.isFollowing
                                 ? "checkmark.circle.fill"
                                 : "person.badge.plus",
-                            focus: .followHost,
+                            control: .followHost,
                             identifier: "doutv.live.host.follow"
                         ) {
                             Task { await model.toggleLiveHostFollow() }
@@ -404,7 +407,7 @@ struct TVLivePlayerScreen: View {
                     liveActionButton(
                         "聊天",
                         symbol: "text.bubble.fill",
-                        focus: .chat,
+                        control: .chat,
                         identifier: "doutv.live.chat.open"
                     ) {
                         openChat()
@@ -413,24 +416,13 @@ struct TVLivePlayerScreen: View {
                     liveActionButton(
                         "浏览频道",
                         symbol: "rectangle.stack.fill",
-                        focus: .browse,
+                        control: .browse,
                         identifier: "doutv.live.footer.open"
                     ) {
                         openFooter()
                     }
-
-                    if model.playback.isBehindLive {
-                        liveActionButton(
-                            "回到直播",
-                            symbol: "dot.radiowaves.left.and.right",
-                            focus: .returnLive,
-                            identifier: "doutv.live.return"
-                        ) {
-                            model.seekToLiveEdge()
-                            model.showToast("已回到直播")
-                        }
-                    }
                 }
+                .focusSection()
             }
             .padding(.horizontal, TVDesign.contentInset)
             .padding(.bottom, 60)
@@ -446,7 +438,7 @@ struct TVLivePlayerScreen: View {
     private func liveActionButton(
         _ title: String,
         symbol: String,
-        focus: LivePlayerFocus,
+        control: LivePlaybackControl,
         identifier: String,
         action: @escaping () -> Void
     ) -> some View {
@@ -458,13 +450,9 @@ struct TVLivePlayerScreen: View {
                 .background(.ultraThinMaterial, in: Capsule())
         }
         .buttonStyle(TVLiveControlButtonStyle())
-        .focused($focused, equals: focus)
-        .onMoveCommand { direction in
-            if direction == .up {
-                openFooter()
-            } else if direction == .left {
-                focused = .playPause
-            }
+        .focused($focused, equals: .control(control))
+        .onMoveCommand {
+            handleLiveControlMove($0, from: control)
         }
         .accessibilityIdentifier(identifier)
     }
@@ -488,11 +476,6 @@ struct TVLivePlayerScreen: View {
                 }
                 .buttonStyle(TVLiveSecondaryButtonStyle())
                 .focused($focused, equals: .retry)
-                .onMoveCommand { direction in
-                    if direction == .up {
-                        openFooter()
-                    }
-                }
                 .accessibilityIdentifier("doutv.live.retry")
             }
         }
@@ -565,6 +548,24 @@ struct TVLivePlayerScreen: View {
                 }
                 .scrollIndicators(.hidden)
                 .focusSection()
+                .onAppear {
+                    let target = footerTargetID
+                    proxy.scrollTo(target, anchor: .center)
+                    requestFocus(.footer(target), after: 80) {
+                        footerVisible && model.liveRooms.contains {
+                            $0.id == target
+                        }
+                    }
+                }
+                .onChange(of: activeRoom.id) { _, _ in
+                    let target = footerTargetID
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        proxy.scrollTo(target, anchor: .center)
+                    }
+                    requestFocus(.footer(target), after: 80) {
+                        footerVisible
+                    }
+                }
                 .onChange(of: focused) { _, value in
                     guard case .footer(let id) = value else { return }
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -580,7 +581,7 @@ struct TVLivePlayerScreen: View {
                 .fill(Color.white.opacity(0.12))
                 .frame(height: 1)
         }
-        .defaultFocus($focused, .footer(activeRoom.id))
+        .defaultFocus($focused, .footer(footerTargetID))
     }
 
     private var focusedFooterChannel: DouyinLiveRoom? {
@@ -588,39 +589,88 @@ struct TVLivePlayerScreen: View {
         return model.liveRooms.first { $0.id == id }
     }
 
-    private func liveSeekFeedback(_ text: String) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: text.hasPrefix("快退") ? "gobackward.10" : "goforward.10")
-                .font(.system(size: 40, weight: .semibold))
-            Text(text)
-                .font(.system(size: 25, weight: .semibold))
+    private var showsLiveInitialLoading: Bool {
+        LivePlaybackPresentation.showsLoading(
+            isBuffering: model.playback.isBuffering,
+            hasReadyMedia: model.playback.hasReadyMedia
+        )
+    }
+
+    private var availableLiveControls: [LivePlaybackControl] {
+        var controls: [LivePlaybackControl] = [.playPause]
+        if canFollowHost {
+            controls.append(.followHost)
         }
-        .padding(.horizontal, 32)
-        .padding(.vertical, 20)
-        .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .allowsHitTesting(false)
-        .accessibilityIdentifier("doutv.live.seek.feedback")
+        controls.append(contentsOf: [.chat, .browse])
+        return controls
+    }
+
+    private var footerTargetID: String {
+        if model.liveRooms.contains(where: { $0.id == activeRoom.id }) {
+            return activeRoom.id
+        }
+        return model.liveRooms.first?.id ?? activeRoom.id
+    }
+
+    private func handleLiveControlMove(
+        _ direction: MoveCommandDirection,
+        from control: LivePlaybackControl
+    ) {
+        model.registerPlaybackInteraction()
+        let mappedDirection: TVMoveDirection
+        switch direction {
+        case .up:
+            mappedDirection = .up
+        case .down:
+            mappedDirection = .down
+        case .left:
+            mappedDirection = .left
+        case .right:
+            mappedDirection = .right
+        @unknown default:
+            return
+        }
+        guard
+            let target = LivePlaybackControlFocusRouter.move(
+                from: control,
+                direction: mappedDirection,
+                available: availableLiveControls
+            ),
+            target != control
+        else {
+            requestFocus(.control(control))
+            return
+        }
+        requestFocus(.control(target))
     }
 
     private func handlePlayerDirectionBegan(_ type: UIPress.PressType) {
-        switch type {
-        case .upArrow:
+        if type == .upArrow {
             openFooter()
-        case .leftArrow:
-            seekLive(by: -LivePlayerRemoteRouter.seekInterval)
-        case .rightArrow:
-            seekLive(by: LivePlayerRemoteRouter.seekInterval)
-        default:
-            break
         }
     }
 
     private func revealControls() {
+        guard model.playback.playbackError == nil else {
+            requestFocus(.retry)
+            return
+        }
         model.revealControls()
-        focused = model.playback.playbackError == nil ? .playPause : .retry
+        model.registerPlaybackInteraction()
+        requestFocus(.control(.playPause), after: 40) {
+            model.controlsVisible
+                && !footerVisible
+                && !chatVisible
+        }
     }
 
     private func openFooter() {
+        guard
+            !footerVisible,
+            model.playback.playbackError == nil
+        else {
+            return
+        }
         guard !model.liveRooms.isEmpty else {
             model.showToast("暂无可切换的直播频道")
             return
@@ -629,22 +679,24 @@ struct TVLivePlayerScreen: View {
             chatVisible = false
         }
         model.hideControls()
-        focused = .footer(activeRoom.id)
+        cancelFocusRequest()
         withAnimation(.easeInOut(duration: 0.22)) {
             footerVisible = true
         }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(260))
-            focused = .footer(activeRoom.id)
-            resetFocus(in: liveFocusScope)
+        let target = footerTargetID
+        requestFocus(.footer(target), after: 100) {
+            footerVisible && model.liveRooms.contains { $0.id == target }
         }
     }
 
     private func closeFooter() {
+        cancelFocusRequest()
         withAnimation(.easeInOut(duration: 0.22)) {
             footerVisible = false
         }
-        focused = .player
+        requestFocus(.player, after: 80) {
+            !footerVisible && !chatVisible
+        }
     }
 
     private func openChat() {
@@ -653,13 +705,16 @@ struct TVLivePlayerScreen: View {
         }
         model.prepareLiveChat(for: activeRoom)
         model.hideControls()
-        focused = nil
+        cancelFocusRequest()
         chatVisible = true
     }
 
     private func closeChat() {
+        cancelFocusRequest()
         chatVisible = false
-        focused = .player
+        requestFocus(.player, after: 80) {
+            !chatVisible && !footerVisible
+        }
     }
 
     private func openChatComposer() {
@@ -678,29 +733,57 @@ struct TVLivePlayerScreen: View {
             closeFooter()
         } else if model.controlsVisible {
             model.dismissControls()
-            focused = .player
+            requestFocus(.player, after: 60)
         } else {
             model.stopLiveForBrowser()
             onReturn()
         }
     }
 
-    private func seekLive(by seconds: Double) {
-        guard model.playback.supportsTimeshift, seconds != 0 else { return }
-        model.seek(by: seconds)
-        focused = .player
-        let prefix = seconds < 0 ? "快退" : "快进"
-        withAnimation(.easeOut(duration: 0.12)) {
-            seekFeedback = "\(prefix) \(Int(abs(seconds))) 秒"
-        }
-        seekFeedbackTask?.cancel()
-        seekFeedbackTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(900))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeIn(duration: 0.16)) {
-                seekFeedback = nil
+    private func requestInitialFocus() {
+        if model.playback.playbackError != nil {
+            requestFocus(.retry, after: 60)
+        } else if model.controlsVisible {
+            requestFocus(.control(.playPause), after: 60) {
+                model.controlsVisible
+                    && !footerVisible
+                    && !chatVisible
             }
+        } else {
+            requestFocus(.player, after: 60)
         }
+    }
+
+    private func requestFocus(
+        _ target: LivePlayerFocus,
+        after milliseconds: Int = 0,
+        condition: @escaping @MainActor () -> Bool = { true }
+    ) {
+        focusTask?.cancel()
+        focusGeneration += 1
+        let generation = focusGeneration
+        focusTask = Task { @MainActor in
+            if milliseconds > 0 {
+                try? await Task.sleep(
+                    for: .milliseconds(milliseconds)
+                )
+            }
+            guard
+                !Task.isCancelled,
+                generation == focusGeneration,
+                condition()
+            else {
+                return
+            }
+            focused = target
+            focusTask = nil
+        }
+    }
+
+    private func cancelFocusRequest() {
+        focusTask?.cancel()
+        focusTask = nil
+        focusGeneration += 1
     }
 }
 
@@ -935,6 +1018,7 @@ struct TVLiveChatPanel: View {
             .padding(.horizontal, TVDesign.panelContentInset)
         }
         .padding(.vertical, 14)
+        .focusSection()
     }
 
     private var composerTrigger: some View {
@@ -971,6 +1055,7 @@ struct TVLiveChatPanel: View {
         }
         .padding(.horizontal, TVDesign.panelContentInset)
         .padding(.vertical, 20)
+        .focusSection()
     }
 
     private func send(_ text: String) {

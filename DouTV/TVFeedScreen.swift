@@ -30,9 +30,9 @@ struct TVFeedScreen: View {
     @State private var holdSpeed = HoldSeekSpeed()
     @State private var holdCycleTask: Task<Void, Never>?
     @State private var horizontalTapTask: Task<Void, Never>?
-    @State private var horizontalReleaseTask: Task<Void, Never>?
-    @State private var lastHorizontalDirection: FeedDirection?
-    @State private var lastHorizontalMoveAt: TimeInterval = 0
+    @State private var pendingHorizontalDirection: FeedDirection?
+    @State private var pendingHorizontalTapCount = 0
+    @State private var lastQueuedHorizontalAt: TimeInterval = 0
     @State private var horizontalSeekFocusTarget: TVFocusTarget = .playback
     @State private var progressTouchActive = false
     @State private var progressPanStartTime: Double?
@@ -314,7 +314,7 @@ struct TVFeedScreen: View {
                 captureDirectionalPresses: {
                     (
                         (!model.controlsVisible && focused == .playback)
-                            || focused == .progress
+                            || (model.controlsVisible && focused == .progress)
                     )
                         && !progressTouchActive
                         && !showComments
@@ -327,7 +327,8 @@ struct TVFeedScreen: View {
                 onHoldBegan: handleDirectionalHoldBegan,
                 onDirectionEnded: handleDirectionalPressEnded,
                 captureHorizontalPans: {
-                    focused == .progress
+                    model.controlsVisible
+                        && focused == .progress
                         && !showComments
                         && !showAuthor
                         && !showMore
@@ -400,6 +401,7 @@ struct TVFeedScreen: View {
         .onDisappear {
             bufferingIndicatorTask?.cancel()
             playbackFeedbackTask?.cancel()
+            horizontalTapTask?.cancel()
         }
     }
 
@@ -546,7 +548,7 @@ struct TVFeedScreen: View {
         .buttonStyle(TVPlaybackFocusButtonStyle())
         .focused($focused, equals: .playback)
         .prefersDefaultFocus(prefersDefaultFocus, in: preferredFocusNamespace)
-        .onMoveCommand(perform: handleFallbackHorizontalMove)
+        .onMoveCommand(perform: handlePlaybackSurfaceMove)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .accessibilityLabel("短视频画面")
@@ -1158,7 +1160,7 @@ struct TVFeedScreen: View {
     }
 
     private var playbackAccessibilityHint: String {
-        "上下切换视频，左右轻按快退快进 10 秒，长按倍速快退快进；按选择键打开播放控制并将焦点放到进度条，进度条上左右快退快进、上下切换到右侧操作按钮，点按播放暂停键切换播放，快速双击刷新当前视频流"
+        "上下切换视频，左右轻按快退快进 15 秒，长按倍速快退快进；按选择键打开播放控制并将焦点放到进度条，进度条上左右快退快进、上下切换到右侧操作按钮，点按播放暂停键切换播放，快速双击刷新当前视频流"
     }
 
     private func restorePlaybackFocus() {
@@ -1328,15 +1330,11 @@ struct TVFeedScreen: View {
         guard !progressTouchActive else { return }
         switch direction {
         case .left:
-            scheduleHorizontalTap(
-                direction: .previous,
-                focusTarget: .progress
-            )
+            focused = .progress
+            queueHorizontalTap(direction: .previous, focusTarget: .progress)
         case .right:
-            scheduleHorizontalTap(
-                direction: .next,
-                focusTarget: .progress
-            )
+            focused = .progress
+            queueHorizontalTap(direction: .next, focusTarget: .progress)
         case .up:
             focusActionRailFromProgress(.author)
         case .down:
@@ -1347,14 +1345,13 @@ struct TVFeedScreen: View {
     }
 
     private func handleProgressPanBegan() {
-        guard focused == .progress else { return }
+        guard model.controlsVisible, focused == .progress else { return }
         // Match QvPlayer's web transport: dragging previews the value and
         // commits one absolute seek only after the gesture ends.
         progressTouchActive = true
         progressPanStartTime = model.playback.currentTime
         progressPanPreviewTime = model.playback.currentTime
-        horizontalTapTask?.cancel()
-        horizontalTapTask = nil
+        cancelPendingHorizontalTap()
         seekFeedbackTask?.cancel()
         seekFeedbackTask = nil
         seekFeedback = nil
@@ -1367,6 +1364,7 @@ struct TVFeedScreen: View {
     private func handleProgressPanChanged(_ translation: CGFloat) {
         guard
             progressTouchActive,
+            model.controlsVisible,
             focused == .progress,
             progressTrackWidth > 0
         else {
@@ -1383,24 +1381,35 @@ struct TVFeedScreen: View {
             startTime: progressPanStartTime,
             horizontalTranslation: Double(translation),
             trackWidth: Double(progressTrackWidth),
-            duration: duration
+            duration: duration,
+            sensitivity: PlaybackScrubber.tvOSDragSensitivity
         )
         progressPanPreviewTime = targetTime
         focused = .progress
         model.userInteracted()
     }
 
-    private func handleProgressPanEnded() {
+    private func handleProgressPanEnded(commit: Bool) {
         guard progressTouchActive else { return }
         let targetTime = progressPanPreviewTime
+        let startTime = progressPanStartTime
         progressTouchActive = false
         progressPanStartTime = nil
-        if let targetTime {
-            model.playback.seek(to: targetTime)
-        }
         progressPanPreviewTime = nil
         focused = .progress
         model.userInteracted()
+        guard
+            commit,
+            let targetTime,
+            let startTime,
+            PlaybackScrubber.shouldCommit(
+                startTime: startTime,
+                targetTime: targetTime
+            )
+        else {
+            return
+        }
+        model.playback.seek(to: targetTime)
     }
 
     private func focusActionRailFromProgress(_ target: TVFocusTarget) {
@@ -1482,12 +1491,12 @@ struct TVFeedScreen: View {
         if focused == .progress {
             switch type {
             case .leftArrow:
-                scheduleHorizontalTap(
+                queueHorizontalTap(
                     direction: .previous,
                     focusTarget: .progress
                 )
             case .rightArrow:
-                scheduleHorizontalTap(
+                queueHorizontalTap(
                     direction: .next,
                     focusTarget: .progress
                 )
@@ -1504,9 +1513,17 @@ struct TVFeedScreen: View {
         case .downArrow:
             advanceShort(.next)
         case .leftArrow:
-            scheduleHorizontalTap(direction: .previous)
+            focused = .playback
+            queueHorizontalTap(
+                direction: .previous,
+                focusTarget: .playback
+            )
         case .rightArrow:
-            scheduleHorizontalTap(direction: .next)
+            focused = .playback
+            queueHorizontalTap(
+                direction: .next,
+                focusTarget: .playback
+            )
         default:
             break
         }
@@ -1613,8 +1630,7 @@ struct TVFeedScreen: View {
     ) {
         horizontalSeekFocusTarget = focusTarget
         focused = focusTarget
-        horizontalTapTask?.cancel()
-        horizontalTapTask = nil
+        cancelPendingHorizontalTap()
         activeHoldDirection = direction
         holdSpeed = HoldSeekSpeed()
         model.beginSeekHold(direction, speed: holdSpeed.value)
@@ -1648,60 +1664,74 @@ struct TVFeedScreen: View {
         }
     }
 
-    private func scheduleHorizontalTap(
-        direction: FeedDirection,
-        focusTarget: TVFocusTarget = .playback
+    private func handlePlaybackSurfaceMove(
+        _ direction: MoveCommandDirection
     ) {
-        horizontalTapTask?.cancel()
-        horizontalTapTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(520))
-            guard !Task.isCancelled, activeHoldDirection == nil else {
-                return
-            }
-            focused = focusTarget
-            let seconds = direction == .next
-                ? ShortsRemoteRouter.seekInterval
-                : -ShortsRemoteRouter.seekInterval
-            seek(by: seconds, focusTarget: focusTarget)
+        guard !model.controlsVisible else { return }
+        switch direction {
+        case .left:
+            focused = .playback
+            queueHorizontalTap(direction: .previous, focusTarget: .playback)
+        case .right:
+            focused = .playback
+            queueHorizontalTap(direction: .next, focusTarget: .playback)
+        default:
+            focused = .playback
         }
     }
 
-    private func handleFallbackHorizontalMove(_ direction: MoveCommandDirection) {
-        guard !model.controlsVisible else { return }
-        let feedDirection: FeedDirection
-        switch direction {
-        case .left: feedDirection = .previous
-        case .right: feedDirection = .next
-        default: return
-        }
-        focused = .playback
-        DispatchQueue.main.async {
-            focused = .playback
-        }
+    private func queueHorizontalTap(
+        direction: FeedDirection,
+        focusTarget: TVFocusTarget
+    ) {
         let now = ProcessInfo.processInfo.systemUptime
-        let repeating = lastHorizontalDirection == feedDirection
-            && now - lastHorizontalMoveAt < 0.32
-        lastHorizontalDirection = feedDirection
-        lastHorizontalMoveAt = now
-
-        if repeating {
-            horizontalTapTask?.cancel()
-            if activeHoldDirection == nil {
-                beginHorizontalHold(feedDirection)
-            }
+        if pendingHorizontalDirection == direction,
+           now - lastQueuedHorizontalAt < 0.08 {
+            return
+        }
+        lastQueuedHorizontalAt = now
+        if pendingHorizontalDirection == direction {
+            pendingHorizontalTapCount = min(pendingHorizontalTapCount + 1, 8)
         } else {
-            scheduleHorizontalTap(direction: feedDirection)
+            pendingHorizontalDirection = direction
+            pendingHorizontalTapCount = 1
         }
-
-        horizontalReleaseTask?.cancel()
-        horizontalReleaseTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(260))
-            guard !Task.isCancelled, lastHorizontalDirection == feedDirection else { return }
-            lastHorizontalDirection = nil
-            if activeHoldDirection != nil {
-                endHorizontalHold()
+        horizontalSeekFocusTarget = focusTarget
+        horizontalTapTask?.cancel()
+        horizontalTapTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(310))
+            guard
+                !Task.isCancelled,
+                activeHoldDirection == nil,
+                !progressTouchActive,
+                model.playback.playbackError == nil
+            else {
+                return
             }
+            let focusIsValid = focusTarget == .progress
+                ? focused == .progress && model.controlsVisible
+                : focused == .playback && !model.controlsVisible
+            guard focusIsValid else {
+                cancelPendingHorizontalTap()
+                return
+            }
+            let steps = max(pendingHorizontalTapCount, 1)
+            let interval = direction == .next
+                ? ShortsRemoteRouter.seekInterval
+                : -ShortsRemoteRouter.seekInterval
+            pendingHorizontalDirection = nil
+            pendingHorizontalTapCount = 0
+            horizontalTapTask = nil
+            seek(by: interval * Double(steps), focusTarget: focusTarget)
         }
+    }
+
+    private func cancelPendingHorizontalTap() {
+        horizontalTapTask?.cancel()
+        horizontalTapTask = nil
+        pendingHorizontalDirection = nil
+        pendingHorizontalTapCount = 0
+        lastQueuedHorizontalAt = 0
     }
 
     private func showHoldFeedback(direction: FeedDirection, speed: Float) {
@@ -1728,6 +1758,7 @@ struct TVFeedScreen: View {
     ) {
         guard seconds != 0 else { return }
         model.seek(by: seconds)
+        model.registerPlaybackInteraction()
         focused = focusTarget
         let prefix = seconds < 0 ? "快退" : "快进"
         let time = FeedFormatting.duration(model.playback.currentTime)

@@ -121,7 +121,7 @@ public enum ShortsFeedCommand: Equatable, Sendable {
 }
 
 public enum ShortsRemoteRouter {
-    public static let seekInterval: Double = 10
+    public static let seekInterval: Double = 15
 
     public static func command(for direction: TVMoveDirection) -> ShortsFeedCommand? {
         switch direction {
@@ -143,31 +143,189 @@ public enum LivePlayerFocus {
 public enum LivePlayerCommand: Equatable, Sendable {
     case openContentFooter
     case revealControls
-    case seekBackward(seconds: Double)
-    case seekForward(seconds: Double)
     case togglePlayback
     case dismiss
 }
 
 public enum LivePlayerRemoteRouter {
-    public static let seekInterval: Double = 10
-
     public static func command(for input: TVInput) -> LivePlayerCommand? {
         switch input {
         case .up:
             return .openContentFooter
         case .select:
             return .revealControls
-        case .left:
-            return .seekBackward(seconds: seekInterval)
-        case .right:
-            return .seekForward(seconds: seekInterval)
         case .playPause:
             return .togglePlayback
         case .menu:
             return .dismiss
-        case .down, .swipeUp:
+        case .left, .right, .down, .swipeUp:
             return nil
+        }
+    }
+}
+
+public enum LivePlaybackControl: Hashable, Sendable {
+    case playPause
+    case followHost
+    case chat
+    case browse
+}
+
+public enum LivePlaybackControlFocusRouter {
+    public static func move(
+        from current: LivePlaybackControl,
+        direction: TVMoveDirection,
+        available: [LivePlaybackControl]
+    ) -> LivePlaybackControl? {
+        let controls = available.reduce(into: [LivePlaybackControl]()) {
+            if !$0.contains($1) {
+                $0.append($1)
+            }
+        }
+        guard controls.contains(current) else {
+            return controls.first
+        }
+
+        let rail = controls.filter { $0 != .playPause }
+        switch (current, direction) {
+        case (.playPause, .left):
+            return nil
+        case (.playPause, .right), (.playPause, .up):
+            return rail.first
+        case (.playPause, .down):
+            return rail.last
+        case (_, .left):
+            return .playPause
+        case (_, .right):
+            return nil
+        case (_, .up):
+            guard let index = rail.firstIndex(of: current), index > 0 else {
+                return .playPause
+            }
+            return rail[index - 1]
+        case (_, .down):
+            guard let index = rail.firstIndex(of: current) else {
+                return controls.first
+            }
+            return index + 1 < rail.count
+                ? rail[index + 1]
+                : .playPause
+        }
+    }
+}
+
+public enum LivePlaybackPresentation {
+    public static func showsLoading(
+        isBuffering: Bool,
+        hasReadyMedia: Bool
+    ) -> Bool {
+        isBuffering && !hasReadyMedia
+    }
+}
+
+public enum LiveBrowserFocusTarget: Hashable, Sendable {
+    case refresh
+    case followed(String)
+    case featured(String)
+    case grid(String)
+    case retry
+
+    public var roomID: String? {
+        switch self {
+        case .followed(let id), .featured(let id), .grid(let id):
+            return id
+        case .refresh, .retry:
+            return nil
+        }
+    }
+
+    public var scrollAnchor: String? {
+        switch self {
+        case .followed(let id):
+            return "live-browser-followed-\(id)"
+        case .featured(let id):
+            return "live-browser-featured-\(id)"
+        case .grid(let id):
+            return "live-browser-grid-\(id)"
+        case .refresh, .retry:
+            return nil
+        }
+    }
+}
+
+public enum LiveBrowserFocusResolver {
+    public static let featuredLimit = 8
+
+    public static func preferred(
+        currentRoomID: String?,
+        followedRoomIDs: [String],
+        liveRoomIDs: [String]
+    ) -> LiveBrowserFocusTarget {
+        if let currentRoomID {
+            if followedRoomIDs.contains(currentRoomID) {
+                return .followed(currentRoomID)
+            }
+            if let index = liveRoomIDs.firstIndex(of: currentRoomID) {
+                return index < min(featuredLimit, liveRoomIDs.count)
+                    ? .featured(currentRoomID)
+                    : .grid(currentRoomID)
+            }
+        }
+        if let id = followedRoomIDs.first {
+            return .followed(id)
+        }
+        if let id = liveRoomIDs.first {
+            return .featured(id)
+        }
+        return .refresh
+    }
+
+    public static func resolved(
+        retaining target: LiveBrowserFocusTarget?,
+        currentRoomID: String?,
+        followedRoomIDs: [String],
+        liveRoomIDs: [String]
+    ) -> LiveBrowserFocusTarget {
+        if let target,
+           isAvailable(
+               target,
+               followedRoomIDs: followedRoomIDs,
+               liveRoomIDs: liveRoomIDs
+           ) {
+            return target
+        }
+        if let roomID = target?.roomID,
+           followedRoomIDs.contains(roomID) || liveRoomIDs.contains(roomID) {
+            let relocated = preferred(
+                currentRoomID: roomID,
+                followedRoomIDs: followedRoomIDs,
+                liveRoomIDs: liveRoomIDs
+            )
+            if relocated != .refresh {
+                return relocated
+            }
+        }
+        return preferred(
+            currentRoomID: currentRoomID,
+            followedRoomIDs: followedRoomIDs,
+            liveRoomIDs: liveRoomIDs
+        )
+    }
+
+    public static func isAvailable(
+        _ target: LiveBrowserFocusTarget,
+        followedRoomIDs: [String],
+        liveRoomIDs: [String]
+    ) -> Bool {
+        switch target {
+        case .refresh, .retry:
+            return true
+        case .followed(let id):
+            return followedRoomIDs.contains(id)
+        case .featured(let id):
+            return liveRoomIDs.prefix(featuredLimit).contains(id)
+        case .grid(let id):
+            return liveRoomIDs.contains(id)
         }
     }
 }

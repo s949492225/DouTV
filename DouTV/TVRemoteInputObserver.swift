@@ -10,7 +10,7 @@ struct TVRemoteInputObserver: UIViewRepresentable {
     let captureHorizontalPans: () -> Bool
     let onHorizontalPanBegan: () -> Void
     let onHorizontalPanChanged: (CGFloat) -> Void
-    let onHorizontalPanEnded: () -> Void
+    let onHorizontalPanEnded: (Bool) -> Void
 
     init(
         isActive: Bool,
@@ -21,7 +21,7 @@ struct TVRemoteInputObserver: UIViewRepresentable {
         captureHorizontalPans: @escaping () -> Bool = { false },
         onHorizontalPanBegan: @escaping () -> Void = {},
         onHorizontalPanChanged: @escaping (CGFloat) -> Void = { _ in },
-        onHorizontalPanEnded: @escaping () -> Void = {}
+        onHorizontalPanEnded: @escaping (Bool) -> Void = { _ in }
     ) {
         self.isActive = isActive
         self.captureDirectionalPresses = captureDirectionalPresses
@@ -67,6 +67,9 @@ struct TVRemoteInputObserver: UIViewRepresentable {
             panRecognizer.delegate = self
             panRecognizer.cancelsTouchesInView = false
             panRecognizer.delaysTouchesBegan = false
+            panRecognizer.allowedTouchTypes = [
+                NSNumber(value: UITouch.TouchType.indirect.rawValue)
+            ]
             panRecognizer.addTarget(
                 self,
                 action: #selector(handleHorizontalPan(_:))
@@ -91,7 +94,7 @@ struct TVRemoteInputObserver: UIViewRepresentable {
         private var captureHorizontalPans: (() -> Bool)?
         private var onHorizontalPanBegan: (() -> Void)?
         private var onHorizontalPanChanged: ((CGFloat) -> Void)?
-        private var onHorizontalPanEnded: (() -> Void)?
+        private var onHorizontalPanEnded: ((Bool) -> Void)?
 
         func update(from representable: TVRemoteInputObserver) {
             isActive = representable.isActive
@@ -163,8 +166,10 @@ struct TVRemoteInputObserver: UIViewRepresentable {
                 onHorizontalPanChanged?(
                     recognizer.translation(in: view).x
                 )
-            case .ended, .cancelled, .failed:
-                onHorizontalPanEnded?()
+            case .ended:
+                onHorizontalPanEnded?(true)
+            case .cancelled, .failed:
+                onHorizontalPanEnded?(false)
             default:
                 break
             }
@@ -194,7 +199,7 @@ private final class DirectionalPressGestureRecognizer: UIGestureRecognizer {
     var onHoldBegan: ((UIPress.PressType) -> Void)?
     var onDirectionEnded: ((UIPress.PressType, Bool) -> Void)?
 
-    private let holdThreshold: TimeInterval = 0.45
+    private let holdThreshold: TimeInterval = 0.30
     private var activeType: UIPress.PressType?
     private var didBeginHold = false
     private var holdWorkItem: DispatchWorkItem?
