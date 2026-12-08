@@ -1087,6 +1087,11 @@ final class DouTVUITests: XCTestCase {
                 .waitForExistence(timeout: 5)
         )
         XCTAssertEqual(app.state, .runningForeground)
+        pause(0.8)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.progress"].exists
+        )
+        XCTAssertFalse(app.buttons["doutv.action.author"].exists)
         XCTAssertTrue(
             app.descendants(matching: .any)["doutv.progress"]
                 .waitForNonExistence(timeout: 5)
@@ -1096,6 +1101,21 @@ final class DouTVUITests: XCTestCase {
                 .waitForNonExistence(timeout: 5)
         )
         attach("sidebar-without-playback-chrome")
+
+        press(.menu)
+        pause(0.8)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.sidebar"]
+                .waitForNonExistence(timeout: 5)
+        )
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.progress"].exists
+        )
+        XCTAssertFalse(app.buttons["doutv.action.author"].exists)
+        XCTAssertTrue(
+            waitUntilFocused(app.buttons["doutv.playback"], timeout: 3)
+        )
     }
 
     @MainActor

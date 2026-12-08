@@ -8,6 +8,7 @@ struct TVFeedScreen: View {
     @ObservedObject private var playback: PlaybackController
     let preferredFocusNamespace: Namespace.ID
     let prefersDefaultFocus: Bool
+    let navigationVisible: Bool
     let onShowNavigation: () -> Void
     let onOpenRecommendations: () -> Void
     @Environment(\.resetFocus) private var resetFocus
@@ -58,6 +59,7 @@ struct TVFeedScreen: View {
         model: FeedViewModel,
         preferredFocusNamespace: Namespace.ID,
         prefersDefaultFocus: Bool,
+        navigationVisible: Bool,
         onShowNavigation: @escaping () -> Void,
         onOpenRecommendations: @escaping () -> Void
     ) {
@@ -65,6 +67,7 @@ struct TVFeedScreen: View {
         _playback = ObservedObject(wrappedValue: model.playback)
         self.preferredFocusNamespace = preferredFocusNamespace
         self.prefersDefaultFocus = prefersDefaultFocus
+        self.navigationVisible = navigationVisible
         self.onShowNavigation = onShowNavigation
         self.onOpenRecommendations = onOpenRecommendations
     }
@@ -345,7 +348,11 @@ struct TVFeedScreen: View {
             handlePlayPauseCommand()
         }
         .onChange(of: focused) { _, target in
-            if let target, isActionRailTarget(target) {
+            guard let target else {
+                actionRailActive = false
+                return
+            }
+            if isActionRailTarget(target) {
                 lastActionRailTarget = target
                 actionRailActive = true
             } else {
@@ -353,6 +360,12 @@ struct TVFeedScreen: View {
             }
             guard target != .playback else { return }
             model.userInteracted()
+        }
+        .onChange(of: navigationVisible) { wasVisible, isVisible in
+            guard wasVisible, !isVisible else { return }
+            model.dismissControls()
+            actionRailActive = false
+            requestFeedFocus()
         }
         .onChange(of: navigationMenuFocused) { _, isFocused in
             if isFocused {

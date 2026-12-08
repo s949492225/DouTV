@@ -6,16 +6,7 @@ on:
   pull_request:
 
 jobs:
-  core:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Test cross-platform core
-        working-directory: Packages/DouTVCore
-        run: swift test
-
-  tvos-build:
+  core-and-tvos-build:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
@@ -31,36 +22,41 @@ jobs:
       - name: Generate tvOS project
         run: xcodegen generate --spec project-tv.yml
 
-      - name: Build tvOS app and tests
+      - name: Build tvOS and run validation in parallel
         run: |
+          set -euo pipefail
+          VALIDATION_LOG="$RUNNER_TEMP/validation.log"
+          (
+            set -euo pipefail
+            cd "$GITHUB_WORKSPACE/Packages/DouTVCore"
+            swift test
+            cd "$GITHUB_WORKSPACE"
+            xcodebuild \
+              -project DouTV.xcodeproj \
+              -scheme DouTVJavaScriptTests \
+              -destination 'platform=macOS' \
+              -derivedDataPath "$RUNNER_TEMP/DouTVValidationDerivedData" \
+              CODE_SIGNING_ALLOWED=NO \
+              test
+          ) > "$VALIDATION_LOG" 2>&1 &
+          VALIDATION_PID=$!
+
+          set +e
           xcodebuild \
             -project DouTV.xcodeproj \
             -scheme DouTV \
             -destination 'generic/platform=tvOS' \
+            -derivedDataPath "$RUNNER_TEMP/DouTVBuildDerivedData" \
             CODE_SIGNING_ALLOWED=NO \
             build-for-testing
+          BUILD_STATUS=$?
+          wait "$VALIDATION_PID"
+          VALIDATION_STATUS=$?
+          set -e
 
-  javascript:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Select Xcode
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: "26.3"
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Generate tvOS project
-        run: xcodegen generate --spec project-tv.yml
-
-      - name: Test JavaScriptCore request bridge
-        run: |
-          xcodebuild \
-            -project DouTV.xcodeproj \
-            -scheme DouTVJavaScriptTests \
-            -destination 'platform=macOS' \
-            CODE_SIGNING_ALLOWED=NO \
-            test
+          tail -n 120 "$VALIDATION_LOG"
+          if (( BUILD_STATUS != 0 )); then
+            echo "tvOS build failed with status ${BUILD_STATUS}" >&2
+            exit "$BUILD_STATUS"
+          fi
+          exit "$VALIDATION_STATUS"

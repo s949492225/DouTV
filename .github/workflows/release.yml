@@ -44,42 +44,7 @@ jobs:
           git fetch origin "refs/heads/${TAG}:refs/remotes/origin/${TAG}"
           test "$(git rev-parse HEAD)" = "$(git rev-parse "origin/${TAG}")"
 
-  tests:
-    needs: validate
-    runs-on: macos-15
-    env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
-    steps:
-      - name: Check out release revision
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ env.TAG }}
-
-      - name: Select Xcode
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: "26.3"
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Test cross-platform core
-        working-directory: Packages/DouTVCore
-        run: swift test
-
-      - name: Generate tvOS project
-        run: xcodegen generate --spec project-tv.yml
-
-      - name: Test JavaScriptCore request bridge
-        run: |
-          xcodebuild \
-            -project DouTV.xcodeproj \
-            -scheme DouTVJavaScriptTests \
-            -destination 'platform=macOS' \
-            CODE_SIGNING_ALLOWED=NO \
-            test
-
-  build:
+  build-and-release:
     needs: validate
     runs-on: macos-15
     env:
@@ -101,9 +66,26 @@ jobs:
       - name: Generate tvOS project
         run: xcodegen generate --spec project-tv.yml
 
-      - name: Build release app
+      - name: Build app and run validation in parallel
         run: |
           set -euo pipefail
+          VALIDATION_LOG="$RUNNER_TEMP/validation.log"
+          (
+            set -euo pipefail
+            cd "$GITHUB_WORKSPACE/Packages/DouTVCore"
+            swift test
+            cd "$GITHUB_WORKSPACE"
+            xcodebuild \
+              -project DouTV.xcodeproj \
+              -scheme DouTVJavaScriptTests \
+              -destination 'platform=macOS' \
+              -derivedDataPath "$RUNNER_TEMP/DouTVValidationDerivedData" \
+              CODE_SIGNING_ALLOWED=NO \
+              test
+          ) > "$VALIDATION_LOG" 2>&1 &
+          VALIDATION_PID=$!
+
+          set +e
           xcodebuild \
             -project DouTV.xcodeproj \
             -scheme DouTV \
@@ -112,6 +94,17 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/DouTVDerivedData" \
             CODE_SIGNING_ALLOWED=NO \
             build
+          BUILD_STATUS=$?
+          wait "$VALIDATION_PID"
+          VALIDATION_STATUS=$?
+          set -e
+
+          tail -n 120 "$VALIDATION_LOG"
+          if (( BUILD_STATUS != 0 )); then
+            echo "tvOS Release build failed with status ${BUILD_STATUS}" >&2
+            exit "$BUILD_STATUS"
+          fi
+          exit "$VALIDATION_STATUS"
 
       - name: Package unsigned IPA
         run: |
@@ -147,23 +140,6 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 30
-
-  publish:
-    needs: [tests, build]
-    runs-on: ubuntu-latest
-    env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
-    steps:
-      - name: Check out release revision
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ env.TAG }}
-
-      - name: Download release artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: DouTV-${{ env.TAG }}
-          path: dist
 
       - name: Generate release notes
         run: |

@@ -95,6 +95,7 @@ struct TVRootView: View {
                 model: model,
                 preferredFocusNamespace: rootFocusScope,
                 prefersDefaultFocus: true,
+                navigationVisible: navigationVisible,
                 onShowNavigation: showNavigation,
                 onOpenRecommendations: { select(.recommended) }
             )
@@ -103,6 +104,7 @@ struct TVRootView: View {
                 model: model,
                 preferredFocusNamespace: rootFocusScope,
                 prefersDefaultFocus: true,
+                navigationVisible: navigationVisible,
                 onShowNavigation: showNavigation,
                 onOpenRecommendations: { select(.recommended) }
             )
