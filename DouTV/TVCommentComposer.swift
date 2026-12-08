@@ -9,11 +9,13 @@ struct TVCommentComposer: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var showLogin = false
+    @State private var showPhoneContinuation = false
     @FocusState private var focused: ComposerFocus?
 
     private enum ComposerFocus: Hashable {
         case draft
         case emoji(String)
+        case phone
         case send
         case login
     }
@@ -65,7 +67,7 @@ struct TVCommentComposer: View {
                         .foregroundStyle(TVDesign.accent)
                 }
 
-                HStack {
+                HStack(spacing: 16) {
                     if model.isLoggedIn {
                         Text("将以已登录的抖音账号发表")
                             .font(.system(size: TVDesign.secondarySize, weight: .medium))
@@ -80,6 +82,18 @@ struct TVCommentComposer: View {
                         .focused($focused, equals: .login)
                         .accessibilityIdentifier("doutv.comment.login")
                     }
+
+                    if phoneContinuationURL != nil {
+                        Button {
+                            showPhoneContinuation = true
+                        } label: {
+                            Label("在手机上继续", systemImage: "qrcode")
+                        }
+                        .buttonStyle(TVComposerCapsuleStyle())
+                        .focused($focused, equals: .phone)
+                        .accessibilityIdentifier("doutv.comment.phone")
+                    }
+
                     Spacer()
                     Button {
                         Task {
@@ -132,6 +146,15 @@ struct TVCommentComposer: View {
         }) {
             TVLoginView(model: model, login: model.login)
         }
+        .sheet(isPresented: $showPhoneContinuation) {
+            if let phoneContinuationURL {
+                TVPhoneContinuationSheet(
+                    title: model.current?.desc ?? "继续评论",
+                    url: phoneContinuationURL,
+                    accessibilityPrefix: "doutv.comment.phone"
+                )
+            }
+        }
     }
 
     private var composerTitle: String {
@@ -142,6 +165,11 @@ struct TVCommentComposer: View {
             return "回复 @\(threadRoot.name)"
         }
         return "发表评论"
+    }
+
+    private var phoneContinuationURL: URL? {
+        guard let item = model.current else { return nil }
+        return TVPhoneContinuationDestination.video(id: item.id)
     }
 
     private var emojiStrip: some View {

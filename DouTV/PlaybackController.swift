@@ -21,15 +21,25 @@ final class PlaybackController: ObservableObject {
     private var endObserver: NSObjectProtocol?
     private var loadedItemID: String?
     private var itemStatusObservation: NSKeyValueObservation?
+    private var playerTimeControlObservation: NSKeyValueObservation?
     private var loadedFeedItem: FeedItem?
     private var loadedLiveRoom: DouyinLiveRoom?
     private var holdRestoreRate: Float?
     private var holdWasPlaying = false
     private var reverseHoldTask: Task<Void, Never>?
+    private var fixtureBufferingOverride = false
 
     init() {
         player.actionAtItemEnd = .pause
         player.automaticallyWaitsToMinimizeStalling = true
+        playerTimeControlObservation = player.observe(
+            \.timeControlStatus,
+            options: [.initial, .new]
+        ) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.updateBufferingState()
+            }
+        }
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
             queue: .main
@@ -57,6 +67,7 @@ final class PlaybackController: ObservableObject {
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
         }
+        playerTimeControlObservation?.invalidate()
     }
 
     func load(_ item: FeedItem, autoplay: Bool = true) {
@@ -67,6 +78,7 @@ final class PlaybackController: ObservableObject {
         supportsTimeshift = false
         currentTime = 0
         duration = item.duration
+        fixtureBufferingOverride = false
         isBuffering = false
         playbackError = nil
 
@@ -114,6 +126,7 @@ final class PlaybackController: ObservableObject {
         loadedLiveRoom = room
         isBehindLive = false
         supportsTimeshift = false
+        fixtureBufferingOverride = false
         isBuffering = false
         playbackError = nil
         guard let url = room.bestHLS else {
@@ -193,11 +206,21 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    func presentSimulatedBufferingForUITests() {
+        fixtureBufferingOverride = true
+        isBuffering = true
+    }
+
+    func presentSimulatedPlaybackFailureForUITests(_ message: String) {
+        fixtureBufferingOverride = false
+        isBuffering = false
+        playbackError = message
+    }
+
     private func observeStatus(of item: AVPlayerItem) {
         itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor [weak self] in
                 guard let self, self.player.currentItem === item else { return }
-                self.isBuffering = item.status == .unknown
                 if item.status == .failed {
                     if self.loadedLiveRoom != nil {
                         self.playbackError = "直播线路暂时无法播放，请重试"
@@ -207,8 +230,22 @@ final class PlaybackController: ObservableObject {
                 } else if item.status == .readyToPlay {
                     self.playbackError = nil
                 }
+                self.updateBufferingState()
             }
         }
+    }
+
+    private func updateBufferingState() {
+        guard !fixtureBufferingOverride else {
+            isBuffering = true
+            return
+        }
+        guard let item = player.currentItem else {
+            isBuffering = false
+            return
+        }
+        isBuffering = item.status == .unknown
+            || player.timeControlStatus == .waitingToPlayAtSpecifiedRate
     }
 
     func seek(by seconds: Double) {

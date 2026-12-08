@@ -9,6 +9,7 @@ struct TVSearchPanel: View {
     @State private var query = ""
     @State private var showLogin = false
     @State private var showKeyboard = false
+    @State private var showAllHotSearches = false
     @FocusState private var focused: SearchFocus?
 
     private enum SearchFocus: Hashable {
@@ -18,10 +19,12 @@ struct TVSearchPanel: View {
         case history(String)
         case clearHistory
         case hot(String)
+        case expandHot
         case retryHot
         case more
     }
 
+    private let hotSearchPreviewLimit = 9
     private let columns = [
         GridItem(.adaptive(minimum: 330, maximum: 430), spacing: 24)
     ]
@@ -209,7 +212,10 @@ struct TVSearchPanel: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.searchResults.isEmpty {
-            emptySearchState
+            ScrollView {
+                emptySearchState
+            }
+            .scrollIndicators(.hidden)
         } else {
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 26) {
@@ -270,9 +276,8 @@ struct TVSearchPanel: View {
                 recentSearchPanel
             }
             hotSearchPanel
-            Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     private var recentSearchPanel: some View {
@@ -348,7 +353,7 @@ struct TVSearchPanel: View {
                     columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: 3),
                     spacing: 16
                 ) {
-                    ForEach(model.hotSearchWords) { item in
+                    ForEach(visibleHotSearchWords) { item in
                         Button {
                             runSearch(item.word)
                         } label: {
@@ -356,8 +361,10 @@ struct TVSearchPanel: View {
                                 if let position = item.position {
                                     Text("\(position)")
                                         .font(.system(size: TVDesign.bodySize, weight: .bold))
+                                        .monospacedDigit()
+                                        .lineLimit(1)
                                         .foregroundStyle(position <= 3 ? TVDesign.accent : TVDesign.secondaryText)
-                                        .frame(width: 28)
+                                        .frame(width: 44, alignment: .trailing)
                                 }
                                 Text(item.word)
                                     .font(.system(size: TVDesign.bodySize, weight: .semibold))
@@ -376,6 +383,26 @@ struct TVSearchPanel: View {
                         .accessibilityIdentifier("doutv.search.hot")
                     }
                 }
+
+                if model.hotSearchWords.count > hotSearchPreviewLimit,
+                   !showAllHotSearches {
+                    Button {
+                        revealAllHotSearches()
+                    } label: {
+                        HStack {
+                            Spacer(minLength: 0)
+                            Label(
+                                "查看完整热榜（\(model.hotSearchWords.count)）",
+                                systemImage: "chevron.down"
+                            )
+                            Spacer(minLength: 0)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 64)
+                    }
+                    .buttonStyle(TVSearchHistoryStyle())
+                    .focused($focused, equals: .expandHot)
+                    .accessibilityIdentifier("doutv.search.hot.more")
+                }
             }
         }
         .padding(TVDesign.panelContentInset)
@@ -383,11 +410,35 @@ struct TVSearchPanel: View {
         .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: false)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("doutv.search.hot.panel")
+        .focusSection()
+    }
+
+    private var visibleHotSearchWords: [DouyinHotSearchWord] {
+        guard !showAllHotSearches else {
+            return model.hotSearchWords
+        }
+        return Array(model.hotSearchWords.prefix(hotSearchPreviewLimit))
     }
 
     private func runSearch(_ keyword: String) {
         query = keyword
         Task { await model.search(keyword) }
+    }
+
+    private func revealAllHotSearches() {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            showAllHotSearches = true
+        }
+        guard
+            model.hotSearchWords.count > hotSearchPreviewLimit,
+            let next = model.hotSearchWords.dropFirst(hotSearchPreviewLimit).first
+        else {
+            return
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(80))
+            focused = .hot(next.word)
+        }
     }
 
     private func resultCard(_ item: FeedItem) -> some View {

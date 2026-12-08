@@ -11,6 +11,27 @@ final class FeedViewModelTests: XCTestCase {
         }
     }
 
+    func testPhoneContinuationDestinationsUseCurrentContent() {
+        XCTAssertEqual(
+            TVPhoneContinuationDestination.video(id: "735123456789")?
+                .absoluteString,
+            "https://www.douyin.com/video/735123456789"
+        )
+        XCTAssertEqual(
+            TVPhoneContinuationDestination.live(webRID: "123456789")?
+                .absoluteString,
+            "https://live.douyin.com/123456789"
+        )
+        XCTAssertNil(TVPhoneContinuationDestination.video(id: "   "))
+        XCTAssertNil(TVPhoneContinuationDestination.live(webRID: ""))
+    }
+
+    func testPhoneContinuationQRCodeRendersForCurrentContent() {
+        let value = "https://www.douyin.com/video/735123456789"
+        XCTAssertNotNil(TVQRCodeRenderer.image(for: value))
+        XCTAssertNil(TVQRCodeRenderer.image(for: ""))
+    }
+
     func testLibraryCacheRecordRoundTripsNetworkSnapshot() throws {
         let item = TVDemoData.items[0]
         let record = CachedLibraryRecord(

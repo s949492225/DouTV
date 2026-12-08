@@ -56,11 +56,15 @@ Measured against the canonical tvOS contract and `playing-video.md > Best practi
 
 **Applied:** comments now surface three quick reactions before the full composer, identify the shadow input trigger as supporting system dictation, and retain QR login plus the complete native tvOS keyboard flow.
 
+Comment and live-chat composers now also expose “在手机上继续” with a generated QR code for the current short-video page or live-room page. The system keyboard remains available, so the mobile path is an additional low-effort escape route rather than a replacement for text input.
+
 ### Medium: Liquid Glass discipline
 
 `liquid-glass.md > Review checklist` limits glass to the floating functional layer. The video, metadata, and cards remain standard content surfaces; material is restricted to controls and side panels. No manual `glassEffect` is used.
 
 Search follows the same layer split. Its magnifying-glass icon, field, and submit action now form one leading-aligned rounded smoky-glass control instead of a full-width solid white field beside a detached button. The field itself is a dark shadow-input trigger; the live keyboard appears in an isolated input sheet. Recent-search controls sit in a matching rounded functional panel, with solid translucent button fills instead of nested glass; result cards remain standard content cards. The search field focus state uses a white outline, scale, and shadow rather than brightness alone.
+
+The search title and control remain fixed while recent searches and hot topics scroll below them. Hot search starts with a nine-item preview and a full-width “查看完整热榜” action; two-digit ranks use a dedicated 44 pt numeric column. This keeps production-length hot-search responses from changing the root view’s intrinsic height or displacing the leading navigation panel.
 
 ### Medium: utility and profile surfaces were redundant
 
@@ -99,6 +103,8 @@ Persistent instructional copy was removed from the sidebar, search, playback set
 Side panels now use an explicit focus-and-input gate. Comments, author detail, relations, notices, collections, and live chat move focus into the newly presented surface on appearance and disable the underlying video or covered panel for directional input. Covered relation pages are removed from both focus and accessibility while a nested author page is visible. This keeps every arrow press scoped to what is visually on top, restores the prior layer after one Menu press, and restores feed paging/seeking only after the final panel closes. On shorts screens, the remote Play/Pause button refreshes the current feed and exposes a labeled floating progress state; live playback retains play/pause.
 
 The presentation hierarchy is now explicit and testable: global modal, highest side-panel depth, page overlay, playback controls, then playback surface. A global modal outranks every side panel; a nested side panel owns all focus until dismissed; and directional playback commands are unavailable whenever any higher layer owns focus. `TVPresentationStack` in `DouTVCore` encodes this order, single-layer dismissal, and the playback direction gate.
+
+Shorts playback now exposes both initial item loading and playback stalls through `AVPlayerItem.status` and `AVPlayer.timeControlStatus`. A compact buffering badge appears only after 350 ms. Playback failure presents a focus-isolated recovery page with Retry and Next; the video surface is removed from directional focus until recovery.
 
 The author page's `作品 / 相关` switch is one full-capsule focus target rather than two competing custom buttons. On tvOS, the work grid's remembered geometric focus could otherwise skip those buttons entirely; making the mode switch a single target keeps the vertical path from the profile metrics into content predictable and gives the control a stable 280×60 pt focus surface.
 

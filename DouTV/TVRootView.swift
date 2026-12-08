@@ -367,18 +367,12 @@ struct TVRootView: View {
 
     private func openPlaybackSettings() {
         closeNavigation()
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(260))
-            showPlaybackSettings = true
-        }
+        showPlaybackSettings = true
     }
 
     private func openAbout() {
         closeNavigation()
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(260))
-            showAbout = true
-        }
+        showAbout = true
     }
 
     private func closeNavigation() {

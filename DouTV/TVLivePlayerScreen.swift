@@ -11,6 +11,8 @@ struct TVLivePlayerScreen: View {
     @FocusState private var focused: LivePlayerFocus?
     @State private var footerVisible = false
     @State private var chatVisible = false
+    @State private var activeModal: LivePlayerModal?
+    @State private var loginModalWasPresented = false
     @State private var seekFeedback: String?
     @State private var seekFeedbackTask: Task<Void, Never>?
     @Namespace private var liveFocusScope
@@ -23,6 +25,13 @@ struct TVLivePlayerScreen: View {
         case returnLive
         case retry
         case footer(String)
+    }
+
+    private enum LivePlayerModal: String, Identifiable {
+        case chatComposer
+        case login
+
+        var id: String { rawValue }
     }
 
     private var activeRoom: DouyinLiveRoom {
@@ -54,7 +63,9 @@ struct TVLivePlayerScreen: View {
                     TVLiveChatPanel(
                         model: model,
                         room: activeRoom,
-                        onClose: closeChat
+                        onClose: closeChat,
+                        onCompose: openChatComposer,
+                        onRequireLogin: openLiveLogin
                     )
                     .frame(
                         width: TVDesign.trailingPanelWidth,
@@ -127,6 +138,32 @@ struct TVLivePlayerScreen: View {
                           !chatVisible else { return }
                     focused = .retry
                 }
+            }
+        }
+        .sheet(
+            item: $activeModal,
+            onDismiss: {
+                guard loginModalWasPresented else { return }
+                loginModalWasPresented = false
+                Task { await model.reloadAfterLoginIfNeeded() }
+            }
+        ) { modal in
+            switch modal {
+            case .chatComposer:
+                TVLiveChatComposer(
+                    model: model,
+                    room: activeRoom,
+                    isPresented: Binding(
+                        get: { activeModal == .chatComposer },
+                        set: { isPresented in
+                            if !isPresented {
+                                activeModal = nil
+                            }
+                        }
+                    )
+                )
+            case .login:
+                TVLoginView(model: model, login: model.login)
             }
         }
     }
@@ -428,12 +465,22 @@ struct TVLivePlayerScreen: View {
 
     private var contentFooter: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("切换直播")
-                        .font(.system(size: TVDesign.titleSize, weight: .bold))
-                }
+            HStack(alignment: .firstTextBaseline, spacing: 24) {
+                Text("切换直播")
+                    .font(.system(size: TVDesign.titleSize, weight: .bold))
                 Spacer()
+                if let focusedFooterChannel {
+                    Text(
+                        focusedFooterChannel.title.isEmpty
+                            ? focusedFooterChannel.owner
+                            : focusedFooterChannel.title
+                    )
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                    .foregroundStyle(TVDesign.secondaryText)
+                    .lineLimit(1)
+                    .frame(maxWidth: 760, alignment: .trailing)
+                    .accessibilityIdentifier("doutv.live.footer.focused-title")
+                }
             }
             .padding(.horizontal, TVDesign.contentInset)
             .padding(.top, 20)
@@ -489,6 +536,11 @@ struct TVLivePlayerScreen: View {
                 .frame(height: 1)
         }
         .defaultFocus($focused, .footer(activeRoom.id))
+    }
+
+    private var focusedFooterChannel: DouyinLiveRoom? {
+        guard case .footer(let id) = focused else { return nil }
+        return model.liveRooms.first { $0.id == id }
     }
 
     private func liveSeekFeedback(_ text: String) -> some View {
@@ -563,6 +615,15 @@ struct TVLivePlayerScreen: View {
     private func closeChat() {
         chatVisible = false
         focused = .player
+    }
+
+    private func openChatComposer() {
+        activeModal = .chatComposer
+    }
+
+    private func openLiveLogin() {
+        loginModalWasPresented = true
+        activeModal = .login
     }
 
     private func handleExit() {
@@ -654,8 +715,9 @@ private struct TVLiveFooterCard: View {
 
             Text(room.title.isEmpty ? room.owner : room.title)
                 .font(.system(size: TVDesign.bodySize, weight: .semibold))
-                .lineLimit(1)
-                .frame(width: 287, alignment: .leading)
+                .lineLimit(2)
+                .frame(width: 287, alignment: .topLeading)
+                .frame(minHeight: 62, alignment: .topLeading)
 
             Text(
                 [
@@ -680,12 +742,12 @@ struct TVLiveChatPanel: View {
     @ObservedObject var model: FeedViewModel
     let room: DouyinLiveRoom
     let onClose: () -> Void
+    let onCompose: () -> Void
+    let onRequireLogin: () -> Void
 
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: ChatFocus?
     @Namespace private var panelFocusScope
-    @State private var showComposer = false
-    @State private var showLogin = false
 
     private enum ChatFocus: Hashable {
         case input
@@ -714,14 +776,6 @@ struct TVLiveChatPanel: View {
         .onAppear {
             focused = .input
             resetFocus(in: panelFocusScope)
-        }
-        .sheet(isPresented: $showComposer) {
-            TVLiveChatComposer(model: model, room: room, isPresented: $showComposer)
-        }
-        .sheet(isPresented: $showLogin, onDismiss: {
-            Task { await model.reloadAfterLoginIfNeeded() }
-        }) {
-            TVLoginView(model: model, login: model.login)
         }
     }
 
@@ -848,9 +902,9 @@ struct TVLiveChatPanel: View {
             }
             Button {
                 if model.isLoggedIn {
-                    showComposer = true
+                    onCompose()
                 } else {
-                    showLogin = true
+                    onRequireLogin()
                 }
             } label: {
                 HStack(spacing: 12) {
@@ -876,7 +930,7 @@ struct TVLiveChatPanel: View {
 
     private func send(_ text: String) {
         guard model.isLoggedIn else {
-            showLogin = true
+            onRequireLogin()
             return
         }
         Task {
@@ -891,10 +945,12 @@ private struct TVLiveChatComposer: View {
     @Binding var isPresented: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
+    @State private var showPhoneContinuation = false
     @FocusState private var focused: Field?
 
     private enum Field: Hashable {
         case draft
+        case phone
         case send
     }
 
@@ -929,10 +985,22 @@ private struct TVLiveChatComposer: View {
                         .foregroundStyle(.orange)
                 }
 
-                HStack {
+                HStack(spacing: 16) {
                     Text("登录状态与推荐流共用")
                         .font(.system(size: TVDesign.secondarySize, weight: .medium))
                         .foregroundStyle(TVDesign.secondaryText)
+
+                    if phoneContinuationURL != nil {
+                        Button {
+                            showPhoneContinuation = true
+                        } label: {
+                            Label("在手机上继续", systemImage: "qrcode")
+                        }
+                        .buttonStyle(TVLiveSecondaryButtonStyle())
+                        .focused($focused, equals: .phone)
+                        .accessibilityIdentifier("doutv.live.chat.phone")
+                    }
+
                     Spacer()
                     Button {
                         Task {
@@ -969,6 +1037,19 @@ private struct TVLiveChatComposer: View {
             try? await Task.sleep(for: .milliseconds(260))
             focused = .draft
         }
+        .sheet(isPresented: $showPhoneContinuation) {
+            if let phoneContinuationURL {
+                TVPhoneContinuationSheet(
+                    title: room.title.isEmpty ? room.owner : room.title,
+                    url: phoneContinuationURL,
+                    accessibilityPrefix: "doutv.live.chat.phone"
+                )
+            }
+        }
+    }
+
+    private var phoneContinuationURL: URL? {
+        TVPhoneContinuationDestination.live(webRID: room.webRID)
     }
 }
 

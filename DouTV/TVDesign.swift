@@ -1,4 +1,6 @@
+import CoreImage.CIFilterBuiltins
 import SwiftUI
+import UIKit
 
 enum TVDesign {
     static let safeAreaInset: CGFloat = 60
@@ -205,6 +207,113 @@ extension View {
                 materialOpacity: materialOpacity
             )
         )
+    }
+}
+
+enum TVPhoneContinuationDestination {
+    static func video(id: String) -> URL? {
+        let id = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty else { return nil }
+        return URL(string: "https://www.douyin.com/video/\(id)")
+    }
+
+    static func live(webRID: String) -> URL? {
+        let webRID = webRID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !webRID.isEmpty else { return nil }
+        return URL(string: "https://live.douyin.com/\(webRID)")
+    }
+}
+
+enum TVQRCodeRenderer {
+    static func image(for value: String) -> UIImage? {
+        guard !value.isEmpty else { return nil }
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(value.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let transformed = output.transformed(
+            by: CGAffineTransform(scaleX: 12, y: 12)
+        )
+        let context = CIContext()
+        guard let cgImage = context.createCGImage(
+            transformed,
+            from: transformed.extent
+        ) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage, scale: 1, orientation: .up)
+    }
+}
+
+struct TVPhoneContinuationSheet: View {
+    let title: String
+    let url: URL
+    let accessibilityPrefix: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var qrImage: UIImage?
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.94)
+                .ignoresSafeArea()
+
+            VStack(spacing: 24) {
+                VStack(spacing: 10) {
+                    Label("在手机上继续", systemImage: "qrcode")
+                        .font(.system(size: TVDesign.titleSize, weight: .bold))
+                    Text(title)
+                        .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                        .foregroundStyle(TVDesign.secondaryText)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                }
+
+                Group {
+                    if let qrImage {
+                        Image(uiImage: qrImage)
+                            .interpolation(.none)
+                            .resizable()
+                            .scaledToFit()
+                            .accessibilityLabel("手机继续二维码")
+                            .accessibilityIdentifier(
+                                "\(accessibilityPrefix).qr"
+                            )
+                    } else {
+                        ProgressView()
+                            .controlSize(.large)
+                            .frame(width: 360, height: 360)
+                            .accessibilityLabel("正在生成二维码")
+                    }
+                }
+                .frame(width: 360, height: 360)
+                .padding(26)
+                .background(.white, in: RoundedRectangle(cornerRadius: 28))
+
+                Text("用手机抖音扫一扫，打开当前内容后继续互动")
+                    .font(.system(size: TVDesign.bodySize, weight: .medium))
+                    .multilineTextAlignment(.center)
+
+                Text(url.absoluteString)
+                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
+                    .foregroundStyle(TVDesign.secondaryText)
+                    .lineLimit(1)
+                    .accessibilityLabel("手机打开地址，\(url.absoluteString)")
+            }
+            .padding(TVDesign.dialogContentInset)
+            .frame(width: 920)
+            .tvFrostedPanel(
+                shape: TVDesign.floatingPageShape,
+                elevated: true
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("\(accessibilityPrefix).sheet")
+        }
+        .task(id: url.absoluteString) {
+            qrImage = TVQRCodeRenderer.image(for: url.absoluteString)
+        }
+        .onExitCommand {
+            dismiss()
+        }
     }
 }
 

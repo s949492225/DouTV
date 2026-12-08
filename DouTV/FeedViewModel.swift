@@ -86,6 +86,7 @@ final class FeedViewModel: ObservableObject {
     private var followCursor = "0"
     private var followHasMore = false
     private var liveRoomsLoaded = false
+    private var fixturePlaybackStatusInjected = false
     private var preserveSequenceOnNextRecommendationSelection = false
     private var authorPlaybackSnapshot: AuthorPlaybackSnapshot?
     private var liveUpgradeTask: Task<Void, Never>?
@@ -1021,12 +1022,16 @@ final class FeedViewModel: ObservableObject {
             hotSearchLoaded = true
         }
         if usesFixture {
-            hotSearchWords = [
-                DouyinHotSearchWord(word: "城市夜景", hot: 11_103_000, position: 1),
-                DouyinHotSearchWord(word: "海边日落", hot: 10_098_000, position: 2),
-                DouyinHotSearchWord(word: "深夜食堂", hot: 9_440_000, position: 3),
-                DouyinHotSearchWord(word: "工作室日常", hot: 9_293_000, position: 4)
-            ]
+            let featuredWords = ["城市夜景", "海边日落", "深夜食堂", "工作室日常"]
+            hotSearchWords = (1...40).map { position in
+                DouyinHotSearchWord(
+                    word: featuredWords.indices.contains(position - 1)
+                        ? featuredWords[position - 1]
+                        : "测试热榜话题 \(position)",
+                    hot: max(120_000, 11_103_000 - position * 184_000),
+                    position: position
+                )
+            }
             return
         }
         do {
@@ -1634,10 +1639,26 @@ final class FeedViewModel: ObservableObject {
         playback.setMuted(isMuted)
         playback.setRate(playbackRate)
         playerState.playingDidChange(playbackRate > 0)
+        revealFixturePlaybackStatusIfNeeded()
         Task {
             await client.reportWatch(item)
         }
     }
+
+    private func revealFixturePlaybackStatusIfNeeded() {
+        guard usesFixture, !fixturePlaybackStatusInjected else { return }
+        let environment = ProcessInfo.processInfo.environment
+        if environment["DOUTV_UI_PLAYBACK_ERROR"] == "1" {
+            fixturePlaybackStatusInjected = true
+            playback.presentSimulatedPlaybackFailureForUITests(
+                "测试视频暂时无法播放"
+            )
+        } else if environment["DOUTV_UI_BUFFERING"] == "1" {
+            fixturePlaybackStatusInjected = true
+            playback.presentSimulatedBufferingForUITests()
+        }
+    }
+
     private func pauseForChannelTransition() {
         hideControlsTask?.cancel()
         playback.pause()

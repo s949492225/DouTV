@@ -5,6 +5,7 @@ import UIKit
 
 struct TVFeedScreen: View {
     @ObservedObject var model: FeedViewModel
+    @ObservedObject private var playback: PlaybackController
     let preferredFocusNamespace: Namespace.ID
     let prefersDefaultFocus: Bool
     let onShowNavigation: () -> Void
@@ -18,6 +19,8 @@ struct TVFeedScreen: View {
     @State private var showLogin = false
     @State private var actionRailActive = false
     @State private var lastActionRailTarget: TVFocusTarget?
+    @State private var showBufferingIndicator = false
+    @State private var bufferingIndicatorTask: Task<Void, Never>?
     @State private var pagingLocked = false
     @State private var seekFeedback: String?
     @State private var seekFeedbackTask: Task<Void, Never>?
@@ -29,7 +32,28 @@ struct TVFeedScreen: View {
     @State private var lastHorizontalDirection: FeedDirection?
     @State private var lastHorizontalMoveAt: TimeInterval = 0
     @State private var navigationReopenBlockedUntil: TimeInterval = 0
+    @FocusState private var playbackRecoveryFocused: PlaybackRecoveryFocus?
     private let trailingPanelWidth = TVDesign.trailingPanelWidth
+
+    private enum PlaybackRecoveryFocus: Hashable {
+        case retry
+        case next
+    }
+
+    init(
+        model: FeedViewModel,
+        preferredFocusNamespace: Namespace.ID,
+        prefersDefaultFocus: Bool,
+        onShowNavigation: @escaping () -> Void,
+        onOpenRecommendations: @escaping () -> Void
+    ) {
+        _model = ObservedObject(wrappedValue: model)
+        _playback = ObservedObject(wrappedValue: model.playback)
+        self.preferredFocusNamespace = preferredFocusNamespace
+        self.prefersDefaultFocus = prefersDefaultFocus
+        self.onShowNavigation = onShowNavigation
+        self.onOpenRecommendations = onOpenRecommendations
+    }
 
     var body: some View {
         sidePanelLifecycle
@@ -40,6 +64,7 @@ struct TVFeedScreen: View {
         ZStack {
             ambientBackdrop
             feedContentLayer
+            playbackStatusLayer
             sidePanelLayer
             toastLayer
             seekFeedbackLayer
@@ -65,9 +90,26 @@ struct TVFeedScreen: View {
                 : 0
         )
         .focusSection()
-        .disabled(sidePanelVisible)
-        .accessibilityHidden(sidePanelVisible)
+        .disabled(sidePanelVisible || model.playback.playbackError != nil)
+        .accessibilityHidden(
+            sidePanelVisible || model.playback.playbackError != nil
+        )
         .animation(.easeInOut(duration: 0.22), value: sidePanelVisible)
+    }
+
+    @ViewBuilder
+    private var playbackStatusLayer: some View {
+        if !sidePanelVisible {
+            if let error = model.playback.playbackError {
+                playbackFailureView(error)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(3)
+            } else if showBufferingIndicator, model.isFeedContentVisible {
+                bufferingBadge
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(2)
+            }
+        }
     }
 
     private var playbackLayer: some View {
@@ -101,7 +143,9 @@ struct TVFeedScreen: View {
 
     @ViewBuilder
     private var transientFeedContent: some View {
-        if model.initialLoadFinished, model.isFeedContentVisible, let item = model.current {
+        if model.playback.playbackError != nil {
+            EmptyView()
+        } else if model.initialLoadFinished, model.isFeedContentVisible, let item = model.current {
             feedChrome(item)
                 .id(item.id)
                 .transition(.opacity)
@@ -227,6 +271,7 @@ struct TVFeedScreen: View {
                         && !showComments
                         && !showAuthor
                         && !showLogin
+                        && model.playback.playbackError == nil
                 },
                 onDirectionBegan: handleDirectionalPressBegan,
                 onHoldBegan: handleDirectionalHoldBegan,
@@ -261,20 +306,37 @@ struct TVFeedScreen: View {
         .onChange(of: model.controlsVisible) { _, visible in
             if !visible, !showComments, !showAuthor {
                 actionRailActive = false
-                focused = .playback
+                focused = model.playback.playbackError == nil
+                    ? .playback
+                    : nil
             }
+        }
+        .onChange(of: playback.isBuffering, initial: true) { _, buffering in
+            scheduleBufferingIndicator(buffering)
+        }
+        .onChange(of: playback.playbackError) { _, error in
+            handlePlaybackErrorChange(error)
         }
         .onChange(of: model.initialLoadFinished) { _, finished in
             if finished, model.current != nil, model.channelMessage == nil {
                 requestFeedFocus()
             }
         }
+        .onDisappear {
+            bufferingIndicatorTask?.cancel()
+        }
     }
 
     private var feedPresentationLifecycle: some View {
         feedInteractionLifecycle
         .onChange(of: model.current?.id) { _, _ in
-            guard !showAuthor, model.isFeedContentVisible else { return }
+            guard
+                !showAuthor,
+                model.isFeedContentVisible,
+                model.playback.playbackError == nil
+            else {
+                return
+            }
             DispatchQueue.main.async {
                 requestFeedFocus()
             }
@@ -650,6 +712,73 @@ struct TVFeedScreen: View {
         .accessibilityIdentifier("doutv.loading")
     }
 
+    private var bufferingBadge: some View {
+        VStack(spacing: 14) {
+            ProgressView()
+                .controlSize(.large)
+                .tint(.white)
+            Text("正在加载视频")
+                .font(.system(size: TVDesign.bodySize, weight: .semibold))
+        }
+        .padding(.horizontal, 34)
+        .padding(.vertical, 26)
+        .background(
+            Color.black.opacity(0.76),
+            in: RoundedRectangle(cornerRadius: 26, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .stroke(Color.white.opacity(0.18), lineWidth: 1)
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("正在加载视频")
+        .accessibilityIdentifier("doutv.playback.buffering")
+    }
+
+    private func playbackFailureView(_ message: String) -> some View {
+        VStack(spacing: 22) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 48, weight: .semibold))
+                .foregroundStyle(.orange)
+            Text("当前视频无法播放")
+                .font(.system(size: TVDesign.titleSize, weight: .bold))
+            Text(message)
+                .font(.system(size: TVDesign.bodySize, weight: .medium))
+                .foregroundStyle(TVDesign.secondaryText)
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .frame(maxWidth: 720)
+
+            HStack(spacing: 16) {
+                Button("重试") {
+                    model.primaryPlaybackAction()
+                    playbackRecoveryFocused = nil
+                }
+                .buttonStyle(TVFocusableCapsuleStyle())
+                .focused($playbackRecoveryFocused, equals: .retry)
+                .accessibilityIdentifier("doutv.playback.retry")
+
+                Button("下一条") {
+                    playbackRecoveryFocused = nil
+                    advanceShort(.next)
+                }
+                .buttonStyle(TVFocusableCapsuleStyle())
+                .focused($playbackRecoveryFocused, equals: .next)
+                .accessibilityIdentifier("doutv.playback.next")
+            }
+        }
+        .padding(44)
+        .tvFrostedPanel(
+            shape: TVDesign.floatingPageShape,
+            elevated: true
+        )
+        .focusSection()
+        .defaultFocus($playbackRecoveryFocused, .retry)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("doutv.playback.failure")
+    }
+
     private func errorView(_ message: String) -> some View {
         VStack(spacing: 26) {
             Image(systemName: "wifi.exclamationmark")
@@ -807,13 +936,21 @@ struct TVFeedScreen: View {
     }
 
     private func restorePlaybackFocus() {
-        model.revealControls()
-        actionRailActive = false
-        requestFeedFocus()
+        if model.playback.playbackError != nil {
+            requestPlaybackRecoveryFocus()
+        } else {
+            model.revealControls()
+            actionRailActive = false
+            requestFeedFocus()
+        }
     }
 
     private func requestFeedFocus() {
         actionRailActive = false
+        if model.playback.playbackError != nil {
+            requestPlaybackRecoveryFocus()
+            return
+        }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(180))
             if model.isFeedContentVisible {
@@ -823,6 +960,65 @@ struct TVFeedScreen: View {
                 focused = nil
                 channelActionFocused = true
             }
+            resetFocus(in: preferredFocusNamespace)
+        }
+    }
+
+    private func scheduleBufferingIndicator(_ buffering: Bool) {
+        bufferingIndicatorTask?.cancel()
+        bufferingIndicatorTask = nil
+        guard buffering, model.playback.playbackError == nil else {
+            withAnimation(.easeOut(duration: 0.14)) {
+                showBufferingIndicator = false
+            }
+            return
+        }
+        bufferingIndicatorTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard
+                !Task.isCancelled,
+                model.playback.isBuffering,
+                model.playback.playbackError == nil
+            else {
+                return
+            }
+            withAnimation(.easeOut(duration: 0.14)) {
+                showBufferingIndicator = true
+            }
+        }
+    }
+
+    private func handlePlaybackErrorChange(_ error: String?) {
+        guard error != nil else {
+            playbackRecoveryFocused = nil
+            if !sidePanelVisible {
+                requestFeedFocus()
+            }
+            return
+        }
+        bufferingIndicatorTask?.cancel()
+        showBufferingIndicator = false
+        focused = nil
+        model.dismissControls()
+        requestPlaybackRecoveryFocus()
+    }
+
+    private func requestPlaybackRecoveryFocus() {
+        guard
+            model.playback.playbackError != nil,
+            !sidePanelVisible
+        else {
+            return
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard
+                model.playback.playbackError != nil,
+                !sidePanelVisible
+            else {
+                return
+            }
+            playbackRecoveryFocused = .retry
             resetFocus(in: preferredFocusNamespace)
         }
     }
@@ -851,6 +1047,10 @@ struct TVFeedScreen: View {
         }
         if showAuthor {
             closeAuthorPanel()
+            return
+        }
+        if model.playback.playbackError != nil {
+            onShowNavigation()
             return
         }
         if actionRailActive || navigationMenuFocused || model.controlsVisible {
