@@ -8,6 +8,7 @@ enum DouyinClientError: LocalizedError {
     case emptyFeed(String?)
     case malformedResponse
     case actionDenied(String)
+    case searchVerificationRequired
     case network(String)
 
     var errorDescription: String? {
@@ -22,6 +23,8 @@ enum DouyinClientError: LocalizedError {
             return "连接抖音时遇到异常，请稍后重试"
         case .actionDenied(let reason):
             return reason
+        case .searchVerificationRequired:
+            return "抖音要求完成安全验证，请稍后重试"
         case .network(let reason):
             return "网络请求失败：\(reason)"
         }
@@ -306,6 +309,19 @@ struct DouyinDanmakuItem: Decodable, Equatable, Identifiable, Sendable {
     let offset: Double
 }
 
+private actor DouyinSearchRequestGate {
+    private let spacing: TimeInterval = 1.2
+    private var nextRequestAt = Date.distantPast
+
+    func waitForTurn() async {
+        let slot = max(Date(), nextRequestAt)
+        nextRequestAt = slot.addingTimeInterval(spacing)
+        let delay = slot.timeIntervalSinceNow
+        guard delay > 0 else { return }
+        try? await Task.sleep(for: .seconds(delay))
+    }
+}
+
 @MainActor
 final class DouyinClient: ObservableObject {
     @Published private(set) var isReady = true
@@ -320,6 +336,7 @@ final class DouyinClient: ObservableObject {
     private var bootstrapTask: Task<Void, Never>?
     private var didBootstrap = false
     private var selfSecUidCache: String?
+    private let searchRequestGate = DouyinSearchRequestGate()
     private(set) var requestLatencies: [DouyinRequestLatency] = []
 
     init(
@@ -785,9 +802,19 @@ final class DouyinClient: ObservableObject {
     }
 
     func search(_ keyword: String, cursor: String = "0") async throws -> DouyinSearchPage {
+        try await retryingSearchVerification {
+            try await searchOnce(keyword, cursor: cursor)
+        }
+    }
+
+    private func searchOnce(
+        _ keyword: String,
+        cursor: String
+    ) async throws -> DouyinSearchPage {
         try await prepare()
         var lastError: Error?
         do {
+            await searchRequestGate.waitForTurn()
             let data = try await scriptEngine.run(
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.search,
@@ -800,28 +827,31 @@ final class DouyinClient: ObservableObject {
                 }
             )
             let page = try JSONDecoder().decode(DouyinSearchPage.self, from: data)
-            if page.status == 200, page.code != 8, page.verify != true {
-                return page
-            }
-            if page.code == 8 || (page.message ?? "").contains("未登录") {
-                lastError = DouyinClientError.actionDenied("请先登录抖音再搜索")
-            } else if page.verify {
-                lastError = DouyinClientError.actionDenied(
-                    "抖音要求完成安全验证，请稍后重试"
-                )
-            } else {
-                lastError = DouyinClientError.blocked(page.status)
-            }
+            #if DEBUG
+            print(
+                "DOUTV_SEARCH js status=\(page.status) code=\(page.code.map(String.init) ?? "-") " +
+                "items=\(page.items.count) users=\(page.users?.count ?? 0) " +
+                "verify=\(page.verify) message=\(page.message ?? "-")"
+            )
+            #endif
+            try validateSearchPage(
+                status: page.status,
+                code: page.code,
+                message: page.message,
+                verify: page.verify
+            )
+            return page
         } catch {
             lastError = error
         }
         do {
+            await searchRequestGate.waitForTurn()
             return try await searchUsingWebKitFallback(
                 keyword: keyword,
                 cursor: cursor
             )
         } catch {
-            throw lastError ?? error
+            throw preferredSearchError(primary: lastError, fallback: error)
         }
     }
 
@@ -830,24 +860,26 @@ final class DouyinClient: ObservableObject {
         cursor: String
     ) async throws -> DouyinSearchPage {
         let data = try await webKitRead(
-            pageURL: DouyinQueryBuilder.host + "/jingxuan",
+            pageURL: searchPageURL(keyword: keyword, scope: .general),
             cookies: sessionCookies,
             prelude: DouyinScripts.prelude,
             body: DouyinScripts.search,
             arguments: ["keyword": keyword, "cursor": cursor]
         )
         let page = try JSONDecoder().decode(DouyinSearchPage.self, from: data)
-        guard page.status == 200 else {
-            throw DouyinClientError.blocked(page.status)
-        }
-        if page.code == 8 || (page.message ?? "").contains("未登录") {
-            throw DouyinClientError.actionDenied("请先登录抖音再搜索")
-        }
-        if page.verify {
-            throw DouyinClientError.actionDenied(
-                "抖音要求完成安全验证，请稍后重试"
-            )
-        }
+        #if DEBUG
+        print(
+            "DOUTV_SEARCH webkit status=\(page.status) code=\(page.code.map(String.init) ?? "-") " +
+            "items=\(page.items.count) users=\(page.users?.count ?? 0) " +
+            "verify=\(page.verify) message=\(page.message ?? "-")"
+        )
+        #endif
+        try validateSearchPage(
+            status: page.status,
+            code: page.code,
+            message: page.message,
+            verify: page.verify
+        )
         return page
     }
 
@@ -855,9 +887,19 @@ final class DouyinClient: ObservableObject {
         _ keyword: String,
         cursor: String = "0"
     ) async throws -> DouyinSearchUserPage {
+        try await retryingSearchVerification {
+            try await searchUsersOnce(keyword, cursor: cursor)
+        }
+    }
+
+    private func searchUsersOnce(
+        _ keyword: String,
+        cursor: String
+    ) async throws -> DouyinSearchUserPage {
         try await prepare()
         var lastError: Error?
         do {
+            await searchRequestGate.waitForTurn()
             let data = try await scriptEngine.run(
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.searchUsers,
@@ -878,6 +920,15 @@ final class DouyinClient: ObservableObject {
                 DouyinSearchUserPage.self,
                 from: data
             )
+            #if DEBUG
+            print(
+                "DOUTV_SEARCH users-js status=\(page.status) " +
+                "code=\(page.code.map(String.init) ?? "-") " +
+                "items=\(page.items.count) " +
+                "verify=\(page.verify.map(String.init) ?? "-") " +
+                "message=\(page.message ?? "-")"
+            )
+            #endif
             try validateSearchPage(
                 status: page.status,
                 code: page.code,
@@ -889,8 +940,9 @@ final class DouyinClient: ObservableObject {
             lastError = error
         }
         do {
+            await searchRequestGate.waitForTurn()
             let data = try await webKitRead(
-                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                pageURL: searchPageURL(keyword: keyword, scope: .users),
                 cookies: sessionCookies,
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.searchUsers,
@@ -900,6 +952,15 @@ final class DouyinClient: ObservableObject {
                 DouyinSearchUserPage.self,
                 from: data
             )
+            #if DEBUG
+            print(
+                "DOUTV_SEARCH users-webkit status=\(page.status) " +
+                "code=\(page.code.map(String.init) ?? "-") " +
+                "items=\(page.items.count) " +
+                "verify=\(page.verify.map(String.init) ?? "-") " +
+                "message=\(page.message ?? "-")"
+            )
+            #endif
             try validateSearchPage(
                 status: page.status,
                 code: page.code,
@@ -908,7 +969,7 @@ final class DouyinClient: ObservableObject {
             )
             return page
         } catch {
-            throw lastError ?? error
+            throw preferredSearchError(primary: lastError, fallback: error)
         }
     }
 
@@ -916,9 +977,19 @@ final class DouyinClient: ObservableObject {
         _ keyword: String,
         cursor: String = "0"
     ) async throws -> DouyinSearchLivePage {
+        try await retryingSearchVerification {
+            try await searchLiveOnce(keyword, cursor: cursor)
+        }
+    }
+
+    private func searchLiveOnce(
+        _ keyword: String,
+        cursor: String
+    ) async throws -> DouyinSearchLivePage {
         try await prepare()
         var lastError: Error?
         do {
+            await searchRequestGate.waitForTurn()
             let data = try await scriptEngine.run(
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.searchLive,
@@ -939,6 +1010,15 @@ final class DouyinClient: ObservableObject {
                 DouyinSearchLivePage.self,
                 from: data
             )
+            #if DEBUG
+            print(
+                "DOUTV_SEARCH live-js status=\(page.status) " +
+                "code=\(page.code.map(String.init) ?? "-") " +
+                "items=\(page.items.count) " +
+                "verify=\(page.verify.map(String.init) ?? "-") " +
+                "message=\(page.message ?? "-")"
+            )
+            #endif
             try validateSearchPage(
                 status: page.status,
                 code: page.code,
@@ -950,8 +1030,9 @@ final class DouyinClient: ObservableObject {
             lastError = error
         }
         do {
+            await searchRequestGate.waitForTurn()
             let data = try await webKitRead(
-                pageURL: DouyinQueryBuilder.host + "/jingxuan",
+                pageURL: searchPageURL(keyword: keyword, scope: .live),
                 cookies: sessionCookies,
                 prelude: DouyinScripts.prelude,
                 body: DouyinScripts.searchLive,
@@ -961,6 +1042,15 @@ final class DouyinClient: ObservableObject {
                 DouyinSearchLivePage.self,
                 from: data
             )
+            #if DEBUG
+            print(
+                "DOUTV_SEARCH live-webkit status=\(page.status) " +
+                "code=\(page.code.map(String.init) ?? "-") " +
+                "items=\(page.items.count) " +
+                "verify=\(page.verify.map(String.init) ?? "-") " +
+                "message=\(page.message ?? "-")"
+            )
+            #endif
             try validateSearchPage(
                 status: page.status,
                 code: page.code,
@@ -969,27 +1059,87 @@ final class DouyinClient: ObservableObject {
             )
             return page
         } catch {
-            throw lastError ?? error
+            throw preferredSearchError(primary: lastError, fallback: error)
         }
     }
 
-    private func validateSearchPage(
+    private func searchPageURL(
+        keyword: String,
+        scope: DouyinSearchScope
+    ) -> String {
+        let pathCharacters = CharacterSet.urlPathAllowed
+            .subtracting(CharacterSet(charactersIn: "/?#"))
+        let encodedKeyword = keyword.addingPercentEncoding(
+            withAllowedCharacters: pathCharacters
+        ) ?? keyword
+        let type: String
+        switch scope {
+        case .general: type = "general"
+        case .videos: type = "video"
+        case .users: type = "user"
+        case .live: type = "live"
+        }
+        return "\(DouyinQueryBuilder.host)/search/\(encodedKeyword)?type=\(type)"
+    }
+
+    func validateSearchPage(
         status: Int,
         code: Int?,
         message: String?,
         verify: Bool?
     ) throws {
-        if code == 8 || (message ?? "").contains("未登录") {
+        if code == 8
+            || code == 2483
+            || (message ?? "").contains("未登录")
+            || (message ?? "").contains("请先登录") {
             throw DouyinClientError.actionDenied("请先登录抖音再搜索")
         }
         if verify == true {
-            throw DouyinClientError.actionDenied(
-                "抖音要求完成安全验证，请稍后重试"
-            )
+            throw DouyinClientError.searchVerificationRequired
         }
         guard status == 200 else {
             throw DouyinClientError.blocked(status)
         }
+    }
+
+    private func retryingSearchVerification<T>(
+        _ operation: () async throws -> T
+    ) async throws -> T {
+        let retryDelays: [Duration] = [.seconds(3), .seconds(6)]
+        var lastError: Error?
+        for attempt in 0...retryDelays.count {
+            if attempt > 0 {
+                try? await Task.sleep(for: retryDelays[attempt - 1])
+                try Task.checkCancellation()
+                #if DEBUG
+                print("DOUTV_SEARCH retry=\(attempt) reason=verify_check")
+                #endif
+            }
+            do {
+                return try await operation()
+            } catch let error as DouyinClientError {
+                guard
+                    case .searchVerificationRequired = error,
+                    attempt < retryDelays.count
+                else {
+                    throw error
+                }
+                lastError = error
+            } catch {
+                throw error
+            }
+        }
+        throw lastError ?? DouyinClientError.searchVerificationRequired
+    }
+
+    private func preferredSearchError(
+        primary: Error?,
+        fallback: Error
+    ) -> Error {
+        if case .searchVerificationRequired? = fallback as? DouyinClientError {
+            return fallback
+        }
+        return primary ?? fallback
     }
 
     func fetchHotSearch() async throws -> [DouyinHotSearchWord] {
@@ -2437,6 +2587,13 @@ final class DouyinClient: ObservableObject {
             )
             return data
         } catch {
+            #if DEBUG
+            print(
+                "DOUTV_WEBKIT_READ_ERROR page=" +
+                "\(URL(string: pageURL)?.path ?? pageURL) " +
+                "error=\(error.localizedDescription)"
+            )
+            #endif
             recordLatency(
                 transport: "webkit",
                 method: "READ",

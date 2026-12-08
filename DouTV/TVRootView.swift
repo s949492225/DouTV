@@ -46,6 +46,13 @@ struct TVRootView: View {
         TVNavigationItem(section: .messages, title: "消息", symbol: "bell.fill")
     ]
 
+    init(model: FeedViewModel) {
+        self.model = model
+        let environment = ProcessInfo.processInfo.environment
+        let startsInSearch = environment["DOUTV_UI_START_SECTION"] == "search"
+        _selection = State(initialValue: startsInSearch ? .search : .recommended)
+    }
+
     var body: some View {
         ZStack {
             rootContent
@@ -68,6 +75,10 @@ struct TVRootView: View {
         }
         .focusScope(rootFocusScope)
         .task {
+            if selection == .search {
+                model.setFeedPresentationActive(false)
+                model.pauseForInactivity()
+            }
             await model.start()
         }
         .onChange(of: selection) { _, section in

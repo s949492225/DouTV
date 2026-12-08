@@ -96,7 +96,12 @@ final class FeedViewModelTests: XCTestCase {
         await model.searchGeneral("夜色")
         XCTAssertEqual(model.searchScope, .general)
         XCTAssertFalse(model.searchResults.isEmpty)
-        XCTAssertFalse(model.searchUsers.isEmpty)
+        XCTAssertFalse(model.generalSearchUsers.isEmpty)
+
+        await model.search("夜色")
+        XCTAssertEqual(model.searchScope, .videos)
+        XCTAssertFalse(model.searchVideoResults.isEmpty)
+        XCTAssertFalse(model.searchResults.isEmpty)
 
         await model.searchUsers("夜色")
         XCTAssertEqual(model.searchScope, .users)
@@ -105,6 +110,50 @@ final class FeedViewModelTests: XCTestCase {
         await model.searchLive("夜色")
         XCTAssertEqual(model.searchScope, .live)
         XCTAssertFalse(model.searchLiveRooms.isEmpty)
+    }
+
+    @MainActor
+    func testSearchValidationTreats2483AsLoginRequired() {
+        let client = DouyinClient()
+        XCTAssertThrowsError(
+            try client.validateSearchPage(
+                status: 200,
+                code: 2483,
+                message: "请先登录，再继续搜索吧",
+                verify: false
+            )
+        ) { error in
+            XCTAssertEqual(
+                error.localizedDescription,
+                "请先登录抖音再搜索"
+            )
+        }
+    }
+
+    @MainActor
+    func testSearchValidationDistinguishesSecurityVerification() {
+        let client = DouyinClient()
+        XCTAssertThrowsError(
+            try client.validateSearchPage(
+                status: 200,
+                code: 0,
+                message: nil,
+                verify: true
+            )
+        ) { error in
+            XCTAssertEqual(
+                error.localizedDescription,
+                "抖音要求完成安全验证，请稍后重试"
+            )
+        }
+        XCTAssertNoThrow(
+            try client.validateSearchPage(
+                status: 200,
+                code: 0,
+                message: nil,
+                verify: false
+            )
+        )
     }
 
     func testLibraryKindsIncludeOwnAndPrivateWorks() {
@@ -883,7 +932,7 @@ final class FeedViewModelTests: XCTestCase {
         await model.search("城市")
 
         XCTAssertEqual(model.searchKeyword, "城市")
-        XCTAssertFalse(model.searchResults.isEmpty)
+        XCTAssertFalse(model.searchVideoResults.isEmpty)
         XCTAssertEqual(model.searchHistory.first, "城市")
         XCTAssertNil(model.searchError)
     }
@@ -893,7 +942,7 @@ final class FeedViewModelTests: XCTestCase {
         let model = FeedViewModel(usesFixture: true)
         await model.start()
         await model.search("城市")
-        let result = try! XCTUnwrap(model.searchResults.first)
+        let result = try! XCTUnwrap(model.searchVideoResults.first)
 
         model.playSearchResult(result)
         model.selectChannel(.recommended)

@@ -36,6 +36,18 @@ Never use `tv-unit` or `all` as an automatic or release-qualification step. Run 
 
 For visual QA iterations, run the individual affected XCUITest with `xcodebuild -only-testing:` instead of replaying a whole scope.
 
+## Runtime and context hygiene
+
+- Run one baseline invocation and one final verification invocation. Do not call `scripts/test-tv-scope.sh` after every edit or after every assertion change.
+- Put all directly affected cases in a single `xcodebuild ... -only-testing:` command so the simulator boots and the project builds once.
+- UI fixtures should launch directly into the target surface with `DOUTV_UI_START_SECTION` instead of replaying unrelated feed, sidebar, and remote-navigation setup in every test.
+- Prefer `waitForExistence`, `hasFocus`, `value`, and count predicates over repeated fixed pauses. Keep an explicit delay only for a real debounce, animation guard, or network arrival window that has no observable predicate.
+- Reuse one UI flow when several assertions describe the same user journey. Split tests only when setup, destructive state, or failure isolation requires a separate app launch.
+- Do not export or attach screenshots, recordings, accessibility hierarchies, or result bundles unless they are needed for the current failure or visual review. Inspect the current artifact only; do not reload earlier images into the working context.
+- Delete superseded temporary review and result-bundle directories after extracting the one current artifact.
+- Unit tests should cover pure state and request-order logic. Reserve XCUITest time for remote focus, visibility, geometry, and rendered interaction that unit tests cannot prove.
+- Search and playback UI fixture passes are not real-network proof. For search changes, run at least one non-fixture simulator session and record both the native script status/business code and whether the WebKit fallback returned real content. Also distinguish a genuine empty result from `search_nil_type=verify_check`; only the latter should enter the verification retry/error path.
+
 `mac-api-latency` exercises every safe read endpoint with a real network session, records per-endpoint and per-transport latency, and excludes account-mutating writes. Run it after changing request construction, caching, pagination, bootstrap, or fallback order.
 
 The script resolves the first available tvOS simulator automatically. Set `DOUTV_TEST_DESTINATION` to a full `xcodebuild` destination when a particular runtime is required.
@@ -47,5 +59,6 @@ The script resolves the first available tvOS simulator automatically. Set `DOUTV
 - Run the matching UI scope for changed focus, Menu behavior, panel geometry, or visible layout.
 - Do not run all Core tests; use the affected Core test filter even when shared Core behavior changes.
 - Run macOS JavaScript and live tests only when the transport or request path changed.
+- Record wall-clock duration for UI verification. A search interaction case that still needs more than about 20 seconds should first be checked for repeated navigation, fixed waits, or redundant app launches.
 
 Record the exact scope run in the release document. A skipped or manually verified visual item must state why automation cannot cover it.

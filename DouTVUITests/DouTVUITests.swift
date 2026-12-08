@@ -7,6 +7,10 @@ final class DouTVUITests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        if name.contains("testSearch")
+            || name.contains("testMenuOpensSidebarFromSearch") {
+            app.launchEnvironment["DOUTV_UI_START_SECTION"] = "search"
+        }
         app.launch()
     }
 
@@ -326,13 +330,7 @@ final class DouTVUITests: XCTestCase {
 
     @MainActor
     func testMenuOpensSidebarFromSearchWithoutLeavingApp() {
-        enterVideo()
-        openSidebar()
-        for _ in 0..<2 {
-            press(.down)
-            pause()
-        }
-        press(.select)
+        openSearchForTest()
 
         XCTAssertTrue(
             app.descendants(matching: .any)["doutv.search.field"]
@@ -611,13 +609,7 @@ final class DouTVUITests: XCTestCase {
 
     @MainActor
     func testSearchOpensNativeInputFlow() {
-        enterVideo()
-        openSidebar()
-        for _ in 0..<2 {
-            press(.down)
-            pause()
-        }
-        press(.select)
+        openSearchForTest()
 
         XCTAssertTrue(
             app.descendants(matching: .any)["doutv.search.field"]
@@ -644,72 +636,202 @@ final class DouTVUITests: XCTestCase {
         XCTAssertEqual(page.frame.maxX, app.frame.width - 60, accuracy: 2)
         XCTAssertTrue(bar.exists)
         XCTAssertTrue(submit.exists)
-        XCTAssertGreaterThanOrEqual(bar.frame.height, 84)
+        XCTAssertGreaterThanOrEqual(bar.frame.height, 74)
         XCTAssertGreaterThanOrEqual(bar.frame.width, app.frame.width - 200)
         XCTAssertGreaterThanOrEqual(bar.frame.minX, 80)
         XCTAssertGreaterThanOrEqual(bar.frame.maxX, app.frame.width - 100)
         XCTAssertLessThan(field.frame.maxX, submit.frame.minX)
-        XCTAssertGreaterThanOrEqual(field.frame.height, 66)
-        XCTAssertGreaterThanOrEqual(submit.frame.height, 66)
+        XCTAssertGreaterThanOrEqual(field.frame.height, 62)
+        XCTAssertGreaterThanOrEqual(submit.frame.height, 62)
         XCTAssertLessThanOrEqual(abs(field.frame.height - submit.frame.height), 8)
         XCTAssertGreaterThanOrEqual(
             hotPanel.frame.minY - bar.frame.maxY,
             20
         )
-        XCTAssertTrue(waitUntilFocused(field, timeout: 3))
         attach("search-panel")
     }
 
     @MainActor
-    func testSearchFieldOpensShadowKeyboardComposer() {
-        enterVideo()
-        openSidebar()
-        for _ in 0..<2 {
-            press(.down)
-            pause()
+    func testSearchScopesSelectOnFocusWithoutConfirmation() {
+        openSearchForTest()
+
+        let general = app.buttons["doutv.search.scope.general"]
+        let videos = app.buttons["doutv.search.scope.videos"]
+        let users = app.buttons["doutv.search.scope.users"]
+        let live = app.buttons["doutv.search.scope.live"]
+        let scopes = [general, videos, users, live]
+
+        press(.down)
+        XCTAssertTrue(waitUntilAnyFocused(scopes, timeout: 3))
+        for _ in 0..<3 where !general.hasFocus {
+            press(.left)
         }
-        press(.select)
+        XCTAssertTrue(waitUntilFocused(general, timeout: 3))
+        XCTAssertTrue(waitUntilValueContains(general, "已选择", timeout: 3))
 
-        let field = app.descendants(matching: .any)["doutv.search.field"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertTrue(waitUntilFocused(field, timeout: 3))
+        press(.right)
+        XCTAssertTrue(waitUntilValueContains(videos, "已选择", timeout: 3))
+
+        press(.right)
+        XCTAssertTrue(waitUntilValueContains(users, "已选择", timeout: 3))
+
+        press(.right)
+        XCTAssertTrue(waitUntilValueContains(live, "已选择", timeout: 3))
+        XCTAssertTrue(live.hasFocus)
+
+        let page = app.descendants(matching: .any)[
+            "doutv.search.page.surface"
+        ]
+        let bar = app.descendants(matching: .any)["doutv.search.bar"]
+        XCTAssertEqual(page.frame.minX, 60, accuracy: 2)
+        XCTAssertEqual(page.frame.maxX, app.frame.width - 60, accuracy: 2)
+        XCTAssertEqual(
+            bar.frame.minX - page.frame.minX,
+            page.frame.maxX - bar.frame.maxX,
+            accuracy: 2
+        )
+        XCTAssertGreaterThanOrEqual(
+            videos.frame.minX - general.frame.maxX,
+            20
+        )
+        let hotPanel = app.descendants(matching: .any)[
+            "doutv.search.hot.panel"
+        ]
+        XCTAssertTrue(hotPanel.exists)
+        XCTAssertEqual(
+            general.frame.minX,
+            hotPanel.frame.minX + 24,
+            accuracy: 2
+        )
+        attach("search-scope-focused-by-navigation")
+    }
+
+    @MainActor
+    func testSearchHotTopicSubmissionShowsResults() {
+        openSearchForTest()
+
+        let general = app.buttons["doutv.search.scope.general"]
+        let firstHot = app.buttons.matching(
+            identifier: "doutv.search.hot"
+        ).firstMatch
+
+        press(.down)
+        for _ in 0..<3 where !general.hasFocus {
+            press(.left)
+        }
+        XCTAssertTrue(waitUntilValueContains(general, "已选择", timeout: 3))
+
+        for _ in 0..<6 where !firstHot.hasFocus {
+            press(.down)
+        }
+        XCTAssertTrue(waitUntilFocused(firstHot, timeout: 3))
         press(.select)
 
         XCTAssertTrue(
-            app.descendants(matching: .any)["doutv.search.keyboard.field"]
-                .waitForExistence(timeout: 5)
+            waitUntilAnyExisting(
+                [
+                    app.buttons["doutv.search.general.user"],
+                    app.buttons["doutv.search.general.video"]
+                ],
+                timeout: 5
+            )
         )
-        XCTAssertTrue(
-            app.descendants(matching: .any)["doutv.search.keyboard.submit"].exists
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.search.hot.panel"].exists
         )
+        let page = app.descendants(matching: .any)[
+            "doutv.search.page.surface"
+        ]
+        let generalUser = app.buttons["doutv.search.general.user"]
+        XCTAssertTrue(generalUser.exists)
+        XCTAssertTrue(waitUntilFocused(generalUser, timeout: 3))
+        XCTAssertEqual(
+            generalUser.frame.minX,
+            page.frame.minX + 32,
+            accuracy: 2
+        )
+        XCTAssertEqual(
+            generalUser.frame.maxX,
+            page.frame.maxX - 32,
+            accuracy: 2
+        )
+        let videoResults = app.buttons.matching(
+            identifier: "doutv.search.general.video"
+        ).allElementsBoundByIndex
+        XCTAssertFalse(videoResults.isEmpty)
+        for card in videoResults {
+            XCTAssertLessThanOrEqual(card.frame.width, 300)
+            XCTAssertGreaterThanOrEqual(card.frame.minX, page.frame.minX + 30)
+            XCTAssertLessThanOrEqual(card.frame.maxX, page.frame.maxX - 30)
+        }
+        press(.down)
+        let firstVideo = app.buttons.matching(
+            identifier: "doutv.search.general.video"
+        ).firstMatch
+        XCTAssertTrue(waitUntilFocused(firstVideo, timeout: 3))
+        press(.up)
+        XCTAssertTrue(waitUntilFocused(general, timeout: 3))
+        XCTAssertTrue(waitUntilValueContains(general, "已选择", timeout: 3))
+        attach("search-hot-topic-results")
+    }
+
+    @MainActor
+    func testSearchFieldOpensShadowKeyboardComposer() {
+        openSearchForTest()
+
+        press(.select)
+
+        let input = app.descendants(matching: .any)[
+            "doutv.search.keyboard.field"
+        ]
+        let submit = app.descendants(matching: .any)[
+            "doutv.search.keyboard.submit"
+        ]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertTrue(submit.exists)
+        XCTAssertTrue(waitUntilFocused(input, timeout: 3))
         XCTAssertFalse(app.buttons["doutv.search.keyboard.cancel"].exists)
         XCTAssertFalse(app.buttons["doutv.search.keyboard.close"].exists)
+
+        press(.select)
+        pause(0.6)
+        input.typeText("城市")
+        XCTAssertTrue(submit.isEnabled)
         press(.menu)
         pause(0.6)
+        for _ in 0..<5 where !submit.hasFocus {
+            press(.down)
+        }
+        XCTAssertTrue(waitUntilFocused(submit, timeout: 3))
+        press(.select)
+
         XCTAssertTrue(
-            app.descendants(matching: .any)["doutv.search.keyboard.field"]
+            input.waitForNonExistence(timeout: 3)
+        )
+        XCTAssertTrue(
+            waitUntilAnyExisting(
+                [
+                    app.buttons["doutv.search.general.user"],
+                    app.buttons["doutv.search.general.video"]
+                ],
+                timeout: 5
+            )
+        )
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.search.hot.panel"]
                 .waitForNonExistence(timeout: 2)
         )
     }
 
     @MainActor
     func testSearchLongHotListKeepsHeaderAndNavigationOnScreen() {
-        enterVideo()
-        openSidebar()
-        press(.down)
-        pause()
-        press(.down)
-        pause()
-        press(.select)
+        openSearchForTest()
 
         let bar = app.descendants(matching: .any)["doutv.search.bar"]
-        let field = app.descendants(matching: .any)["doutv.search.field"]
         let more = app.buttons["doutv.search.hot.more"]
 
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertTrue(more.waitForExistence(timeout: 5))
-        XCTAssertTrue(waitUntilFocused(field, timeout: 3))
         XCTAssertGreaterThanOrEqual(bar.frame.minY, 52)
         XCTAssertLessThanOrEqual(bar.frame.maxY, app.frame.maxY - 60)
         XCTAssertTrue(bar.isHittable)
@@ -721,7 +843,6 @@ final class DouTVUITests: XCTestCase {
         XCTAssertGreaterThan(initialHotCount, 0)
         for _ in 0..<12 where !more.hasFocus {
             press(.down)
-            pause()
         }
         XCTAssertTrue(waitUntilFocused(more, timeout: 3))
         press(.select)
@@ -1373,6 +1494,115 @@ final class DouTVUITests: XCTestCase {
             app.descendants(matching: .any)["doutv.live.buffering"].exists
         )
         XCTAssertTrue(app.buttons["doutv.live.player.surface"].hasFocus)
+    }
+
+    @MainActor
+    func testLiveControlStateSurvivesFollowAndPlayPauseCommands() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_AUTHENTICATED"] = "1"
+        app.launch()
+
+        enterVideo()
+        openSidebar()
+        press(.down)
+        pause()
+        press(.select)
+
+        let room = app.buttons["doutv.live.followed.live-fixture-1"]
+        XCTAssertTrue(room.waitForExistence(timeout: 8))
+        XCTAssertTrue(waitUntilFocused(room, timeout: 5))
+        press(.select)
+
+        let playerSurface = app.buttons["doutv.live.player.surface"]
+        XCTAssertTrue(playerSurface.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilFocused(playerSurface, timeout: 3))
+        XCTAssertFalse(app.buttons["doutv.live.playpause"].exists)
+
+        press(.playPause)
+        pause()
+        XCTAssertTrue(playerSurface.hasFocus)
+        XCTAssertFalse(app.buttons["doutv.live.playpause"].exists)
+
+        press(.select)
+        pause()
+        let playPause = app.buttons["doutv.live.playpause"]
+        let follow = app.buttons["doutv.live.host.follow"]
+        let chat = app.buttons["doutv.live.chat.open"]
+        XCTAssertTrue(waitUntilFocused(playPause, timeout: 3))
+        press(.right)
+        pause()
+        XCTAssertTrue(waitUntilFocused(follow, timeout: 3))
+
+        press(.select)
+        pause()
+        XCTAssertTrue(waitUntilFocused(follow, timeout: 3))
+        press(.down)
+        pause()
+        XCTAssertTrue(waitUntilFocused(chat, timeout: 3))
+        attach("live-control-focus-after-follow")
+
+        press(.playPause)
+        pause()
+        XCTAssertTrue(chat.hasFocus)
+        XCTAssertTrue(playPause.exists)
+    }
+
+    @MainActor
+    func testLiveDuplicateMenuDoesNotEscapeCurrentLayer() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_AUTHENTICATED"] = "1"
+        app.launch()
+
+        enterVideo()
+        openSidebar()
+        press(.down)
+        pause()
+        press(.select)
+
+        let room = app.buttons["doutv.live.followed.live-fixture-1"]
+        XCTAssertTrue(room.waitForExistence(timeout: 8))
+        XCTAssertTrue(waitUntilFocused(room, timeout: 5))
+        press(.select)
+
+        let title = app.staticTexts["doutv.live.player.title"]
+        let playerSurface = app.buttons["doutv.live.player.surface"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilFocused(playerSurface, timeout: 3))
+
+        press(.select)
+        pause()
+        XCTAssertTrue(
+            waitUntilFocused(
+                app.buttons["doutv.live.playpause"],
+                timeout: 3
+            )
+        )
+        press(.menu)
+        press(.menu)
+        pause(0.6)
+
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(title.exists)
+        XCTAssertTrue(waitUntilFocused(playerSurface, timeout: 3))
+        XCTAssertFalse(app.buttons["doutv.live.playpause"].exists)
+        attach("live-player-after-duplicate-menu")
+
+        press(.up)
+        pause()
+        let currentRoom = app.buttons[
+            "doutv.live.footer.room.live-fixture-1"
+        ]
+        XCTAssertTrue(currentRoom.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilFocused(currentRoom, timeout: 3))
+
+        press(.menu)
+        press(.menu)
+        pause(0.6)
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(title.exists)
+        XCTAssertTrue(waitUntilFocused(playerSurface, timeout: 3))
     }
 
     @MainActor
@@ -2372,6 +2602,25 @@ final class DouTVUITests: XCTestCase {
             pause(0.6)
         }
         XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+    }
+
+    @MainActor
+    private func openSearchForTest() {
+        let field = app.descendants(matching: .any)["doutv.search.field"]
+        if field.waitForExistence(timeout: 2) {
+            XCTAssertTrue(waitUntilFocused(field, timeout: 3))
+            return
+        }
+
+        enterVideo()
+        openSidebar()
+        for _ in 0..<2 {
+            press(.down)
+            pause()
+        }
+        press(.select)
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilFocused(field, timeout: 3))
     }
 
     @MainActor

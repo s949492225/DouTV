@@ -14,6 +14,7 @@ struct TVLivePlayerScreen: View {
     @State private var loginModalWasPresented = false
     @State private var focusTask: Task<Void, Never>?
     @State private var focusGeneration = 0
+    @State private var menuDismissGuardUntil: TimeInterval = 0
     @Namespace private var liveFocusScope
 
     private enum LivePlayerFocus: Hashable {
@@ -59,7 +60,7 @@ struct TVLivePlayerScreen: View {
                     TVLiveChatPanel(
                         model: model,
                         room: activeRoom,
-                        onClose: closeChat,
+                        onClose: closeChatFromMenu,
                         onCompose: openChatComposer,
                         onRequireLogin: openLiveLogin
                     )
@@ -717,6 +718,11 @@ struct TVLivePlayerScreen: View {
         }
     }
 
+    private func closeChatFromMenu() {
+        guard consumeMenuDismiss() else { return }
+        closeChat()
+    }
+
     private func openChatComposer() {
         activeModal = .chatComposer
     }
@@ -727,6 +733,7 @@ struct TVLivePlayerScreen: View {
     }
 
     private func handleExit() {
+        guard consumeMenuDismiss() else { return }
         if chatVisible {
             closeChat()
         } else if footerVisible {
@@ -738,6 +745,13 @@ struct TVLivePlayerScreen: View {
             model.stopLiveForBrowser()
             onReturn()
         }
+    }
+
+    private func consumeMenuDismiss() -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now >= menuDismissGuardUntil else { return false }
+        menuDismissGuardUntil = now + 0.35
+        return true
     }
 
     private func requestInitialFocus() {

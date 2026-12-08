@@ -50,6 +50,10 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var searchError: String?
     @Published private(set) var searchCursor = "0"
     @Published private(set) var searchHasMore = false
+    @Published private(set) var generalSearchUsers: [DouyinSearchUser] = []
+    @Published private(set) var searchVideoResults: [FeedItem] = []
+    @Published private(set) var searchVideoCursor = "0"
+    @Published private(set) var searchVideoHasMore = false
     @Published private(set) var searchKeyword = ""
     @Published private(set) var searchScope: DouyinSearchScope = .general
     @Published private(set) var searchUsers: [DouyinSearchUser] = []
@@ -110,6 +114,7 @@ final class FeedViewModel: ObservableObject {
     private var authorPlaybackSnapshot: AuthorPlaybackSnapshot?
     private var liveUpgradeTask: Task<Void, Never>?
     private var hotSearchLoaded = false
+    private var searchRequestGeneration = 0
     private var commentEmojisLoaded = false
     private var loadedDanmakuItemID: String?
     private var libraryCursors: [DouyinLibraryKind: String] = [:]
@@ -1331,17 +1336,21 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
-    func selectSearchScope(_ scope: DouyinSearchScope) async {
+    func selectSearchScope(_ scope: DouyinSearchScope) {
+        guard searchScope != scope else { return }
         searchScope = scope
         searchError = nil
+    }
+
+    func loadSelectedSearchScope() async {
         guard !searchKeyword.isEmpty else { return }
-        switch scope {
+        switch searchScope {
         case .general:
-            if searchResults.isEmpty, searchUsers.isEmpty {
+            if searchResults.isEmpty, generalSearchUsers.isEmpty {
                 await searchGeneral(searchKeyword)
             }
         case .videos:
-            if searchResults.isEmpty {
+            if searchVideoResults.isEmpty {
                 await search(searchKeyword)
             }
         case .users:
@@ -1357,19 +1366,11 @@ final class FeedViewModel: ObservableObject {
 
     func searchGeneral(_ keyword: String) async {
         let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyword.isEmpty, !searchLoading else { return }
-        searchLoading = true
-        searchError = nil
-        searchKeyword = keyword
-        searchScope = .general
-        searchResults = []
-        searchUsers = []
-        searchLiveRooms = []
-        searchCursor = "0"
-        searchHasMore = false
-        defer { searchLoading = false }
+        guard !keyword.isEmpty else { return }
+        let generation = beginSearchRequest(keyword: keyword, scope: .general)
+        defer { finishSearchRequest(generation) }
         if usesFixture {
-            searchUsers = TVDemoData.items.prefix(2).enumerated().map {
+            let users = TVDemoData.items.prefix(2).enumerated().map {
                 index, item in
                 DouyinSearchUser(
                     uid: item.author.uid ?? "fixture-general-\(index)",
@@ -1382,66 +1383,61 @@ final class FeedViewModel: ObservableObject {
                     liveRoomID: nil
                 )
             }
-            searchResults = TVDemoData.items.filter {
+            var results = TVDemoData.items.filter {
                 $0.desc.localizedCaseInsensitiveContains(keyword)
                     || $0.author.name.localizedCaseInsensitiveContains(keyword)
             }
-            if searchResults.isEmpty {
-                searchResults = Array(TVDemoData.items.prefix(3))
+            if results.isEmpty {
+                results = Array(TVDemoData.items.prefix(3))
             }
+            guard isCurrentSearchRequest(generation) else { return }
+            generalSearchUsers = users
+            searchResults = results
             rememberSearch(keyword)
             return
         }
         do {
             let page = try await client.search(keyword)
+            guard isCurrentSearchRequest(generation) else { return }
             searchResults = page.items
-            searchUsers = page.users ?? []
+            generalSearchUsers = page.users ?? []
             searchCursor = page.cursor
             searchHasMore = page.hasMore
             rememberSearch(keyword)
         } catch {
+            guard isCurrentSearchRequest(generation) else { return }
             searchError = error.localizedDescription
         }
     }
 
     func search(_ keyword: String) async {
         let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyword.isEmpty, !searchLoading else { return }
-        searchLoading = true
-        searchError = nil
-        defer { searchLoading = false }
+        guard !keyword.isEmpty else { return }
+        let generation = beginSearchRequest(keyword: keyword, scope: .videos)
+        defer { finishSearchRequest(generation) }
         if usesFixture {
-            searchKeyword = keyword
-            searchScope = .videos
-            searchResults = TVDemoData.items.filter {
+            var results = TVDemoData.items.filter {
                 $0.desc.localizedCaseInsensitiveContains(keyword)
                     || $0.author.name.localizedCaseInsensitiveContains(keyword)
             }
-            if searchResults.isEmpty {
-                searchResults = Array(TVDemoData.items.prefix(3))
+            if results.isEmpty {
+                results = Array(TVDemoData.items.prefix(3))
             }
-            searchHasMore = false
+            guard isCurrentSearchRequest(generation) else { return }
+            searchVideoResults = results
+            searchVideoHasMore = false
             rememberSearch(keyword)
             return
         }
-        searchKeyword = keyword
-        searchScope = .videos
-        searchResults = []
-        searchUsers = []
-        searchLiveRooms = []
-        searchCursor = "0"
-        searchUsersCursor = "0"
-        searchLiveCursor = "0"
-        searchHasMore = false
-        searchUsersHasMore = false
-        searchLiveHasMore = false
         do {
             let page = try await client.search(keyword)
-            searchResults = page.items
-            searchCursor = page.cursor
-            searchHasMore = page.hasMore
+            guard isCurrentSearchRequest(generation) else { return }
+            searchVideoResults = page.items
+            searchVideoCursor = page.cursor
+            searchVideoHasMore = page.hasMore
             rememberSearch(keyword)
         } catch {
+            guard isCurrentSearchRequest(generation) else { return }
             searchError = error.localizedDescription
         }
     }
@@ -1462,17 +1458,11 @@ final class FeedViewModel: ObservableObject {
 
     func searchUsers(_ keyword: String) async {
         let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyword.isEmpty, !searchLoading else { return }
-        searchLoading = true
-        searchError = nil
-        searchKeyword = keyword
-        searchScope = .users
-        searchUsers = []
-        searchUsersCursor = "0"
-        searchUsersHasMore = false
-        defer { searchLoading = false }
+        guard !keyword.isEmpty else { return }
+        let generation = beginSearchRequest(keyword: keyword, scope: .users)
+        defer { finishSearchRequest(generation) }
         if usesFixture {
-            searchUsers = TVDemoData.items.map { item in
+            let users = TVDemoData.items.map { item in
                 DouyinSearchUser(
                     uid: item.author.uid ?? "fixture-user-\(item.id)",
                     secUid: item.author.secUid ?? "fixture-sec-\(item.id)",
@@ -1484,69 +1474,126 @@ final class FeedViewModel: ObservableObject {
                     liveRoomID: nil
                 )
             }
+            guard isCurrentSearchRequest(generation) else { return }
+            searchUsers = users
             rememberSearch(keyword)
             return
         }
         do {
             let page = try await client.searchUsers(keyword)
+            guard isCurrentSearchRequest(generation) else { return }
             searchUsers = page.items
             searchUsersCursor = page.cursor
             searchUsersHasMore = page.hasMore
             rememberSearch(keyword)
         } catch {
+            guard isCurrentSearchRequest(generation) else { return }
             searchError = error.localizedDescription
         }
     }
 
     func searchLive(_ keyword: String) async {
         let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyword.isEmpty, !searchLoading else { return }
-        searchLoading = true
-        searchError = nil
-        searchKeyword = keyword
-        searchScope = .live
-        searchLiveRooms = []
-        searchLiveCursor = "0"
-        searchLiveHasMore = false
-        defer { searchLoading = false }
+        guard !keyword.isEmpty else { return }
+        let generation = beginSearchRequest(keyword: keyword, scope: .live)
+        defer { finishSearchRequest(generation) }
         if usesFixture {
+            guard isCurrentSearchRequest(generation) else { return }
             searchLiveRooms = Self.fixtureLiveRooms
             rememberSearch(keyword)
             return
         }
         do {
             let page = try await client.searchLive(keyword)
+            guard isCurrentSearchRequest(generation) else { return }
             searchLiveRooms = page.items
             searchLiveCursor = page.cursor
             searchLiveHasMore = page.hasMore
             rememberSearch(keyword)
         } catch {
+            guard isCurrentSearchRequest(generation) else { return }
             searchError = error.localizedDescription
         }
+    }
+
+    private func beginSearchRequest(
+        keyword: String,
+        scope: DouyinSearchScope
+    ) -> Int {
+        let startsNewQuery = searchKeyword != keyword
+        searchRequestGeneration &+= 1
+        searchLoading = true
+        searchError = nil
+        searchKeyword = keyword
+        searchScope = scope
+        if startsNewQuery {
+            searchResults = []
+            generalSearchUsers = []
+            searchVideoResults = []
+            searchUsers = []
+            searchLiveRooms = []
+        }
+        switch scope {
+        case .general:
+            searchResults = []
+            generalSearchUsers = []
+            searchCursor = "0"
+            searchHasMore = false
+        case .videos:
+            searchVideoResults = []
+            searchVideoCursor = "0"
+            searchVideoHasMore = false
+        case .users:
+            searchUsers = []
+            searchUsersCursor = "0"
+            searchUsersHasMore = false
+        case .live:
+            searchLiveRooms = []
+            searchLiveCursor = "0"
+            searchLiveHasMore = false
+        }
+        return searchRequestGeneration
+    }
+
+    private func finishSearchRequest(_ generation: Int) {
+        guard generation == searchRequestGeneration else { return }
+        searchLoading = false
+    }
+
+    private func isCurrentSearchRequest(_ generation: Int) -> Bool {
+        generation == searchRequestGeneration
     }
 
     func loadMoreSearch() async {
         guard !usesFixture, !searchLoading, !searchKeyword.isEmpty else {
             return
         }
+        let generation = searchRequestGeneration
+        let scope = searchScope
+        let keyword = searchKeyword
         searchLoading = true
-        defer { searchLoading = false }
+        defer {
+            if isCurrentSearchRequest(generation) {
+                searchLoading = false
+            }
+        }
         do {
-            switch searchScope {
+            switch scope {
             case .general:
                 guard searchHasMore else { return }
                 let page = try await client.search(
-                    searchKeyword,
+                    keyword,
                     cursor: searchCursor
                 )
+                guard isCurrentSearchRequest(generation) else { return }
                 var existingItems = Set(searchResults.map(\.id))
                 searchResults.append(
                     contentsOf: page.items.filter {
                         existingItems.insert($0.id).inserted
                     }
                 )
-                var existingUsers = Set(searchUsers.map(\.id))
-                searchUsers.append(
+                var existingUsers = Set(generalSearchUsers.map(\.id))
+                generalSearchUsers.append(
                     contentsOf: (page.users ?? []).filter {
                         existingUsers.insert($0.id).inserted
                     }
@@ -1554,25 +1601,27 @@ final class FeedViewModel: ObservableObject {
                 searchCursor = page.cursor
                 searchHasMore = page.hasMore
             case .videos:
-                guard searchHasMore else { return }
+                guard searchVideoHasMore else { return }
                 let page = try await client.search(
-                    searchKeyword,
-                    cursor: searchCursor
+                    keyword,
+                    cursor: searchVideoCursor
                 )
-                var existing = Set(searchResults.map(\.id))
-                searchResults.append(
+                guard isCurrentSearchRequest(generation) else { return }
+                var existing = Set(searchVideoResults.map(\.id))
+                searchVideoResults.append(
                     contentsOf: page.items.filter {
                         existing.insert($0.id).inserted
                     }
                 )
-                searchCursor = page.cursor
-                searchHasMore = page.hasMore
+                searchVideoCursor = page.cursor
+                searchVideoHasMore = page.hasMore
             case .users:
                 guard searchUsersHasMore else { return }
                 let page = try await client.searchUsers(
-                    searchKeyword,
+                    keyword,
                     cursor: searchUsersCursor
                 )
+                guard isCurrentSearchRequest(generation) else { return }
                 var existing = Set(searchUsers.map(\.id))
                 searchUsers.append(
                     contentsOf: page.items.filter {
@@ -1584,9 +1633,10 @@ final class FeedViewModel: ObservableObject {
             case .live:
                 guard searchLiveHasMore else { return }
                 let page = try await client.searchLive(
-                    searchKeyword,
+                    keyword,
                     cursor: searchLiveCursor
                 )
+                guard isCurrentSearchRequest(generation) else { return }
                 var existing = Set(searchLiveRooms.map(\.id))
                 searchLiveRooms.append(
                     contentsOf: page.items.filter {
@@ -1597,6 +1647,9 @@ final class FeedViewModel: ObservableObject {
                 searchLiveHasMore = page.hasMore
             }
         } catch {
+            guard isCurrentSearchRequest(generation), scope == searchScope else {
+                return
+            }
             searchError = error.localizedDescription
         }
     }
@@ -1654,7 +1707,10 @@ final class FeedViewModel: ObservableObject {
     func playSearchResult(_ item: FeedItem) {
         selectedChannel = .recommended
         currentLiveRoom = nil
-        sequence = FeedSequencer(items: searchResults, currentID: item.id)
+        let items = searchScope == .videos
+            ? searchVideoResults
+            : searchResults
+        sequence = FeedSequencer(items: items, currentID: item.id)
         preserveSequenceOnNextRecommendationSelection = true
         loadPlayback(item)
         revealControls()

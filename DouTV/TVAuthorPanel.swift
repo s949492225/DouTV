@@ -724,7 +724,8 @@ struct TVAuthorPanel: View {
             return status == 200 || status == 403
         case .actionDenied(let reason):
             return reason.contains("登录")
-        case .timeout, .emptyFeed, .malformedResponse, .network:
+        case .timeout, .emptyFeed, .malformedResponse,
+             .searchVerificationRequired, .network:
             return false
         }
     }

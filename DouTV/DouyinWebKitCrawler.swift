@@ -398,8 +398,9 @@ final class DouyinWebKitCrawler {
         let title = object["title"] as? String ?? ""
         let bodyLength = (object["bodyLength"] as? NSNumber)?.intValue ?? 0
         let currentURL = object["url"] as? String ?? ""
+        let minimumBodyLength = expectedURL.contains("/search/") ? 20 : 500
         return object["ready"] as? String == "complete"
-            && bodyLength > 500
+            && bodyLength > minimumBodyLength
             && !title.isEmpty
             && currentURL.hasPrefix(expectedURL)
     }
@@ -735,6 +736,10 @@ final class DouyinWebKitCrawler {
           xhr.ontimeout = function() {
             finish({ s: -2, t: '', u: '', h: '' });
           };
+          setTimeout(function() {
+            try { xhr.abort(); } catch (e) {}
+            finish({ s: -3, t: '', u: '', h: '' });
+          }, 14000);
           xhr.open(method, path, true);
           xhr.withCredentials = true;
           Object.keys(headers || {}).forEach(function(name) {

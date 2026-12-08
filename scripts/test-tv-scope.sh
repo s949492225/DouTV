@@ -177,6 +177,8 @@ case "$scope" in
     tv-search-ui)
         run_tv_tests \
             "DouTVUITests/DouTVUITests/testSearchOpensNativeInputFlow" \
+            "DouTVUITests/DouTVUITests/testSearchScopesSelectOnFocusWithoutConfirmation" \
+            "DouTVUITests/DouTVUITests/testSearchHotTopicSubmissionShowsResults" \
             "DouTVUITests/DouTVUITests/testSearchFieldOpensShadowKeyboardComposer" \
             "DouTVUITests/DouTVUITests/testSearchLongHotListKeepsHeaderAndNavigationOnScreen" \
             "DouTVUITests/DouTVUITests/testMenuOpensSidebarFromSearchWithoutLeavingApp"
@@ -186,6 +188,8 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testLiveBrowserPlayerAndContentFooterUseSeparateFocus" \
             "DouTVUITests/DouTVUITests/testLivePlaybackFailureHidesChatActionAndFocusesRetry" \
             "DouTVUITests/DouTVUITests/testLiveReadyBufferingDoesNotShowInitialLoader" \
+            "DouTVUITests/DouTVUITests/testLiveControlStateSurvivesFollowAndPlayPauseCommands" \
+            "DouTVUITests/DouTVUITests/testLiveDuplicateMenuDoesNotEscapeCurrentLayer" \
             "DouTVUITests/DouTVUITests/testLiveBrowserKeepsHeaderAndCanReachLongGridBottom"
         ;;
     tv-dialog-ui)
