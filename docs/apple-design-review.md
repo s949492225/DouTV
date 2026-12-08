@@ -98,6 +98,8 @@ The author page now follows the Douyin web profile hierarchy in a narrower and s
 
 Full-screen destinations use `TVPageGlassScaffold` with 60 pt outer clearance; trailing panels use one 560 pt `ultraThinMaterial` treatment with 34 pt continuous corners, border, highlight, elevation, and a Reduce Transparency fallback. Author detail, comments, playback More, and live chat share the trailing geometry. `TVModalScaffold` is reserved for scoped tasks such as login and text input. Content cards stay in the content layer and do not stack additional material. Control groups use 16 pt spacing, independent modules use at least 28 pt, and focused controls retain at least 12 pt clearance from neighbors and borders. Menu is the single dismissal path.
 
+The full-page scaffold now positions its glass surface explicitly in the physical screen coordinate space and uses the same 60 pt value on leading, trailing, top, and bottom. This prevents the horizontal safe-area expansion used by immersive playback from turning the page margin into a left-only inset. My, About, Search, Settings, and Live Browser therefore share one centered page boundary.
+
 Persistent instructional copy was removed from the sidebar, search, playback settings, live browser, and live player overlays. The same guidance remains in accessibility hints or appears only when an error requires an action, keeping immersive surfaces focused on content.
 
 Side panels now use an explicit focus-and-input gate. Comments, playback More, author detail, relations, notices, collections, and live chat move focus into the newly presented surface on appearance and disable the underlying video or covered panel for directional input. Comments, playback More, and author detail float over a full-size video without changing its frame or layout. Covered relation pages are removed from both focus and accessibility while a nested author page is visible. This keeps every arrow press scoped to what is visually on top, restores the prior layer after one Menu press, and restores feed paging/seeking only after the final panel closes. On shorts screens, the remote Play/Pause button refreshes the current feed and exposes a labeled floating progress state; live playback retains play/pause.
@@ -139,6 +141,8 @@ The double-press refresh path clears the transient playback badge before startin
 `layout.md > Visual hierarchy` says related items should be grouped and aligned, while unrelated groups need negative space. Several screens mixed centered headings, full-width controls, and tightly stacked groups without a stable module rhythm.
 
 **Applied:** page titles, descriptions, settings groups, Profile metrics/tabs, and Search panels are leading-aligned. A 16 pt control rhythm and 28 pt module rhythm separate controls and blocks; the larger 36 pt rhythm separates content groups. Settings and About use left-aligned grouped rows. Search occupies the full safe-area content width.
+
+The comment composer uses a compact fixed-height input matching the small amount of text expected for a comment. It allows up to three visible lines without turning the field into a mostly empty vertical panel.
 
 ### Medium: Settings, About, and Profile were not using the reference app's applicable structure
 

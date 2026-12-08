@@ -34,7 +34,7 @@ struct TVCommentComposer: View {
 
     var body: some View {
         TVModalScaffold(width: 900) {
-            VStack(alignment: .leading, spacing: 26) {
+            VStack(alignment: .leading, spacing: 20) {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(composerTitle)
@@ -50,12 +50,18 @@ struct TVCommentComposer: View {
                 }
 
                 TextField("写点什么…", text: $draft, axis: .vertical)
-                    .lineLimit(2...6)
+                    .lineLimit(1...3)
                     .textFieldStyle(.plain)
                     .font(.system(size: TVDesign.bodySize, weight: .regular))
-                    .padding(22)
-                    .frame(minHeight: 120, alignment: .topLeading)
-                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 22))
+                    .padding(20)
+                    .frame(height: 96, alignment: .topLeading)
+                    .background(
+                        .white.opacity(0.08),
+                        in: RoundedRectangle(
+                            cornerRadius: 20,
+                            style: .continuous
+                        )
+                    )
                     .focused($focused, equals: .draft)
                     .accessibilityIdentifier("doutv.comment.input")
 

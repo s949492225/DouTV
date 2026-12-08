@@ -108,7 +108,9 @@ final class DouTVUITests: XCTestCase {
         let aboutPage = app.descendants(matching: .any)["doutv.about.page"]
         XCTAssertTrue(aboutPage.exists)
         XCTAssertEqual(aboutPage.frame.minX, 60, accuracy: 2)
+        XCTAssertEqual(aboutPage.frame.minY, 60, accuracy: 2)
         XCTAssertEqual(aboutPage.frame.maxX, app.frame.width - 60, accuracy: 2)
+        XCTAssertEqual(aboutPage.frame.maxY, app.frame.height - 60, accuracy: 2)
         XCTAssertTrue(app.staticTexts["DouTV"].exists)
         XCTAssertTrue(
             app.descendants(matching: .any)["doutv.about.version"].exists
@@ -128,6 +130,35 @@ final class DouTVUITests: XCTestCase {
         )
 
         openSidebar(expectedFocus: about)
+    }
+
+    @MainActor
+    func testProfilePageUsesSymmetricPageMargins() {
+        relaunchAuthenticated()
+        enterVideo()
+        openSidebar()
+
+        let profile = app.buttons["doutv.sidebar.profile"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !profile.hasFocus {
+            press(.up)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(profile, timeout: 3))
+        press(.select)
+
+        XCTAssertTrue(
+            app.staticTexts["profile.header.title"]
+                .waitForExistence(timeout: 5)
+        )
+        let page = app.descendants(matching: .any)[
+            "doutv.profile.page.surface"
+        ]
+        XCTAssertTrue(page.waitForExistence(timeout: 3))
+        XCTAssertEqual(page.frame.minX, 60, accuracy: 2)
+        XCTAssertEqual(page.frame.minY, 60, accuracy: 2)
+        XCTAssertEqual(page.frame.maxX, app.frame.width - 60, accuracy: 2)
+        XCTAssertEqual(page.frame.maxY, app.frame.height - 60, accuracy: 2)
     }
 
     @MainActor
@@ -364,6 +395,10 @@ final class DouTVUITests: XCTestCase {
             app.descendants(matching: .any)["doutv.comment.input"]
                 .waitForExistence(timeout: 5)
         )
+        let commentInput = app.descendants(matching: .any)[
+            "doutv.comment.input"
+        ]
+        XCTAssertLessThanOrEqual(commentInput.frame.height, 112)
         XCTAssertTrue(app.descendants(matching: .any)["doutv.comment.send"].exists)
         XCTAssertTrue(app.buttons.matching(identifier: "doutv.comment.emoji").count > 0)
         XCTAssertFalse(app.buttons["doutv.comment.close"].exists)
@@ -1711,9 +1746,15 @@ final class DouTVUITests: XCTestCase {
         ]
         XCTAssertTrue(profilePage.waitForExistence(timeout: 3))
         XCTAssertEqual(profilePage.frame.minX, 60, accuracy: 2)
+        XCTAssertEqual(profilePage.frame.minY, 60, accuracy: 2)
         XCTAssertEqual(
             profilePage.frame.maxX,
             app.frame.width - 60,
+            accuracy: 2
+        )
+        XCTAssertEqual(
+            profilePage.frame.maxY,
+            app.frame.height - 60,
             accuracy: 2
         )
         XCTAssertEqual(

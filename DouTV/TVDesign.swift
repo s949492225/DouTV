@@ -167,16 +167,9 @@ struct TVPageGlassScaffold<Content: View>: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let horizontalInset = min(
-                TVDesign.pageInset,
-                max(24, proxy.size.width * 0.04)
-            )
-            let verticalInset = min(
-                TVDesign.pageTopInset,
-                max(24, proxy.size.height * 0.055)
-            )
-            let surfaceWidth = max(0, proxy.size.width - horizontalInset * 2)
-            let surfaceHeight = max(0, proxy.size.height - verticalInset * 2)
+            let pageInset = TVDesign.safeAreaInset
+            let surfaceWidth = max(0, proxy.size.width - pageInset * 2)
+            let surfaceHeight = max(0, proxy.size.height - pageInset * 2)
 
             content()
                 .padding(TVDesign.pageContentInset)
@@ -196,9 +189,13 @@ struct TVPageGlassScaffold<Content: View>: View {
                         .accessibilityLabel("磨砂玻璃页面")
                         .accessibilityIdentifier(accessibilityIdentifier)
                 }
-                .padding(.horizontal, horizontalInset)
-                .padding(.vertical, verticalInset)
+                .frame(
+                    width: proxy.size.width,
+                    height: proxy.size.height,
+                    alignment: .center
+                )
         }
+        .ignoresSafeArea()
     }
 }
 
