@@ -35,6 +35,26 @@ public struct AuthorWorksPager: Equatable, Sendable {
         return fresh.count
     }
 
+    @discardableResult
+    public mutating func merge(
+        _ incoming: [FeedItem],
+        cursor: String? = nil,
+        hasMore: Bool? = nil
+    ) -> Int {
+        var seen = Set(items.map(\.id))
+        let fresh = incoming.filter {
+            $0.isPlayable && seen.insert($0.id).inserted
+        }
+        items.append(contentsOf: fresh)
+        if let cursor {
+            self.cursor = cursor
+        }
+        if let hasMore {
+            self.hasMore = hasMore
+        }
+        return fresh.count
+    }
+
     public mutating func showFallback(_ item: FeedItem) {
         items = item.isPlayable ? [item] : []
         cursor = "0"

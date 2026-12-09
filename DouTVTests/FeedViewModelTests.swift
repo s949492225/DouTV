@@ -1804,18 +1804,41 @@ final class FeedViewModelTests: XCTestCase {
         let original = try XCTUnwrap(model.current)
         let page = try await model.fetchAuthorWorks(for: original)
         let start = try XCTUnwrap(page.items.dropFirst().first)
+        let otherAuthor = FeedItem(
+            id: "other-author-work",
+            desc: "other",
+            width: 1080,
+            height: 1920,
+            duration: 15,
+            play: "https://cdn.example/other.mp4",
+            author: FeedAuthor(name: "Other Author")
+        )
 
         model.beginAuthorPlayback(
-            works: page.items,
+            works: page.items + [otherAuthor],
             startID: start.id,
-            authorName: original.author.name
+            authorName: original.author.name,
+            sourceItem: original,
+            cursor: "10",
+            hasMore: false
         )
 
         XCTAssertEqual(model.current?.id, start.id)
         XCTAssertNotNil(model.authorPlaybackContext)
+        XCTAssertEqual(model.authorPlaybackContext?.isAuthorScoped, true)
+        XCTAssertTrue(
+            model.sequence.items.allSatisfy {
+                $0.author.name == original.author.name
+            }
+        )
+        XCTAssertFalse(
+            model.sequence.items.contains(where: { $0.id == otherAuthor.id })
+        )
 
         model.advance(.next)
         XCTAssertNotEqual(model.current?.id, original.id)
+        let watchedID = try XCTUnwrap(model.current?.id)
+        XCTAssertTrue(model.sequence.items.contains { $0.id == watchedID })
 
         model.endAuthorPlayback()
 

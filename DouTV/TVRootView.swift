@@ -23,6 +23,7 @@ enum TVRootSection: Hashable {
 
 struct TVRootView: View {
     @ObservedObject var model: FeedViewModel
+    let focusResetToken: Int
     @Environment(\.resetFocus) private var resetFocus
     @Namespace private var rootFocusScope
     @State private var selection: TVRootSection = .recommended
@@ -46,8 +47,9 @@ struct TVRootView: View {
         TVNavigationItem(section: .messages, title: "消息", symbol: "bell.fill")
     ]
 
-    init(model: FeedViewModel) {
+    init(model: FeedViewModel, focusResetToken: Int = 0) {
         self.model = model
+        self.focusResetToken = focusResetToken
         let environment = ProcessInfo.processInfo.environment
         let startsInSearch = environment["DOUTV_UI_START_SECTION"] == "search"
         _selection = State(initialValue: startsInSearch ? .search : .recommended)
@@ -74,6 +76,12 @@ struct TVRootView: View {
 
         }
         .focusScope(rootFocusScope)
+        .onChange(of: focusResetToken) { _, _ in
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(700))
+                resetFocus(in: rootFocusScope)
+            }
+        }
         .task {
             if selection == .search {
                 model.setFeedPresentationActive(false)

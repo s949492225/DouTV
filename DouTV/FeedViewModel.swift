@@ -5,6 +5,15 @@ import Foundation
 struct AuthorPlaybackContext: Equatable {
     let authorName: String
     let originItemID: String
+    let isAuthorScoped: Bool
+}
+
+struct AuthorPlaybackExitSnapshot: Equatable {
+    let items: [FeedItem]
+    let currentID: String?
+    let cursor: String
+    let hasMore: Bool
+    let isAuthorScoped: Bool
 }
 
 struct CachedLibraryRecord: Codable, Equatable {
@@ -83,6 +92,8 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var toast: String?
     @Published private(set) var isLoggedIn = false
     @Published private(set) var authorPlaybackContext: AuthorPlaybackContext?
+    @Published private(set) var authorPlaybackLoadingMore = false
+    @Published private(set) var authorPlaybackExitSnapshot: AuthorPlaybackExitSnapshot?
     @Published var selectedChannel: FeedChannel = .recommended
     @Published var channelMessage: String?
     @Published var playbackRate: Float = 1
@@ -119,6 +130,12 @@ final class FeedViewModel: ObservableObject {
     private var fixturePlaybackStatusInjected = false
     private var preserveSequenceOnNextRecommendationSelection = false
     private var authorPlaybackSnapshot: AuthorPlaybackSnapshot?
+    private var authorPlaybackSourceItem: FeedItem?
+    private var authorPlaybackCursor = "0"
+    private var authorPlaybackHasMore = false
+    private var authorPlaybackPendingAdvance = false
+    private var authorPlaybackGeneration = 0
+    private var authorPlaybackTask: Task<Void, Never>?
     private var liveUpgradeTask: Task<Void, Never>?
     private var liveChatTask: Task<Void, Never>?
     private var liveChatRoomID: String?
@@ -321,6 +338,10 @@ final class FeedViewModel: ObservableObject {
     }
 
     func refresh() async {
+        if authorPlaybackContext != nil {
+            await refreshAuthorPlaybackPage()
+            return
+        }
         guard !refreshing else { return }
         refreshing = true
         defer { refreshing = false }
@@ -340,6 +361,10 @@ final class FeedViewModel: ObservableObject {
     }
 
     func refreshCurrentPlaybackPage() async {
+        if authorPlaybackContext != nil {
+            await refreshAuthorPlaybackPage()
+            return
+        }
         guard selectedChannel == .following else {
             await refresh()
             return
@@ -436,6 +461,10 @@ final class FeedViewModel: ObservableObject {
     }
 
     func advance(_ direction: FeedDirection) {
+        if authorPlaybackContext != nil {
+            advanceAuthorPlayback(direction)
+            return
+        }
         var next = sequence
         guard let item = next.move(direction) else { return }
         if item.id == current?.id {
@@ -450,7 +479,6 @@ final class FeedViewModel: ObservableObject {
         )
         persistLikeState()
         rememberFeedStartupSnapshot()
-        guard authorPlaybackContext == nil else { return }
         Task {
             if sequence.needsMore {
                 if selectedChannel == .following {
@@ -459,6 +487,166 @@ final class FeedViewModel: ObservableObject {
                     await loadMore()
                 }
             }
+        }
+    }
+
+    private func advanceAuthorPlayback(_ direction: FeedDirection) {
+        var next = sequence
+        guard let item = next.move(direction) else {
+            if direction == .next, authorPlaybackHasMore {
+                requestMoreAuthorWorks(autoAdvance: true)
+            }
+            return
+        }
+        guard item.id != current?.id else { return }
+        sequence = next
+        loadPlayback(
+            item,
+            revealingControls: false,
+            reusePreparedItem: true,
+            restartPreparedItem: direction == .previous
+        )
+        persistLikeState()
+        if authorPlaybackHasMore, sequence.needsMore {
+            requestMoreAuthorWorks(autoAdvance: false)
+        }
+    }
+
+    private func requestMoreAuthorWorks(autoAdvance: Bool) {
+        guard
+            authorPlaybackContext?.isAuthorScoped == true,
+            let sourceItem = authorPlaybackSourceItem,
+            authorPlaybackHasMore
+        else {
+            return
+        }
+        if authorPlaybackLoadingMore {
+            authorPlaybackPendingAdvance =
+                authorPlaybackPendingAdvance || autoAdvance
+            return
+        }
+
+        let requestedCursor = authorPlaybackCursor
+        let requestedBoundaryID = current?.id
+        let generation = authorPlaybackGeneration
+        authorPlaybackLoadingMore = true
+        authorPlaybackTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let page = try await self.fetchAuthorWorks(
+                    for: sourceItem,
+                    cursor: requestedCursor
+                )
+                guard
+                    !Task.isCancelled,
+                    generation == self.authorPlaybackGeneration,
+                    self.authorPlaybackContext?.isAuthorScoped == true
+                else {
+                    return
+                }
+                let scopedItems = page.items.filter {
+                    Self.item($0, belongsTo: sourceItem.author)
+                }
+                var next = self.sequence
+                let freshCount = next.append(scopedItems)
+                self.sequence = next
+                self.liked.formUnion(
+                    scopedItems
+                        .filter { ($0.userDigged ?? 0) == 1 }
+                        .map(\.id)
+                )
+                self.collected.formUnion(
+                    scopedItems
+                        .filter { ($0.isCollect ?? 0) == 1 }
+                        .map(\.id)
+                )
+
+                let nextCursor = page.cursor ?? requestedCursor
+                self.authorPlaybackHasMore =
+                    page.hasMore
+                    && freshCount > 0
+                    && nextCursor != requestedCursor
+                self.authorPlaybackCursor = nextCursor
+
+                let shouldAdvance =
+                    freshCount > 0
+                    && (autoAdvance || self.authorPlaybackPendingAdvance)
+                    && self.current?.id == requestedBoundaryID
+                self.authorPlaybackPendingAdvance = false
+                if shouldAdvance {
+                    self.advanceAuthorPlayback(.next)
+                }
+            } catch {
+                guard
+                    generation == self.authorPlaybackGeneration,
+                    self.authorPlaybackContext != nil
+                else {
+                    return
+                }
+                self.authorPlaybackPendingAdvance = false
+                self.showToast("继续加载该作者作品失败")
+            }
+            if generation == self.authorPlaybackGeneration {
+                self.authorPlaybackLoadingMore = false
+                self.authorPlaybackTask = nil
+            }
+        }
+    }
+
+    private func refreshAuthorPlaybackPage() async {
+        guard
+            !refreshing,
+            let sourceItem = authorPlaybackSourceItem,
+            authorPlaybackContext?.isAuthorScoped == true
+        else {
+            return
+        }
+        refreshing = true
+        defer { refreshing = false }
+        authorPlaybackTask?.cancel()
+        authorPlaybackTask = nil
+        authorPlaybackPendingAdvance = false
+        authorPlaybackLoadingMore = false
+        let generation = authorPlaybackGeneration
+
+        do {
+            let page = try await fetchAuthorWorks(for: sourceItem, cursor: "0")
+            guard
+                generation == authorPlaybackGeneration,
+                authorPlaybackContext?.isAuthorScoped == true
+            else {
+                return
+            }
+            let scopedItems = page.items.filter {
+                Self.item($0, belongsTo: sourceItem.author)
+            }
+            var next = sequence
+            let freshCount = next.append(scopedItems)
+            sequence = next
+            liked.formUnion(
+                scopedItems
+                    .filter { ($0.userDigged ?? 0) == 1 }
+                    .map(\.id)
+            )
+            collected.formUnion(
+                scopedItems
+                    .filter { ($0.isCollect ?? 0) == 1 }
+                    .map(\.id)
+            )
+            if freshCount > 0 {
+                let nextCursor = page.cursor ?? "0"
+                authorPlaybackCursor = nextCursor
+                authorPlaybackHasMore = page.hasMore && nextCursor != "0"
+            }
+            showToast("该作者作品已刷新")
+        } catch {
+            guard
+                !Task.isCancelled,
+                generation == authorPlaybackGeneration
+            else {
+                return
+            }
+            showToast("作者作品刷新失败")
         }
     }
 
@@ -675,9 +863,22 @@ final class FeedViewModel: ObservableObject {
         )
     }
 
-    func beginAuthorPlayback(works: [FeedItem], startID: String, authorName: String) {
-        let next = FeedSequencer(items: works, currentID: startID)
+    func beginAuthorPlayback(
+        works: [FeedItem],
+        startID: String,
+        authorName: String,
+        sourceItem: FeedItem? = nil,
+        cursor: String = "0",
+        hasMore: Bool = false
+    ) {
+        let scopedWorks = sourceItem.map { source in
+            works.filter { Self.item($0, belongsTo: source.author) }
+        } ?? works
+        let next = FeedSequencer(items: scopedWorks, currentID: startID)
         guard let item = next.current else { return }
+        authorPlaybackTask?.cancel()
+        authorPlaybackTask = nil
+        authorPlaybackGeneration &+= 1
         if authorPlaybackSnapshot == nil {
             authorPlaybackSnapshot = AuthorPlaybackSnapshot(
                 sequence: sequence,
@@ -687,19 +888,51 @@ final class FeedViewModel: ObservableObject {
             )
         }
         sequence = next
+        authorPlaybackSourceItem = sourceItem
+        authorPlaybackCursor = cursor
+        authorPlaybackHasMore = sourceItem != nil && hasMore
+        authorPlaybackPendingAdvance = false
+        authorPlaybackLoadingMore = false
+        authorPlaybackExitSnapshot = nil
         authorPlaybackContext = AuthorPlaybackContext(
             authorName: authorName,
-            originItemID: authorPlaybackSnapshot?.sequence.current?.id ?? startID
+            originItemID: authorPlaybackSnapshot?.sequence.current?.id ?? startID,
+            isAuthorScoped: sourceItem != nil
         )
         liked.formUnion(next.items.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
         collected.formUnion(next.items.filter { ($0.isCollect ?? 0) == 1 }.map(\.id))
         loadPlayback(item)
         revealControls()
+        if authorPlaybackHasMore, sequence.needsMore {
+            requestMoreAuthorWorks(autoAdvance: false)
+        }
+    }
+
+    func consumeAuthorPlaybackExitSnapshot() {
+        authorPlaybackExitSnapshot = nil
     }
 
     func endAuthorPlayback() {
+        let exitSnapshot = authorPlaybackContext.map {
+            AuthorPlaybackExitSnapshot(
+                items: sequence.items,
+                currentID: current?.id,
+                cursor: authorPlaybackCursor,
+                hasMore: authorPlaybackHasMore,
+                isAuthorScoped: $0.isAuthorScoped
+            )
+        }
+        authorPlaybackTask?.cancel()
+        authorPlaybackTask = nil
+        authorPlaybackGeneration &+= 1
+        authorPlaybackSourceItem = nil
+        authorPlaybackCursor = "0"
+        authorPlaybackHasMore = false
+        authorPlaybackPendingAdvance = false
+        authorPlaybackLoadingMore = false
         guard let snapshot = authorPlaybackSnapshot else {
             authorPlaybackContext = nil
+            authorPlaybackExitSnapshot = exitSnapshot
             return
         }
         authorPlaybackContext = nil
@@ -720,6 +953,7 @@ final class FeedViewModel: ObservableObject {
             playerState.playingDidChange(false)
         }
         revealControls()
+        authorPlaybackExitSnapshot = exitSnapshot
     }
 
     func togglePlayback() {
@@ -2692,7 +2926,14 @@ final class FeedViewModel: ObservableObject {
     }
 
     private func loadMore() async {
-        guard !usesFixture, !loading, sequence.needsMore else { return }
+        guard
+            authorPlaybackContext == nil,
+            !usesFixture,
+            !loading,
+            sequence.needsMore
+        else {
+            return
+        }
         loading = true
         defer { loading = false }
         do {
@@ -2704,6 +2945,19 @@ final class FeedViewModel: ObservableObject {
         } catch {
             showToast("下一条推荐加载失败")
         }
+    }
+
+    private static func item(
+        _ item: FeedItem,
+        belongsTo author: FeedAuthor
+    ) -> Bool {
+        if let expected = author.secUid, !expected.isEmpty {
+            return item.author.secUid == expected
+        }
+        if let expected = author.uid, !expected.isEmpty {
+            return item.author.uid == expected
+        }
+        return item.author.name == author.name
     }
 
     private func reloadFeedAfterLogin() async {

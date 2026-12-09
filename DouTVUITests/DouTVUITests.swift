@@ -2218,17 +2218,41 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
-    func testAuthorWorkPlaysInlineAndMenuRestoresUnderlyingVideo() {
-        enterVideo()
-        let originalTitle = app.staticTexts["doutv.title"].label
-        press(.select)
-        pause()
-        press(.up)
-        pause()
-        press(.select)
-        pause()
+    func testAuthorPanelMenuClosesWithoutLeavingApp() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_OPEN_AUTHOR"] = "1"
+        app.launch()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.author.panel"]
+                .waitForExistence(timeout: 8)
+        )
 
+        press(.menu)
+        pause(0.8)
+
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.author.panel"]
+                .waitForNonExistence(timeout: 3)
+        )
+        XCTAssertTrue(
+            app.buttons["doutv.playback"].waitForExistence(timeout: 3)
+        )
+    }
+
+    @MainActor
+    func testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_OPEN_AUTHOR"] = "1"
+        app.launch()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.author.panel"]
+                .waitForExistence(timeout: 8)
+        )
         let works = app.buttons.matching(identifier: "doutv.author.work")
+        XCTAssertTrue(works.firstMatch.waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(works.count, 2)
         let work = app.buttons.matching(
             NSPredicate(format: "label CONTAINS %@", "沿着海岸线开一整天")
@@ -2242,19 +2266,84 @@ final class DouTVUITests: XCTestCase {
         press(.right)
         pause()
         XCTAssertTrue(waitUntilFocused(work, timeout: 5))
+        let selectedWorkDescription =
+            work.label.components(separatedBy: "，").first ?? work.label
         press(.select)
         pause(0.8)
 
+        let authorPlayer = app.descendants(matching: .any)["doutv.author.player"]
+        XCTAssertTrue(authorPlayer.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
+        let playback = authorPlayer.buttons["doutv.playback"].firstMatch
+        XCTAssertTrue(playback.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilValueContains(
+            playback,
+            selectedWorkDescription,
+            timeout: 5
+        ))
+        attach("author-work-player")
+
+        let authorProgress =
+            authorPlayer.descendants(matching: .any)["doutv.progress"]
+        XCTAssertTrue(authorProgress.waitForExistence(timeout: 3))
+
+        // Match the home player: Menu hides chrome when it is visible.
+        press(.menu)
+        pause(0.5)
+        XCTAssertTrue(authorPlayer.exists)
+        XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
+        XCTAssertTrue(authorProgress.waitForNonExistence(timeout: 3))
+
+        press(.select)
+        pause(0.5)
+        XCTAssertTrue(authorProgress.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(authorProgress, timeout: 3))
+        XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
+        press(.menu)
+        pause(0.5)
+        XCTAssertTrue(authorProgress.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(authorProgress.exists)
+
+        let selectedWorkValue = playback.value as? String ?? ""
+        press(.down)
+        pause(0.8)
+        XCTAssertTrue(authorPlayer.exists)
+        XCTAssertNotEqual(playback.value as? String, selectedWorkValue)
+        XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
+
+        press(.up)
+        pause(0.8)
+        XCTAssertTrue(authorPlayer.exists)
+        XCTAssertEqual(playback.value as? String, selectedWorkValue)
+
+        press(.down)
+        pause(0.8)
+        XCTAssertTrue(authorPlayer.exists)
+        XCTAssertNotEqual(playback.value as? String, selectedWorkValue)
+
+        press(.menu)
+        pause(0.8)
+        XCTAssertFalse(authorPlayer.exists)
         XCTAssertTrue(
             app.descendants(matching: .any)["doutv.author.panel"]
                 .waitForExistence(timeout: 5)
         )
-        XCTAssertFalse(
-            app.descendants(matching: .any)["doutv.author.player"].exists
+        XCTAssertTrue(
+            waitUntilAnyFocused(
+                app.buttons
+                    .matching(identifier: "doutv.author.work")
+                    .allElementsBoundByIndex,
+                timeout: 3
+            )
         )
-        XCTAssertTrue(work.hasFocus)
-        XCTAssertTrue(work.label.contains("正在播放"))
-        attach("author-work-inline")
+        let focusedWorks = app.buttons
+            .matching(identifier: "doutv.author.work")
+            .allElementsBoundByIndex
+            .filter(\.hasFocus)
+        XCTAssertEqual(focusedWorks.count, 1)
+        XCTAssertTrue(focusedWorks[0].label.contains("刚刚看过"))
+        XCTAssertEqual(app.state, .runningForeground)
+        attach("author-work-return")
 
         press(.menu)
         pause(0.8)
@@ -2263,8 +2352,18 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.author.panel"].exists
         )
-        XCTAssertTrue(app.buttons["doutv.playback"].hasFocus)
-        XCTAssertEqual(app.staticTexts["doutv.title"].label, originalTitle)
+        XCTAssertTrue(
+            app.buttons["doutv.playback"].waitForExistence(timeout: 3)
+        )
+        XCTAssertEqual(app.state, .runningForeground)
+        press(.select)
+        pause(0.5)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.progress"]
+                .waitForExistence(timeout: 3)
+        )
+        XCTAssertTrue(app.buttons["doutv.navigation.open"].exists)
+        attach("author-work-home")
     }
 
     @MainActor

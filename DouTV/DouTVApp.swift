@@ -19,7 +19,7 @@ struct DouTVApp: App {
 
     var body: some Scene {
         WindowGroup {
-            TVRootView(model: model)
+            TVAppRootView(model: model)
                 .preferredColorScheme(.dark)
         }
         .onChange(of: scenePhase) { _, phase in

@@ -180,3 +180,91 @@ My:
 - The Following screenshot captured loading content, so a separate performance acceptance criterion for time-to-first-frame remains outside this pass.
 - No physical Apple TV was connected. This pass is a tvOS 27.2 simulator with real network traffic.
 
+## 2026-12-09 - v0.2.40 author-scoped standalone playback
+
+### Task goal and completion
+
+- Goal: selecting an author work must open a separate player that matches the home player, omits the navigation Menu control, and pages only through that author's works.
+- Completion state: complete. The final tvOS UI test passed with the separate author player, Select restoring progress focus, author-only Up/Down paging, return focus to the last watched work, and a non-leaking Menu path back to home playback.
+
+### OCR confirmed from the final screenshots
+
+Author player:
+
+```text
+@城市漫游
+沿着海岸线开一整天，每一帧都值得停下来。
+♪ DouTV · 原声
+8.6万
+8600
+1240
+更多
+播放中 0:00                                       1:12
+```
+
+Returned author panel:
+
+```text
+城市漫游
+上海
+关注
+128万 获赞    128 关注    18.6万 粉丝
+记录城市、海岸与日常光影。
+作品    相关
+在城市的夜色里慢下来，看看晚风经过... 12.8万 赞
+沿着海岸线开一整天，每一帧都值得... 8.6万 赞
+刚刚看过
+深夜食堂：一碗热气腾腾的番茄牛腩面。 3.3万 赞
+用最简单的节奏，记录今天的工作室。 1.3万 赞
+```
+
+Home after closing the author panel:
+
+```text
+@城市漫游
+在城市的夜色里慢下来，看看晚风经过的地方。
+♪ DouTV · 原声
+12.8万
+8600
+1240
+更多
+播放中 0:00                                       1:12
+```
+
+### Facts confirmed from the images and UI hierarchy
+
+- The author player is an edge-to-edge 1920 x 1080 video surface with the same bottom information band, right action rail, and bottom progress row as the home player.
+- The author player has no leading navigation Menu glyph. The returned home player does show the 60 x 60 leading Menu control when playback chrome is visible.
+- The authored return panel remains a right-side floating glass surface, leaving the video frame visible on the left.
+- The author panel’s XCUITest geometry was 600 x 1040 pt at `(1320, 40)`, with an inner page frame of 560 x 1000 pt. Screenshot/UI coordinate origin is top-left, 1x scale at 1920 x 1080.
+- The returned author panel uses a two-column work grid. The last watched card is scrolled into view, has a bright focus border, and carries the “刚刚看过” capsule.
+- The home frame after the final Menu restores the previously playing recommendation rather than retaining the author queue.
+- `doutv.navigation.open` was absent inside the author player and present on the returned home player with visible chrome.
+
+### Local screenshots
+
+- Author player: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.40-author-visuals/scoped-player/74A7D53B-A4B4-48B1-B55B-F2972EDBCB55.png`
+- Author panel after return: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.40-author-visuals/scoped-player/D014A777-C55D-420C-91BC-FCE8EE7879A3.png`
+- Home after final close: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.40-author-visuals/scoped-player/088F08C2-A597-4A61-9323-00CDBBD41E45.png`
+- Diagnostic contact sheet from an earlier failed run: `/tmp/doutv-author-frames/contact-03.png`
+- Diagnostic post-failure Home capture: `/tmp/doutv-author-final-failure.png`
+
+### Dimensions, scale, and crops
+
+- Each final screenshot is 1920 x 1080 px, 8-bit PNG, top-left origin, scale factor 1, no crop.
+- The contact sheet is 1920 x 1350 px. It contains 15 frames in a 4 x 5 tile; each source frame was scaled to 480 px wide before tiling.
+- The post-failure Home capture is 1920 x 1080 RGBA PNG. It is diagnostic evidence only and must not be treated as the completed app state.
+
+### Decisions and remaining uncertainty
+
+- The player was implemented as a system full-screen presentation so dismissing it restores the underlying author panel focus chain.
+- The home and author players now retain a transparent full-size playback focus surface whenever video content is visible. Removing that surface when chrome was hidden caused Menu to fall through to tvOS Home.
+- Final-screen OCR is clear. Earlier contact-sheet thumbnails are lower resolution, so tiny card captions from those thumbnails are not additional evidence beyond the final returned-panel screenshot.
+- Verification used the tvOS 27.2 simulator, not a physical Apple TV.
+
+### How to relocate or regenerate
+
+- Reopen any absolute screenshot path above directly. The three final screenshots also have a manifest at `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.40-author-visuals/scoped-player/manifest.json`.
+- Source result bundle for the final screenshots: `/Users/songlintao/Library/Developer/Xcode/DerivedData/DouTV-favlvbdxsfshakgrulnaaxqwonil/Logs/Test/Test-DouTV-2026.12.09_16-33-33-+0800.xcresult`.
+- Regenerate with `xcodebuild -only-testing:DouTVUITests/DouTVUITests/testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage test`, then export attachments with `xcrun xcresulttool export attachments`.
+

@@ -18,7 +18,7 @@ The default workflow is change-scoped. A small UI module change must not rebuild
 | Feed/relation paging | `scripts/test-tv-scope.sh core-pages` |
 | Player state or presentation stack | `scripts/test-tv-scope.sh core-player` |
 | Author model integration | `scripts/test-tv-scope.sh tv-author-unit` |
-| Author panel and inline playback | `scripts/test-tv-scope.sh tv-author-ui` |
+| Author panel and scoped work playback | `scripts/test-tv-scope.sh tv-author-ui` |
 | Unauthenticated/authenticated profile | `scripts/test-tv-scope.sh tv-profile-ui` |
 | Feed remote and action rail | `scripts/test-tv-scope.sh tv-feed-ui` |
 | Feed progress tap, drag, hold, and focus | `scripts/test-tv-scope.sh tv-feed-seek-ui` |
