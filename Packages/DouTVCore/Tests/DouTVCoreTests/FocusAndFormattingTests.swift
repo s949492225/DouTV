@@ -20,11 +20,10 @@ final class FocusAndFormattingTests: XCTestCase {
         let router = FocusRouter()
         XCTAssertEqual(
             router.move(from: .progress, direction: .up),
-            .author
-        )
-        XCTAssertEqual(
-            router.move(from: .progress, direction: .down),
             .more
+        )
+        XCTAssertNil(
+            router.move(from: .progress, direction: .down)
         )
         XCTAssertEqual(
             router.move(from: .author, direction: .down),

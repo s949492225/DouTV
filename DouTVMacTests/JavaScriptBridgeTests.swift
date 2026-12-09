@@ -43,7 +43,9 @@ final class JavaScriptBridgeTests: XCTestCase {
             requestHandler: { request in
                 XCTAssertEqual(request.method, "GET")
                 XCTAssertTrue(request.path.hasPrefix("/aweme/v1/web/tab/feed/?"))
-                XCTAssertTrue(request.path.contains("browser_name=Chrome"))
+                XCTAssertTrue(request.path.contains("browser_name=Safari"))
+                XCTAssertTrue(request.path.contains("browser_platform=MacIntel"))
+                XCTAssertTrue(request.path.contains("version_code=170400"))
                 return DouyinJSResponse(
                     status: 200,
                     body: fixture,
@@ -60,6 +62,29 @@ final class JavaScriptBridgeTests: XCTestCase {
         XCTAssertEqual(page.items.first?.duration, 32)
         XCTAssertEqual(page.items.first?.author.name, "bridge-author")
         XCTAssertEqual(page.items.first?.play, "https://cdn.example/video.mp4")
+    }
+
+    func testBlockedEmptyReadDoesNotMasqueradeAsSuccessfulComments() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.comments,
+            arguments: ["id": "7123456789012345678", "cursor": "0"],
+            requestHandler: { _ in
+                DouyinJSResponse(
+                    status: 200,
+                    body: "",
+                    url: "https://www.douyin.com/aweme/v1/web/comment/list/",
+                    headers: ""
+                )
+            }
+        )
+        let object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+
+        XCTAssertEqual(object["status"] as? Int, 403)
+        XCTAssertEqual((object["items"] as? [Any])?.count, 0)
     }
 
     func testAuthorPostsScriptMapsWorksAndCursor() async throws {
@@ -1095,13 +1120,20 @@ final class JavaScriptBridgeTests: XCTestCase {
         let data = try await engine.run(
             prelude: DouyinScripts.prelude,
             body: DouyinScripts.danmaku,
-            arguments: ["id": "7000000000000000001", "duration": "72000"],
+            arguments: [
+                "id": "7000000000000000001",
+                "duration": "72000",
+                "startTime": "30000",
+                "endTime": "60000"
+            ],
             requestHandler: { request in
                 XCTAssertTrue(
                     request.path.hasPrefix(
                         "/aweme/v1/web/danmaku/get_v2/?"
                     )
                 )
+                XCTAssertTrue(request.path.contains("start_time=30000"))
+                XCTAssertTrue(request.path.contains("end_time=60000"))
                 return DouyinJSResponse(
                     status: 200,
                     body: fixture,
@@ -1118,6 +1150,38 @@ final class JavaScriptBridgeTests: XCTestCase {
         XCTAssertEqual(items.count, 2)
         XCTAssertEqual(items.first?["text"] as? String, "这里的镜头很好")
         XCTAssertEqual(items.first?["offset"] as? Double, 12.5)
+    }
+
+    func testLiveChatPollMarksRenderedMessagesAsSeen() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let dom = #"""
+        const node = {
+          innerText: '晚风收藏家：今晚的画面很好',
+          parentElement: { closest: function() { return null; } },
+          dataset: {}
+        };
+        const document = {
+          querySelectorAll: function() { return [node]; }
+        };
+        const window = { __doutvLiveChatSequence: 0 };
+        """#
+        let data = try await engine.run(
+            prelude: dom,
+            body: DouyinScripts.liveChatPoll,
+            arguments: [:],
+            requestHandler: { _ in
+                DouyinJSResponse(status: 200, body: "", url: "", headers: "")
+            }
+        )
+        let items = try JSONDecoder().decode(
+            [DouyinLiveChatSeed].self,
+            from: data
+        )
+
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items.first?.author, "晚风收藏家")
+        XCTAssertEqual(items.first?.text, "今晚的画面很好")
+        XCTAssertEqual(items.first?.id, "dom:1")
     }
 
     func testJavaScriptExceptionIsSurfaced() async {
@@ -1361,7 +1425,7 @@ final class JavaScriptBridgeTests: XCTestCase {
         if let mediaURL = page.items.first?.playbackURL {
             var request = URLRequest(url: mediaURL)
             request.setValue(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                DouyinQueryBuilder.userAgent,
                 forHTTPHeaderField: "User-Agent"
             )
             request.setValue("https://www.douyin.com/", forHTTPHeaderField: "Referer")
@@ -1491,6 +1555,50 @@ final class JavaScriptBridgeTests: XCTestCase {
 
         XCTAssertTrue(status == 200 || status == 206, "Unexpected HLS status \(status)")
         XCTAssertTrue(body.contains("#EXTM3U"), "Live HLS manifest was not returned")
+    }
+
+    func testLiveDanmakuWindowsReadWhenEnabled() async throws {
+        guard ProcessInfo.processInfo.environment["DOUTV_LIVE_TEST"] == "1" else {
+            throw XCTSkip("Set DOUTV_LIVE_TEST=1 to run the live Douyin integration test")
+        }
+        let client = DouyinClient()
+        let feed = try await client.fetchFeed()
+        var acceptedDanmaku = 0
+        var nonemptyDanmaku = 0
+        var lastError: Error?
+
+        for item in feed.items.prefix(6) {
+            do {
+                let duration = Int(max(item.duration, 15) * 1_000)
+                let items = try await client.fetchDanmaku(
+                    for: item,
+                    durationMilliseconds: duration,
+                    startMilliseconds: 0,
+                    endMilliseconds: min(duration, 30_000)
+                )
+                acceptedDanmaku += 1
+                if !items.isEmpty {
+                    nonemptyDanmaku += 1
+                }
+            } catch {
+                lastError = error
+            }
+        }
+
+        XCTAssertGreaterThan(
+            acceptedDanmaku,
+            0,
+            lastError?.localizedDescription ?? "No danmaku response was accepted"
+        )
+        XCTAssertGreaterThan(
+            nonemptyDanmaku,
+            0,
+            "Every accepted danmaku window was empty"
+        )
+        print(
+            "LIVE_DANMAKU accepted=\(acceptedDanmaku) " +
+            "danmakuNonempty=\(nonemptyDanmaku)"
+        )
     }
 
 }

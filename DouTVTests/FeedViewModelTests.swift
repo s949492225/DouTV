@@ -5,9 +5,14 @@ import XCTest
 
 final class FeedViewModelTests: XCTestCase {
     override func setUpWithError() throws {
+        let webKitCases = [
+            "WebKitFallbackCoversReadEndpoints",
+            "WebKitRelationLists",
+            "WebKitCommentsAndDanmaku",
+            "LiveChatWebKitPoll"
+        ]
         if ProcessInfo.processInfo.environment["DOUTV_WEBKIT_TEST"] == "1",
-           !name.contains("WebKitFallbackCoversReadEndpoints"),
-           !name.contains("WebKitRelationLists") {
+           !webKitCases.contains(where: name.contains) {
             throw XCTSkip("The private WebKit integration runs in one process")
         }
     }
@@ -596,6 +601,89 @@ final class FeedViewModelTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(650))
         let probeAfterRelease = await DouyinWebKitCrawler.shared.probePage()
         XCTAssertTrue(probeAfterRelease.isEmpty)
+    }
+
+    @MainActor
+    func testLiveChatWebKitPollWhenEnabled() async throws {
+        guard ProcessInfo.processInfo.environment["DOUTV_WEBKIT_TEST"] == "1" else {
+            throw XCTSkip("Set DOUTV_WEBKIT_TEST=1 to run the tvOS WebKit test")
+        }
+        DouyinWebKitCrawler.shared.resetForTesting()
+        defer { DouyinWebKitCrawler.shared.resetForTesting() }
+
+        let client = DouyinClient()
+        let page = try await client.fetchLive()
+        let room = try XCTUnwrap(
+            page.items.first(where: { !$0.webRID.isEmpty })
+        )
+
+        for attempt in 0..<10 {
+            let batch = try await client.fetchLiveChatMessages(in: room)
+            if !batch.isEmpty {
+                XCTAssertFalse(batch.first?.text.isEmpty ?? true)
+                print(
+                    "WEBKIT_LIVE_CHAT attempt=\(attempt) " +
+                    "messages=\(batch.count)"
+                )
+                return
+            }
+            try await Task.sleep(for: .seconds(1))
+        }
+        XCTFail("The live-room page did not expose rendered chat messages")
+    }
+
+    @MainActor
+    func testWebKitCommentsAndDanmakuWhenEnabled() async throws {
+        guard ProcessInfo.processInfo.environment["DOUTV_WEBKIT_TEST"] == "1" else {
+            throw XCTSkip("Set DOUTV_WEBKIT_TEST=1 to run the tvOS WebKit test")
+        }
+        DouyinWebKitCrawler.shared.resetForTesting()
+        defer { DouyinWebKitCrawler.shared.resetForTesting() }
+
+        let client = DouyinClient()
+        let feed = try await client.fetchFeed()
+        let item = try XCTUnwrap(feed.items.first)
+        let cookies = client.sessionCookies
+
+        let commentsData = try await DouyinWebKitCrawler.shared.runRead(
+            pageURL: DouyinQueryBuilder.host + "/jingxuan",
+            cookies: cookies,
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.comments,
+            arguments: ["id": item.id, "cursor": "0"]
+        )
+        let comments = try JSONDecoder().decode(
+            CommentPage.self,
+            from: commentsData
+        )
+        XCTAssertEqual(comments.status, 200)
+
+        let duration = Int(max(item.duration, 15) * 1_000)
+        let danmakuData = try await DouyinWebKitCrawler.shared.runRead(
+            pageURL: DouyinQueryBuilder.host + "/jingxuan",
+            cookies: cookies,
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.danmaku,
+            arguments: [
+                "id": item.id,
+                "duration": String(duration),
+                "startTime": "0",
+                "endTime": String(min(duration, 30_000))
+            ]
+        )
+        let danmaku = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: danmakuData)
+                as? [String: Any]
+        )
+        XCTAssertEqual(danmaku["status"] as? Int, 200)
+        let danmakuItems = try XCTUnwrap(
+            danmaku["items"] as? [[String: Any]]
+        )
+        XCTAssertFalse(danmakuItems.isEmpty)
+        print(
+            "WEBKIT_COMMENTS items=\(comments.items.count) " +
+            "danmaku=\(danmakuItems.count)"
+        )
     }
 
     @MainActor

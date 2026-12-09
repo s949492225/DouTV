@@ -77,13 +77,33 @@ final class DouyinWebKitCrawler {
         return page
     }
 
+    func pollLiveChat(
+        webRID: String,
+        cookies: DouyinCookieStore
+    ) async throws -> [DouyinLiveChatSeed] {
+        let data = try await runRead(
+            pageURL: "https://live.douyin.com/\(webRID)",
+            cookies: cookies,
+            prelude: "",
+            body: DouyinScripts.liveChatPoll,
+            arguments: [:],
+            reuseCurrentPage: true,
+            requiresSecuritySDK: false
+        )
+        return try JSONDecoder().decode(
+            [DouyinLiveChatSeed].self,
+            from: data
+        )
+    }
+
     func runRead(
         pageURL: String,
         cookies: DouyinCookieStore,
         prelude: String,
         body: String,
         arguments: [String: String],
-        reuseCurrentPage: Bool = false
+        reuseCurrentPage: Bool = false,
+        requiresSecuritySDK: Bool = true
     ) async throws -> Data {
         await acquireReadLease()
         defer { releaseReadLease() }
@@ -93,10 +113,12 @@ final class DouyinWebKitCrawler {
                 try await prepare(
                     pageURL: pageURL,
                     cookies: cookies,
-                    reuseCurrentPage: reuseCurrentPage
+                    reuseCurrentPage: reuseCurrentPage,
+                    requiresSecuritySDK: requiresSecuritySDK
                 )
             } catch let error as DouyinWebKitCrawlerError
-                where shouldRetryOnHomepage(
+                where requiresSecuritySDK
+                    && shouldRetryOnHomepage(
                     error,
                     requestedPageURL: pageURL
                 ) {
@@ -107,7 +129,8 @@ final class DouyinWebKitCrawler {
                 try await prepare(
                     pageURL: DouyinQueryBuilder.host + "/",
                     cookies: cookies,
-                    reuseCurrentPage: false
+                    reuseCurrentPage: false,
+                    requiresSecuritySDK: requiresSecuritySDK
                 )
             }
             let data = try await runWithTransientRetry(
@@ -208,14 +231,17 @@ final class DouyinWebKitCrawler {
     private func prepare(
         pageURL: String,
         cookies: DouyinCookieStore,
-        reuseCurrentPage: Bool
+        reuseCurrentPage: Bool,
+        requiresSecuritySDK: Bool
     ) async throws {
         idleReleaseTask?.cancel()
         idleReleaseTask = nil
         if reuseCurrentPage, await pageIsReady(expectedURL: pageURL) {
             await syncCookies(cookies)
-            try await waitForSecuritySDK()
-            _ = try await evaluate(requestBridgeScript)
+            if requiresSecuritySDK {
+                try await waitForSecuritySDK()
+                _ = try await evaluate(requestBridgeScript)
+            }
             return
         }
         let samePage = loadedPageURL == pageURL
@@ -254,8 +280,10 @@ final class DouyinWebKitCrawler {
         }
 
         await syncCookies(cookies)
-        try await waitForSecuritySDK()
-        _ = try await evaluate(requestBridgeScript)
+        if requiresSecuritySDK {
+            try await waitForSecuritySDK()
+            _ = try await evaluate(requestBridgeScript)
+        }
     }
 
     private func ensureWebView() async throws -> Bool {
@@ -305,8 +333,12 @@ final class DouyinWebKitCrawler {
             )
         }
         let host = try crawlerHostView()
-        view.isHidden = true
+        // Keep the page in the active render tree. A hidden WKWebView can pause
+        // live-page timers and WebSocket delivery; DouDuo likewise keeps its
+        // chat page at 0.01 alpha inside a non-interactive host.
+        view.alpha = 0.01
         view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
         host.addSubview(view)
 
         webViewObject = object
@@ -398,7 +430,14 @@ final class DouyinWebKitCrawler {
         let title = object["title"] as? String ?? ""
         let bodyLength = (object["bodyLength"] as? NSNumber)?.intValue ?? 0
         let currentURL = object["url"] as? String ?? ""
-        let minimumBodyLength = expectedURL.contains("/search/") ? 20 : 500
+        let minimumBodyLength: Int
+        if expectedURL.contains("/search/") {
+            minimumBodyLength = 20
+        } else if expectedURL.contains("live.douyin.com/") {
+            minimumBodyLength = 20
+        } else {
+            minimumBodyLength = 500
+        }
         return object["ready"] as? String == "complete"
             && bodyLength > minimumBodyLength
             && !title.isEmpty

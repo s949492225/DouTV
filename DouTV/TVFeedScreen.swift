@@ -1336,9 +1336,9 @@ struct TVFeedScreen: View {
             focused = .progress
             queueHorizontalTap(direction: .next, focusTarget: .progress)
         case .up:
-            focusActionRailFromProgress(.author)
-        case .down:
             focusActionRailFromProgress(.more)
+        case .down:
+            focused = .progress
         @unknown default:
             break
         }

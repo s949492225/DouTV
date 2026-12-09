@@ -735,12 +735,22 @@ final class DouyinClient: ObservableObject {
 
     func fetchDanmaku(
         for item: FeedItem,
-        durationMilliseconds: Int
+        durationMilliseconds: Int,
+        startMilliseconds: Int = 0,
+        endMilliseconds: Int? = nil
     ) async throws -> [DouyinDanmakuItem] {
         try await prepare()
+        let duration = max(durationMilliseconds, 15_000)
+        let start = min(max(0, startMilliseconds), duration)
+        let end = min(
+            max(start, endMilliseconds ?? duration),
+            duration
+        )
         let arguments = [
             "id": item.id,
-            "duration": String(max(durationMilliseconds, 15_000))
+            "duration": String(duration),
+            "startTime": String(start),
+            "endTime": String(end)
         ]
         var lastError: Error?
         do {
@@ -2081,6 +2091,31 @@ final class DouyinClient: ObservableObject {
         }
     }
 
+    func fetchLiveChatMessages(
+        in room: DouyinLiveRoom
+    ) async throws -> [DouyinLiveChatSeed] {
+        guard !room.webRID.isEmpty else {
+            throw DouyinClientError.malformedResponse
+        }
+        #if os(tvOS)
+        let startedAt = Date()
+        let messages = try await DouyinWebKitCrawler.shared.pollLiveChat(
+            webRID: room.webRID,
+            cookies: sessionCookies
+        )
+        recordLatency(
+            transport: "webkit",
+            method: "DOM",
+            path: "/\(room.webRID)",
+            statusCode: 200,
+            startedAt: startedAt
+        )
+        return messages
+        #else
+        throw DouyinClientError.blocked(-10)
+        #endif
+    }
+
     private func fetchCommentsUsingBundledScript(
         _ item: FeedItem,
         cursor: Int
@@ -2178,7 +2213,7 @@ final class DouyinClient: ObservableObject {
 
     func setCollected(_ item: FeedItem, collected: Bool) async throws {
         try requireLogin()
-        let (data, status) = try await signedPostForm(
+        let primary = try await signedPostForm(
             path: "/aweme/v1/web/commit/item/collect/",
             extra: [
                 ("aweme_id", item.id),
@@ -2187,7 +2222,23 @@ final class DouyinClient: ObservableObject {
             form: [],
             referer: DouyinQueryBuilder.host + "/video/" + item.id
         )
-        try validateAction(data: data, status: status)
+        do {
+            try validateAction(data: primary.0, status: primary.1)
+            return
+        } catch {
+            guard primary.1 == 200 else { throw error }
+        }
+
+        let fallback = try await signedPostForm(
+            path: "/aweme/v1/web/aweme/collect/",
+            extra: [
+                ("aweme_id", item.id),
+                ("action", collected ? "1" : "0")
+            ],
+            form: [],
+            referer: DouyinQueryBuilder.host + "/video/" + item.id
+        )
+        try validateAction(data: fallback.0, status: fallback.1)
     }
 
     func setCommentLiked(
@@ -3330,28 +3381,33 @@ enum DouyinRandom {
 enum DouyinQueryBuilder {
     static let host = "https://www.douyin.com"
     static let userAgent =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 
     static let safariParams: [(String, String)] = [
         ("device_platform", "webapp"),
         ("aid", "6383"),
         ("channel", "channel_pc_web"),
         ("pc_client_type", "1"),
-        ("version_code", "190500"),
-        ("version_name", "19.5.0"),
+        ("pc_libra_divert", "Mac"),
+        ("update_version_code", "170400"),
+        ("support_h265", "1"),
+        ("support_dash", "0"),
+        ("version_code", "170400"),
+        ("version_name", "17.4.0"),
         ("cookie_enabled", "true"),
-        ("screen_width", "1536"),
-        ("screen_height", "864"),
+        ("screen_width", "1440"),
+        ("screen_height", "900"),
         ("browser_language", "zh-CN"),
-        ("browser_platform", "Win32"),
-        ("browser_name", "Chrome"),
-        ("browser_version", "131.0.0.0"),
+        ("browser_platform", "MacIntel"),
+        ("browser_name", "Safari"),
+        ("browser_version", "26.0"),
         ("browser_online", "true"),
-        ("engine_name", "Blink"),
-        ("engine_version", "131.0.0.0"),
-        ("os_name", "Windows"),
-        ("os_version", "10"),
-        ("cpu_core_num", "16"),
+        ("engine_name", "WebKit"),
+        ("engine_version", "605.1.15"),
+        ("os_name", "Mac OS"),
+        ("os_version", "10.15.7"),
+        ("cpu_core_num", "8"),
         ("device_memory", "8"),
         ("platform", "PC"),
         ("downlink", "10"),
@@ -4114,6 +4170,12 @@ struct DouyinLivePage: Decodable {
     let status: Int
     let items: [DouyinLiveRoom]
     let message: String?
+}
+
+struct DouyinLiveChatSeed: Decodable, Equatable, Sendable {
+    let id: String
+    let author: String
+    let text: String
 }
 
 private struct RawFeedPage: Decodable {

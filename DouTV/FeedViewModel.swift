@@ -77,6 +77,7 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var followedLiveLoading = false
     @Published private(set) var currentLiveRoom: DouyinLiveRoom?
     @Published private(set) var liveChatMessages: [LiveChatMessage] = []
+    @Published private(set) var liveChatLoading = false
     @Published private(set) var liveChatPosting = false
     @Published private(set) var liveChatError: String?
     @Published private(set) var toast: String?
@@ -106,6 +107,7 @@ final class FeedViewModel: ObservableObject {
     private var started = false
     private var hideControlsTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
+    private var danmakuWindowTask: Task<Void, Never>?
     private var shouldResumeAfterInactivity = false
     private var recommendationSequence: FeedSequencer?
     private var followCursor = "0"
@@ -118,6 +120,8 @@ final class FeedViewModel: ObservableObject {
     private var preserveSequenceOnNextRecommendationSelection = false
     private var authorPlaybackSnapshot: AuthorPlaybackSnapshot?
     private var liveUpgradeTask: Task<Void, Never>?
+    private var liveChatTask: Task<Void, Never>?
+    private var liveChatRoomID: String?
     private var hotSearchLoaded = false
     private var searchRequestGeneration = 0
     private var loadedSearchScopes: Set<DouyinSearchScope> = []
@@ -1384,6 +1388,11 @@ final class FeedViewModel: ObservableObject {
     func loadDanmaku(force: Bool = false) async {
         guard let item = current, !danmakuLoading else { return }
         guard force || loadedDanmakuItemID != item.id else { return }
+        danmakuWindowTask?.cancel()
+        danmakuWindowTask = nil
+        if loadedDanmakuItemID != item.id || force {
+            danmakuItems = []
+        }
         danmakuLoading = true
         danmakuError = nil
         defer { danmakuLoading = false }
@@ -1397,15 +1406,93 @@ final class FeedViewModel: ObservableObject {
             loadedDanmakuItemID = item.id
             return
         }
+        let total = Int(max(item.duration, 15) * 1_000)
+        let window = 30_000
         do {
-            danmakuItems = try await client.fetchDanmaku(
+            let first = try await client.fetchDanmaku(
                 for: item,
-                durationMilliseconds: Int(max(item.duration, 15) * 1_000)
+                durationMilliseconds: total,
+                startMilliseconds: 0,
+                endMilliseconds: min(window, total)
             )
+            danmakuItems = first.sorted { $0.offset < $1.offset }
             loadedDanmakuItemID = item.id
+            startDanmakuWindowLoad(
+                itemID: item.id,
+                totalMilliseconds: total,
+                initialEndMilliseconds: min(window, total)
+            )
         } catch {
             danmakuError = error.localizedDescription
         }
+    }
+
+    private func startDanmakuWindowLoad(
+        itemID: String,
+        totalMilliseconds: Int,
+        initialEndMilliseconds: Int
+    ) {
+        guard initialEndMilliseconds < totalMilliseconds else { return }
+        danmakuWindowTask = Task { [weak self] in
+            guard let self else { return }
+            var start = initialEndMilliseconds
+            var rounds = 0
+            while start < totalMilliseconds,
+                  rounds < 40,
+                  !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                guard
+                    let currentItem = self.current,
+                    currentItem.id == itemID
+                else {
+                    return
+                }
+                let end = min(start + 30_000, totalMilliseconds)
+                do {
+                    let batch = try await self.client.fetchDanmaku(
+                        for: currentItem,
+                        durationMilliseconds: totalMilliseconds,
+                        startMilliseconds: start,
+                        endMilliseconds: end
+                    )
+                    guard self.current?.id == itemID else { return }
+                    self.mergeDanmaku(batch)
+                    start = self.nextDanmakuWindowStart(
+                        batch,
+                        previousStart: start,
+                        end: end
+                    )
+                    rounds += 1
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    private func mergeDanmaku(_ batch: [DouyinDanmakuItem]) {
+        guard !batch.isEmpty else { return }
+        var seen = Set(danmakuItems.map(\.id))
+        danmakuItems.append(
+            contentsOf: batch.filter { seen.insert($0.id).inserted }
+        )
+        danmakuItems.sort { $0.offset < $1.offset }
+    }
+
+    private func nextDanmakuWindowStart(
+        _ batch: [DouyinDanmakuItem],
+        previousStart: Int,
+        end: Int
+    ) -> Int {
+        guard let lastOffset = batch.map(\.offset).max() else {
+            return end
+        }
+        let covered = Int(lastOffset * 1_000)
+        return max(
+            previousStart + 5_000,
+            min(end, covered + 500)
+        )
     }
 
     @discardableResult
@@ -2272,6 +2359,7 @@ final class FeedViewModel: ObservableObject {
         guard room.bestHLS != nil else { return }
         selectedChannel = .live
         currentLiveRoom = room
+        prepareLiveChat(for: room)
         playback.loadLive(room)
         playback.setMuted(isMuted)
         playback.setRate(1)
@@ -2307,7 +2395,7 @@ final class FeedViewModel: ObservableObject {
                 $0.id == upgraded.id ? upgraded : $0
             }
             guard
-                !self.playback.hasReadyMedia
+                !self.playback.hasPlaybackProgress
                     || self.playback.playbackError != nil,
                 upgraded.bestHLS != room.bestHLS
                     || self.playback.playbackError != nil
@@ -2328,6 +2416,7 @@ final class FeedViewModel: ObservableObject {
     func stopLiveForBrowser() {
         liveUpgradeTask?.cancel()
         liveUpgradeTask = nil
+        stopLiveChat()
         playback.pause()
         playerState.playingDidChange(false, revealingControls: false)
         hideControlsTask?.cancel()
@@ -2352,10 +2441,86 @@ final class FeedViewModel: ObservableObject {
         playback.endSeekHold()
     }
 
-    func prepareLiveChat(for room: DouyinLiveRoom) {
-        guard currentLiveRoom?.id != room.id || liveChatMessages.isEmpty else { return }
-        liveChatMessages = usesFixture ? Self.fixtureLiveMessages : []
+    func prepareLiveChat(for room: DouyinLiveRoom, force: Bool = false) {
+        let roomID = room.id
+        if !force,
+           liveChatRoomID == roomID,
+           liveChatTask != nil || liveChatLoading || !liveChatMessages.isEmpty {
+            return
+        }
+        liveChatTask?.cancel()
+        liveChatTask = nil
+        liveChatRoomID = roomID
         liveChatError = nil
+        if usesFixture {
+            liveChatMessages = Self.fixtureLiveMessages
+            liveChatLoading = false
+            return
+        }
+
+        liveChatMessages = []
+        liveChatLoading = true
+        liveChatTask = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                do {
+                    let batch = try await self.client.fetchLiveChatMessages(
+                        in: room
+                    )
+                    guard
+                        !Task.isCancelled,
+                        self.liveChatRoomID == roomID
+                    else {
+                        return
+                    }
+                    self.mergeLiveChat(batch)
+                    self.liveChatLoading = false
+                    self.liveChatError = nil
+                    try await Task.sleep(for: .seconds(1))
+                } catch {
+                    guard
+                        !Task.isCancelled,
+                        self.liveChatRoomID == roomID
+                    else {
+                        return
+                    }
+                    if self.liveChatMessages.isEmpty {
+                        self.liveChatLoading = false
+                        self.liveChatError = error.localizedDescription
+                    }
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
+        }
+    }
+
+    func stopLiveChat(clear: Bool = true) {
+        liveChatTask?.cancel()
+        liveChatTask = nil
+        liveChatRoomID = nil
+        liveChatLoading = false
+        guard clear else { return }
+        liveChatMessages = []
+        liveChatError = nil
+    }
+
+    private func mergeLiveChat(_ batch: [DouyinLiveChatSeed]) {
+        guard !batch.isEmpty else { return }
+        var seen = Set(liveChatMessages.map(\.id))
+        liveChatMessages.append(
+            contentsOf: batch.compactMap { seed in
+                let id = "live-\(seed.id)"
+                guard seen.insert(id).inserted else { return nil }
+                return LiveChatMessage(
+                    id: id,
+                    author: seed.author.isEmpty ? "直播" : seed.author,
+                    text: seed.text
+                )
+            }
+        )
+        if liveChatMessages.count > 200 {
+            liveChatMessages.removeFirst(liveChatMessages.count - 200)
+        }
     }
 
     @discardableResult

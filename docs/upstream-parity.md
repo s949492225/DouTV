@@ -2,11 +2,13 @@
 
 **对照日期**：2026-12-08
 
-**DouTV 版本**：`v0.2.35`
+**DouTV 版本**：`v0.2.36`
 
 **DouDuo 基线**：仓库内 `ab00f18`（2.0.8），并参考 `81199000/DouDuo` `b090554` / `v2.1.1`
 
 本文记录已复刻能力、tvOS 适配方式、代码落点，以及仍需保留的边界。所有 tvOS 焦点、Menu、遥控器和沉浸播放冲突仍以 [`tvos-design-spec.md`](tvos-design-spec.md) 为最高权威。
+
+逐接口差异、真实网络结果、认证缺口和上游独有端点清单见 [`api-parity-report.md`](api-parity-report.md)。
 
 ## 结论
 
@@ -76,6 +78,17 @@
 | 当前作品分享 | 不提供 | 用户明确要求不需要分享能力 |
 
 “分析”类埋点/看板与“举报”能力不在本轮范围内，不新增对应入口。
+
+### v0.2.36 请求稳定性、弹幕与直播聊天
+
+| 复刻 App 代码模式 | DouTV v0.2.36 落点 | 说明 |
+| --- | --- | --- |
+| 桌面 Safari 请求环境 | `DouyinQueryBuilder` / `DouyinScripts.prelude` | 请求参数、UA、WebKit 页面环境统一为 `MacIntel`、Safari 26、17.4.0 基线，并补齐 `pc_libra_divert`、`support_h265`、`support_dash` 和 `update_version_code`，避免原生签名、页面 SDK 与 JS 指纹互相矛盾 |
+| 空响应不是成功 | `readStatus` / `businessStatus` | HTTP 200 空 body、未解析 JSON 或非零业务 `status_code` 会进入 WebKit 兜底；不再把评论、搜索、关注流、资料等接口的空包显示成合法空列表 |
+| 弹幕按时间窗读取 | `DouyinClient.fetchDanmaku` / `FeedViewModel.startDanmakuWindowLoad` | 首屏先拉 0–30 秒，随后以 30 秒窗口、600 ms 间隔继续补全，跨窗去重并最多保留 40 轮；与实际网络验证“6/6 条视频均有非空弹幕”一致 |
+| 直播线路先换 H.264 | `DouyinLiveStreamResolver` / `PlaybackController.hasPlaybackProgress` | 原线路尚未真正产生播放进度时，异步进房结果会替换线路；只有已经出画才保留当前播放，减少 HEVC HLS 长时间停住 |
+| 直播间页面 DOM 只读轮询 | `DouyinWebKitCrawler.pollLiveChat` / `DouyinScripts.liveChatPoll` | 复用单个不可交互的隐藏 WebView 加载真实直播间，按 1 秒间隔读取聊天条目；页面保持 0.01 alpha 活跃渲染，避免隐藏视图节流 WebSocket 和定时器 |
+| 聊天加载与失败恢复 | `FeedViewModel.prepareLiveChat` / `TVLiveChatPanel` | 进入直播即预取聊天，最多保留 200 条；首条消息到达前显示加载态，失败时只保留重试焦点，新消息在用户仍停留输入区时自动滚到最新 |
 
 ### v0.2.35 请求、缓存与兜底迁移
 

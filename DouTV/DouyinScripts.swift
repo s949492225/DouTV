@@ -18,14 +18,25 @@ enum DouyinScripts {
     };
     const base = {
       device_platform: 'webapp', aid: '6383', channel: 'channel_pc_web', pc_client_type: '1',
-      version_code: '190500', version_name: '19.5.0', cookie_enabled: 'true',
-      screen_width: '1536', screen_height: '864', browser_language: 'zh-CN',
-      browser_platform: 'Win32', browser_name: 'Chrome', browser_version: '131.0.0.0',
-      browser_online: 'true', engine_name: 'Blink', engine_version: '131.0.0.0',
-      os_name: 'Windows', os_version: '10', cpu_core_num: '16', device_memory: '8',
+      pc_libra_divert: 'Mac', update_version_code: '170400', support_h265: '1',
+      support_dash: '0', version_code: '170400', version_name: '17.4.0',
+      cookie_enabled: 'true', screen_width: '1440', screen_height: '900',
+      browser_language: 'zh-CN', browser_platform: 'MacIntel', browser_name: 'Safari',
+      browser_version: '26.0', browser_online: 'true', engine_name: 'WebKit',
+      engine_version: '605.1.15', os_name: 'Mac OS', os_version: '10.15.7',
+      cpu_core_num: '8', device_memory: '8',
       platform: 'PC', downlink: '10', effective_type: '4g', round_trip_time: '50'
     };
     const q = extra => new URLSearchParams(Object.assign({}, base, extra || {})).toString();
+    const readStatus = response =>
+      response && typeof response.t === 'string' && response.t.trim()
+        ? response.s
+        : 403;
+    const businessStatus = (decoded, response) => {
+      const code = Number(decoded && decoded.status_code);
+      if (!Number.isFinite(code) || code === 0) return readStatus(response);
+      return code === 8 ? 401 : 403;
+    };
     const pickPlay = list => (list || []).find(url => !url.includes('/aweme/v1/play/')) || (list && list[0]) || null;
     const pickRedirect = list => (list || []).find(url => url.includes('/aweme/v1/play/')) || null;
     const resolution = rate => {
@@ -136,7 +147,7 @@ enum DouyinScripts {
     const decoded = parse(response.t);
     if (!decoded) {
       return JSON.stringify({
-        status: response.s,
+        status: readStatus(response),
         items: [],
         hasMore: false,
         msg: '抖音返回了空页面，请稍后重试'
@@ -147,7 +158,7 @@ enum DouyinScripts {
       .map(mapAweme)
       .filter(aweme => aweme.play);
     return JSON.stringify({
-      status: response.s,
+      status: businessStatus(decoded, response),
       items,
       hasMore: !!decoded.has_more,
       msg: decoded.status_msg || null
@@ -172,7 +183,7 @@ enum DouyinScripts {
     const decoded = parse(response.t);
     if (!decoded) {
       return JSON.stringify({
-        status: response.s,
+        status: readStatus(response),
         items: [],
         cursor: 0,
         hasMore: false,
@@ -206,7 +217,7 @@ enum DouyinScripts {
       };
     });
     return JSON.stringify({
-      status: response.s,
+      status: businessStatus(decoded, response),
       items,
       cursor: decoded.cursor || 0,
       hasMore: !!decoded.has_more,
@@ -280,7 +291,7 @@ enum DouyinScripts {
       page = parseReplies(response);
     }
     return JSON.stringify(page || {
-      status: response.s === 200 ? 403 : response.s,
+      status: readStatus(response),
       items: [],
       cursor: 0,
       hasMore: false,
@@ -309,7 +320,7 @@ enum DouyinScripts {
         url: ((item.emoji_url || {}).url_list || [])[0] || null
       }));
     return JSON.stringify({
-      status: response.s,
+      status: businessStatus(decoded, response),
       items: items,
       msg: decoded.status_msg || null
     });
@@ -344,13 +355,15 @@ enum DouyinScripts {
     """#
 
     static let danmaku = #"""
+    const from = typeof startTime === 'undefined' ? '0' : startTime;
+    const to = typeof endTime === 'undefined' ? duration : endTime;
     const params = Object.assign({}, base, {
       app_name: 'aweme',
       format: 'json',
       group_id: id,
       item_id: id,
-      start_time: '0',
-      end_time: duration,
+      start_time: from,
+      end_time: to,
       duration: duration
     });
     const response = await req(
@@ -373,7 +386,7 @@ enum DouyinScripts {
         offset: (item.offset_time || 0) / 1000
       }));
     return JSON.stringify({
-      status: response.s,
+      status: businessStatus(decoded, response),
       items: items,
       msg: decoded.status_msg || null
     });
@@ -400,7 +413,7 @@ enum DouyinScripts {
     const decoded = parse(response.t);
     if (!decoded) {
       return JSON.stringify({
-        status: response.s,
+        status: readStatus(response),
         code: null,
         items: [],
         cursor: '0',
@@ -472,7 +485,7 @@ enum DouyinScripts {
     const decoded = parse(response.t);
     if (!decoded) {
       return JSON.stringify({
-        status: response.s,
+        status: readStatus(response),
         code: null,
         items: [],
         cursor: '0',
@@ -534,7 +547,7 @@ enum DouyinScripts {
     const decoded = parse(response.t);
     if (!decoded) {
       return JSON.stringify({
-        status: response.s,
+        status: readStatus(response),
         code: null,
         items: [],
         cursor: '0',
@@ -665,7 +678,7 @@ enum DouyinScripts {
     const decoded = parse(response.t);
     if (!decoded) {
       return JSON.stringify({
-        status: response.s,
+        status: readStatus(response),
         items: [],
         cursor: '0',
         hasMore: false,
@@ -798,7 +811,7 @@ enum DouyinScripts {
     }
     const user = decoded.user || null;
     return JSON.stringify({
-      status: response.s,
+      status: businessStatus(decoded, response),
       user: user ? {
         name: user.nickname || '',
         avatar: imageURL(user.avatar_larger) || imageURL(user.avatar_thumb),
@@ -1129,7 +1142,7 @@ enum DouyinScripts {
     const decoded = parse(response.t);
     if (!decoded) {
       return JSON.stringify({
-        status: response.s,
+        status: readStatus(response),
         user: null,
         msg: '作者资料加载失败'
       });
@@ -1607,6 +1620,44 @@ enum DouyinScripts {
         };
       })
       .filter(room => room.id && Object.keys(room.hls).length > 0);
-    return JSON.stringify({ status: response.s, items, message: decoded.status_msg || null });
+    return JSON.stringify({
+      status: businessStatus(decoded, response),
+      items,
+      message: decoded.status_msg || null
+    });
+    """#
+
+    static let liveChatPoll = #"""
+    return (() => {
+      const nodes = [
+        ...document.querySelectorAll(
+          '[class*="chatroom___item"], [data-e2e="chat-message"]'
+        )
+      ].filter(node => !node.parentElement.closest('[class*="chatroom___item"]'));
+      let seq = Number(window.__doutvLiveChatSequence || 0);
+      const items = [];
+      for (const node of nodes) {
+        if (node.dataset.doutvLiveChatSeen) continue;
+        const text = String(node.innerText || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 240);
+        if (!text) continue;
+        seq += 1;
+        const id = 'dom:' + seq;
+        node.dataset.doutvLiveChatSeen = id;
+        const separator = text.search(/[：:]/);
+        const author = separator > 0 && separator < 32
+          ? text.slice(0, separator).replace(/^.*?(\S+)$/, '$1').trim()
+          : '';
+        const body = separator > 0 && separator < 32
+          ? text.slice(separator + 1).trim()
+          : text;
+        if (!body) continue;
+        items.push({ id, author, text: body });
+      }
+      window.__doutvLiveChatSequence = seq;
+      return JSON.stringify(items.slice(-30));
+    })()
     """#
 }

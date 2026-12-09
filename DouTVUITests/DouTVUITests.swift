@@ -1875,7 +1875,7 @@ final class DouTVUITests: XCTestCase {
         let progress = app.descendants(matching: .any)["doutv.progress"]
         XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
 
-        press(.down)
+        press(.up)
         pause()
         XCTAssertTrue(
             waitUntilFocused(app.buttons["doutv.action.more"], timeout: 3)
@@ -1889,11 +1889,11 @@ final class DouTVUITests: XCTestCase {
         press(.up)
         pause()
         XCTAssertTrue(
-            waitUntilFocused(app.buttons["doutv.action.author"], timeout: 3)
+            waitUntilFocused(app.buttons["doutv.action.more"], timeout: 3)
         )
         XCTAssertEqual(title.label, originalTitle)
 
-        press(.up)
+        press(.left)
         pause()
         XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
 

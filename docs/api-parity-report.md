@@ -1,0 +1,96 @@
+# DouDuo / DouTV interface parity report
+
+**Date**: 2026-12-09  
+**DouTV**: v0.2.36  
+**Upstream baseline**: repository `DouDuo` source and `docs/upstream-parity.md`
+
+## Result
+
+DouTV and the replicated DouDuo source were compared at the request-path and call-entry level. All tvOS-relevant read paths now share the upstream Mac/Safari request identity and treat empty HTTP responses or non-zero business codes as failures before entering the private WebKit fallback.
+
+The static extraction found 95 unique request paths in the upstream source and 52 in DouTV. The 45 path difference is listed below; it includes phone-only, management, notification, and IM endpoints rather than unexplained missing paths.
+
+The complete JavaScript bridge suite passed, the safe live read grid passed, the broad tvOS WebKit read fallback passed, and the targeted real-network danmaku, comments, live-room, and live-chat checks passed. Authenticated account endpoints could not be exercised because this machine has no persisted Douyin login session. Account-mutating writes were statically compared and fixture-tested, but were not sent to a real account.
+
+## Verified live endpoints
+
+| Interface | Result |
+| --- | --- |
+| `tab/feed` | Passed with playable results |
+| `danmaku/get_v2` | Passed; 6/6 sampled feed videos returned non-empty 30-second windows |
+| `hot/search/list` | Passed |
+| `search/sug` | Passed |
+| `aweme/related` + `related/recommend` | Passed |
+| `user/profile/other` + legacy public profile fallback | Passed |
+| `webcast/feed` | Passed |
+| Live H.264 `webcast/room/web/enter` resolution | Passed; returned a playable HLS manifest |
+| Live room DOM chat | Passed in the tvOS private-WebKit simulator test |
+| Login QR generation | Passed |
+| Comment list and comment/danmaku WebKit fallback | Passed on the tvOS simulator |
+| Author posts through private WebKit | Passed on the tvOS simulator |
+| Search, feed, comments, related and live WebKit read fallback | Passed in the broad tvOS WebKit test |
+
+## Authenticated-only endpoints
+
+These paths are implemented but require a persisted Douyin session. The authenticated tvOS test was invoked and skipped explicitly with `A real persisted Douyin session is required`.
+
+| Group | Endpoints |
+| --- | --- |
+| Profile and relations | `user/profile/self`, `user/following/list`, `user/follower/list`, `remove/follower` |
+| Library | `aweme/post`, `private/aweme`, `aweme/favorite`, `aweme/listcollection`, `history/read`, `watchlater/list` |
+| Collections | `mix/listcollection`, `mix/aweme`, `series/collections`, `series/aweme`, `music/listcollection`, `music/aweme` |
+| Notices | `notice` and related-work detail navigation |
+| Search/detail | `general/search/single`, `aweme/detail` when Douyin requires login |
+
+## Write paths compared
+
+These paths use the native Cookie + `bd-ticket-guard` path and never enter WebKit for writes. They should be exercised only with an agreed test account and reversible actions.
+
+| Action | DouTV path | Comparison |
+| --- | --- | --- |
+| Like / undo | `commit/item/digg` | Query/body shape and CSRF downgrade match upstream |
+| Collect / uncollect | `commit/item/collect`, fallback `aweme/collect` | Added upstream's alternate endpoint for stability |
+| Not interested | `commit/dislike/item` | Matches |
+| Follow / unfollow | `commit/follow/user` | Matches |
+| Remove follower | `remove/follower` | Matches |
+| Comment publish | `comment/publish` | Body, identity query, ticket headers and no automatic retry match the safety boundary |
+| Comment like | `comment/digg` | Matches |
+| Comment delete | `comment/delete` | Matches |
+| Danmaku publish | `danmaku/post_v2` | Matches |
+| Watch later | `watchlater/upsert`, `watchlater/remove` | Matches |
+| History write | `history/write` | Matches |
+| Live chat send | `webcast/room/chat` | Uses native ticket headers and explicit business confirmation |
+
+## Upstream-only interfaces
+
+The following upstream paths are not present in DouTV because they belong to unsupported phone-shaped or out-of-scope capabilities. They are recorded here so the comparison is complete rather than silently omitted.
+
+- Comment image upload: `comment/upload/auth`.
+- Comment/user text translation beyond comment translation: `text/translate`.
+- Collection folders: `collects/list`, `collects/video/list`, `collects/maintain`, `collects/video/move`.
+- Challenges: `challenge/detail`, `challenge/aweme`.
+- Music/mix detail and management: `music/detail`, `music/collect`, `mix/detail`, `mix/list`, `mix/collect`, `mix/cancel/collect/multi`.
+- Favorites list and multi-item management: `favorite/list`, `aweme/delete/multi`, `cancel/item/digg/multi`, `aweme/cancel/collect/multi`, `series/cancel/collect/multi`.
+- Friends/recommendation/visited features: `familiar/feed`, `familiar/atlist`, `user/recommend`, `view/user/visited/list`.
+- Hot-topic video aggregation: `hot/search/video/list`, `api/suggest_words`.
+- User management: `user/block`, `get/user/settings`, `notice/count`, `notice/del`, `commit/follow/request/approve`, `history/clear`.
+- Social and shortening utilities: `social/count`, `web_shorten`, `multi/aweme/detail`.
+- Legacy feed/search variants: `search/item`, `aweme/v2/web/module/feed`, `aweme/v2/web/aweme/stats`.
+- IM and notification management: `im/user/info`, `im/user/active/status`, `im/resource/list/aggregation`, plus the native protobuf IM suite.
+- Live category/partition browsing: `webcast/web/partition/detail/room/v2`.
+- Danmaku management not exposed by the tvOS UI: `danmaku/conf/get`, `danmaku/delete_v2`.
+
+## Verification commands
+
+The following tests were run directly; no complete UI regression or `test-tv-scope.sh` invocation was used.
+
+The path inventory was generated by extracting `/aweme/v*/web/...`, `/webcast/...`, and `live.douyin.com` string literals from both source trees, stripping quotes and duplicate paths, then comparing the sorted sets with `comm`.
+
+- `DouTVJavaScriptTests/JavaScriptBridgeTests` with `DOUTV_LIVE_TEST=1`: passed.
+- `DouyinAPILatencyTests/testLiveReadEndpointLatencyGridWhenEnabled`: passed; comments were explicitly marked as requiring tvOS WebKit, and login-only calls were recorded as skipped/fail-until-login rather than misreported as successful.
+- `FeedViewModelTests/testWebKitFallbackCoversReadEndpointsWhenEnabled`: passed on tvOS 27.2 simulator.
+- `FeedViewModelTests/testWebKitCommentsAndDanmakuWhenEnabled`: passed.
+- `FeedViewModelTests/testLiveChatWebKitPollWhenEnabled`: passed.
+- `FeedViewModelTests/testLiveAuthenticatedReadEndpointsWhenEnabled`: skipped because no persisted account session exists.
+- `DouTVUITests/testProgressAndActionRailOwnDirectionsWithoutPaging`: passed.
+

@@ -60,6 +60,8 @@ Apple 文档：
 
 推荐和评论脚本优先生成 `FeedPage` / `CommentPage` JSON。若 JavaScriptCore 或脚本失败，Swift 解析器会直接请求同一接口作为回退。
 
+JavaScriptCore、Swift 查询参数和隐藏 WebView 共用同一套桌面 Safari 身份：`MacIntel`、Safari 26、WebKit 605.1.15、1440×900、17.4.0 请求基线和 `pc_libra_divert=Mac`。不再混用 Windows/Chrome 参数与 Safari UA。只读脚本把空 HTTP body、不可解析 JSON 和非零业务 `status_code` 都视为失败；真实空列表必须由带 `status_code=0` 的有效 JSON 证明。
+
 作者作品接口是 WebKit 兜底的首个接入点：
 
 1. `DouyinClient.fetchAuthorPosts` 正常执行原生签名请求。
@@ -70,7 +72,7 @@ Apple 文档：
 
 同一个 `runRead` runner 现在也用于推荐、评论、搜索、关注、直播和作者资料的只读失败回退。写接口不进入 WebKit：点赞、收藏、评论发布和关注始终要求原生登录 Cookie 与 `bd-ticket-guard` 票据。
 
-承载页面的宿主窗口只有 2×2 pt，内部请求页按 DouDuo 的签名桌面环境使用 1200×800 pt；页面视图隐藏且不可交互，不参与 tvOS focus/navigation。该方案是明确的非 App Store 偏差，依赖私有 API；运行时缺少 WebKit 时会安全回退到原生错误状态。
+承载页面的宿主窗口只有 2×2 pt，内部请求页按 DouDuo 的签名桌面环境使用 1200×800 pt；页面视图以 0.01 alpha 保持活跃但不交互，不参与 tvOS focus/navigation。该方案是明确的非 App Store 偏差，依赖私有 API；运行时缺少 WebKit 时会安全回退到原生错误状态。
 
 ## 会话复用与启动速度
 
@@ -93,6 +95,7 @@ Apple 文档：
 ## 内存边界
 
 - 全局只保留一个隐藏 WebView，通过页面内导航顺序复用；不同作者、推荐、评论、搜索和直播切换不会叠加多个 WebContent 进程。
+- 直播间聊天复用该 WebView 加载真实 `live.douyin.com/<webRID>` 页面，以 1 秒间隔执行只读 DOM 提取。页面保持 0.01 alpha 活性而不是 `isHidden`，避免 WebKit 暂停页面计时器和官方 WebSocket 消息投递；聊天轮询跳过安全 SDK 请求桥等待，但页面一旦需要验证码仍会把错误交回 UI。
 - 所有 WebKit 只读请求通过单租约队列串行执行，禁止并发覆盖页面 URL、Cookie 或 `window.__doutvWebKitResult`。
 - 请求页保持温热 120 秒，避免短时间连续打开评论、搜索、作者或相关推荐时反复冷启动安全 SDK；暂停销毁前额外保留 500 ms，避开私有 WebKit 的 navigation-transition 断言。
 - crawler 页面禁用图片资源；每次脚本执行完成后清空 `window.__doutvWebKitResult`，避免保留上一页完整 JSON。

@@ -22,6 +22,12 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var isBehindLive = false
     @Published private(set) var supportsTimeshift = false
 
+    var hasPlaybackProgress: Bool {
+        player.currentItem != nil
+            && currentTime.isFinite
+            && currentTime > 0.25
+    }
+
     var onEnded: (() -> Void)?
 
     private var activeTimeObserver: Any?

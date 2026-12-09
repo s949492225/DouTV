@@ -140,6 +140,7 @@ struct TVLivePlayerScreen: View {
             }
         }
         .onChange(of: model.currentLiveRoom?.id) { _, _ in
+            model.prepareLiveChat(for: activeRoom)
             if footerVisible {
                 requestFocus(.footer(footerTargetID), after: 80) {
                     footerVisible
@@ -167,6 +168,7 @@ struct TVLivePlayerScreen: View {
         }
         .onDisappear {
             cancelFocusRequest()
+            model.stopLiveChat()
         }
         .fullScreenCover(
             item: $activeModal,
@@ -907,6 +909,7 @@ struct TVLiveChatPanel: View {
 
     private enum ChatFocus: Hashable {
         case input
+        case retry
         case reaction(String)
         case message(String)
     }
@@ -933,6 +936,17 @@ struct TVLiveChatPanel: View {
             focused = .input
             resetFocus(in: panelFocusScope)
         }
+        .onChange(of: model.liveChatError) { _, error in
+            guard
+                let error,
+                !error.isEmpty,
+                model.liveChatMessages.isEmpty
+            else {
+                return
+            }
+            focused = .retry
+            resetFocus(in: panelFocusScope)
+        }
     }
 
     private var header: some View {
@@ -955,7 +969,34 @@ struct TVLiveChatPanel: View {
 
     private var messageList: some View {
         Group {
-            if model.liveChatMessages.isEmpty {
+            if model.liveChatLoading, model.liveChatMessages.isEmpty {
+                VStack(spacing: 16) {
+                    ProgressView()
+                        .controlSize(.large)
+                    Text("正在连接直播聊天")
+                        .font(.system(size: TVDesign.bodySize, weight: .medium))
+                        .foregroundStyle(TVDesign.secondaryText)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let error = model.liveChatError,
+                      model.liveChatMessages.isEmpty {
+                VStack(spacing: 18) {
+                    Image(systemName: "text.bubble")
+                        .font(.system(size: 44, weight: .light))
+                    Text(error)
+                        .font(.system(size: TVDesign.bodySize, weight: .medium))
+                        .foregroundStyle(TVDesign.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 450)
+                    Button("重新加载聊天") {
+                        model.prepareLiveChat(for: room, force: true)
+                    }
+                    .buttonStyle(TVLiveChatRowStyle())
+                    .focused($focused, equals: .retry)
+                    .accessibilityIdentifier("doutv.live.chat.retry")
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.liveChatMessages.isEmpty {
                 VStack(spacing: 16) {
                     Image(systemName: "text.bubble")
                         .font(.system(size: 44, weight: .light))
@@ -967,22 +1008,42 @@ struct TVLiveChatPanel: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: TVDesign.controlSpacing) {
-                        ForEach(model.liveChatMessages) { message in
-                            chatMessageRow(message)
-                            .focusable()
-                            .focusEffectDisabled()
-                            .focused($focused, equals: .message(message.id))
-                            .accessibilityLabel("\(message.author)：\(message.text)")
-                            .accessibilityAddTraits(.isStaticText)
-                            .accessibilityIdentifier("doutv.live.chat.message")
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: TVDesign.controlSpacing) {
+                            ForEach(model.liveChatMessages) { message in
+                                chatMessageRow(message)
+                                .focusable()
+                                .focusEffectDisabled()
+                                .focused($focused, equals: .message(message.id))
+                                .accessibilityLabel("\(message.author)：\(message.text)")
+                                .accessibilityAddTraits(.isStaticText)
+                                .accessibilityIdentifier("doutv.live.chat.message")
+                                .id(message.id)
+                            }
+                        }
+                        .padding(.horizontal, TVDesign.panelContentInset)
+                        .padding(.vertical, 18)
+                    }
+                    .focusSection()
+                    .onAppear {
+                        guard let newest = model.liveChatMessages.last?.id else {
+                            return
+                        }
+                        proxy.scrollTo(newest, anchor: .bottom)
+                    }
+                    .onChange(of: model.liveChatMessages.count) { _, _ in
+                        guard focused == .input || focused == nil else {
+                            return
+                        }
+                        guard let newest = model.liveChatMessages.last?.id else {
+                            return
+                        }
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            proxy.scrollTo(newest, anchor: .bottom)
                         }
                     }
-                    .padding(.horizontal, TVDesign.panelContentInset)
-                    .padding(.vertical, 18)
                 }
-                .focusSection()
             }
         }
     }

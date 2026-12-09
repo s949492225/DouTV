@@ -68,9 +68,9 @@ public struct FocusRouter: Sendable {
             return .playback
 
         case (.progress, .up):
-            return .author
-        case (.progress, .down):
             return .more
+        case (.progress, .down):
+            return nil
 
         case (.author, .down):
             return .like
