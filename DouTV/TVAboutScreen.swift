@@ -276,7 +276,7 @@ struct TVAboutScreen: View {
     private var appVersion: String {
         Bundle.main.object(
             forInfoDictionaryKey: "CFBundleShortVersionString"
-        ) as? String ?? "0.2.37"
+        ) as? String ?? "0.2.38"
     }
 
     private var buildNumber: String {

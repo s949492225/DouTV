@@ -51,3 +51,132 @@
 - To regenerate a fresh QR, run `DouTVAuthenticatedTests` with `FeedViewModelTests/testLiveAuthenticatedReadsAfterInteractiveLoginWhenEnabled`. The console prints the current Documents QR path.
 - Copy or upscale the regenerated file with `sips -Z 900 <source> --out <destination>`.
 
+## 2026-12-09 - v0.2.38 actual-network UI journey
+
+### Task goal and completion
+
+- Goal: launch the non-fixture tvOS app with a real logged-in account and visit Recommendation, Following, Live Browser, Search, Messages, and My.
+- Completion state: complete. The UI test passed in 137.656 seconds after a real QR scan and displayed live network content in every destination.
+
+### OCR confirmed from the exported screenshots
+
+Recommendation:
+
+```text
+@机智的羊咩咩（盼之电竞）
+刚起床#韩系冷都女 #185地狱把妹王
+@机智的羊咩咩（盼之电竞）创作的原声
+15.2万
+1.6万
+406
+更多
+播放中 0:04                                        0:07
+```
+
+Following:
+
+```text
+@雨辰麻麻
+这款 Pin Gu 磁吸暖手宝，我觉得还挺适合拿来送给女朋友或者闺蜜当生日
+礼物、圣诞节礼物的。
+它还可以分成两个，跟闺蜜出门正好人手一个！...
+@雨辰麻麻创作的原声
+2
+1
+0
+更多
+正在加载视频
+播放中 0:00                                        0:10
+```
+
+Live Browser:
+
+```text
+正在直播
+刷新直播
+热门推荐
+s19全细节运营八四、九五、十七琴女。见证奇迹！
+苍术（云顶之弈）
+没有一个小日子能撤离出去！！
+包子（三角洲行动）
+AI漫剧制作全流程分享
+晴朗-漫剧创作
+和珅家的第一场雪
+光夫话北京
+全部直播
+```
+
+Search:
+
+```text
+搜索
+搜索抖音内容
+综合    视频    用户    直播
+搜索历史
+夜色
+清空
+抖音热搜
+坚定文化自信 矢志创新创造
+1 王者荣耀回应皮肤被泄露...
+2 第十六届中国航展
+3 我国持续推进高水平对外...
+4 拜仁3:5不敌布拉格斯拉...
+5 苹果糖成新晋热门甜品
+查看完整热榜（51）
+```
+
+Messages:
+
+```text
+消息与互动
+全部 · 10 条
+全部    评论    赞    @我的    粉丝    系统
+朴个智旻 赞了你的作品
+Yuki 在评论中提到你
+若汐 赞了你的作品
+桃子味的日落🧡 赞了你的作品
+~~赵赵 赞了你的作品
+没心没肺 赞了你的作品
+```
+
+My:
+
+```text
+小风
+抖音账号
+12 获赞    18 关注    15 粉丝    0 作品
+退出登录
+内容库
+作品    私密作品    喜欢    收藏    观看历史    稍后再看
+作品
+暂无作品
+0 条
+```
+
+### Facts confirmed
+
+- All six screenshots are 1920 x 1080 PNG captures with top-left origin and no crop.
+- Recommendation rendered a real short video with title, author, counts, and playback progress.
+- Following rendered real followed-author content; the captured frame still showed “正在加载视频”, so route/data success is proven, but that sample did not prove immediate first-frame latency.
+- Live Browser rendered real LIVE cards, channel titles, viewers, and no Retry page.
+- Search rendered the authenticated landing page with search history and hot-search results, with no login gate or error panel.
+- Messages rendered the signed-in friend strip, all six tabs, and ten real interaction rows without a Retry page.
+- My rendered the signed-in account “小风”, metrics, library tabs, and logout action, with no secondary login button.
+
+### Local screenshots
+
+- Recommendation: `/Users/songlintao/Documents/appleProjects/DouTV/.build/live-ui-e2e.Ij2FCp/AA922B01-A98A-4B18-9028-151A4A025E8B.png`
+- Following: `/Users/songlintao/Documents/appleProjects/DouTV/.build/live-ui-e2e.Ij2FCp/B35B1C02-F7F2-4CF8-BF1C-321BF8486A98.png`
+- Live Browser: `/Users/songlintao/Documents/appleProjects/DouTV/.build/live-ui-e2e.Ij2FCp/70110462-495B-4FB7-8FCE-29D4C253D238.png`
+- Search: `/Users/songlintao/Documents/appleProjects/DouTV/.build/live-ui-e2e.Ij2FCp/259527B5-22F3-4E30-8067-787945F2A141.png`
+- Messages: `/Users/songlintao/Documents/appleProjects/DouTV/.build/live-ui-e2e.Ij2FCp/7EAB2374-FB6F-4AC5-9CF0-D91CC6B75BC7.png`
+- My: `/Users/songlintao/Documents/appleProjects/DouTV/.build/live-ui-e2e.Ij2FCp/A97F95A5-47AC-4B90-9C91-8D75CA6638A3.png`
+
+### Decisions and remaining uncertainty
+
+- The UI test starts without fixtures and uses the real network and a real scanned session.
+- The initial no-session run correctly showed “关注流需要先登录抖音” rather than an empty list; the final run included the inline QR-login step and then passed.
+- The test verifies route and visible surface presence, not every pagination endpoint through UI. Those endpoints are covered by the authenticated API grid.
+- The Following screenshot captured loading content, so a separate performance acceptance criterion for time-to-first-frame remains outside this pass.
+- No physical Apple TV was connected. This pass is a tvOS 27.2 simulator with real network traffic.
+

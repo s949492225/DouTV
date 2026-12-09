@@ -15,6 +15,69 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    func testLiveAuthenticatedJourneyWithRealNetworkWhenEnabled() throws {
+        guard ProcessInfo.processInfo.environment["DOUTV_UI_LIVE_E2E"] == "1" else {
+            throw XCTSkip("Run with TEST_RUNNER_DOUTV_UI_LIVE_E2E=1")
+        }
+
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_FIXTURE")
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_AUTHENTICATED")
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_START_SECTION")
+        app.launch()
+
+        let playback = app.buttons["doutv.playback"]
+        XCTAssertTrue(playback.waitForExistence(timeout: 30))
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 8))
+        attach("live-e2e-recommendation")
+
+        selectLiveSidebarItem("doutv.navigation.关注")
+        let channelLogin = app.buttons["doutv.channel.login"]
+        if channelLogin.waitForExistence(timeout: 3) {
+            XCTAssertTrue(waitUntilFocused(channelLogin, timeout: 3))
+            press(.select)
+            let qr = app.images["doutv.login.qr"]
+            XCTAssertTrue(qr.waitForExistence(timeout: 30))
+            attach("live-e2e-login-qr")
+            XCTAssertTrue(qr.waitForNonExistence(timeout: 300))
+        }
+        XCTAssertTrue(playback.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["doutv.channel.login"].exists)
+        attach("live-e2e-following")
+
+        selectLiveSidebarItem("doutv.navigation.直播")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.live.browser.title"]
+                .waitForExistence(timeout: 30)
+        )
+        XCTAssertFalse(app.buttons["doutv.live.browser.retry"].exists)
+        attach("live-e2e-live-browser")
+
+        selectLiveSidebarItem("doutv.navigation.搜索")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.search.bar"]
+                .waitForExistence(timeout: 20)
+        )
+        attach("live-e2e-search")
+
+        selectLiveSidebarItem("doutv.navigation.消息")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.messages.screen"]
+                .waitForExistence(timeout: 30)
+        )
+        XCTAssertFalse(app.buttons["doutv.notices.retry"].exists)
+        attach("live-e2e-messages")
+
+        selectLiveSidebarItem("doutv.sidebar.profile")
+        XCTAssertTrue(
+            app.staticTexts["profile.header.title"]
+                .waitForExistence(timeout: 30)
+        )
+        XCTAssertFalse(app.buttons["profile.login"].exists)
+        attach("live-e2e-profile")
+    }
+
+    @MainActor
     func testDefaultFeedExposesSidebarContentAndActions() {
         XCTAssertTrue(app.buttons["doutv.playback"].waitForExistence(timeout: 8))
         let menuButton = app.buttons["doutv.navigation.open"]
@@ -2743,6 +2806,34 @@ final class DouTVUITests: XCTestCase {
                 timeout: 3
             )
         )
+    }
+
+    @MainActor
+    private func selectLiveSidebarItem(_ identifier: String) {
+        let search = app.buttons["doutv.navigation.搜索"]
+        if !search.waitForExistence(timeout: 2) {
+            for _ in 0..<2 where !search.exists {
+                press(.menu)
+                pause(0.6)
+            }
+        }
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+
+        let target = app.buttons[identifier]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        for _ in 0..<9 where !target.hasFocus {
+            press(.down)
+            pause()
+        }
+        if !target.hasFocus {
+            for _ in 0..<9 where !target.hasFocus {
+                press(.up)
+                pause()
+            }
+        }
+        XCTAssertTrue(waitUntilFocused(target, timeout: 3))
+        press(.select)
+        pause(0.8)
     }
 
     @MainActor
