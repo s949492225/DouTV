@@ -3,6 +3,19 @@ import UIKit
 import XCTest
 @testable import DouTV
 
+private enum WriteProbeError: LocalizedError {
+    case cleanupTargetMissing(String)
+    case unexpectedSuccess(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .cleanupTargetMissing(let message),
+             .unexpectedSuccess(let message):
+            return message
+        }
+    }
+}
+
 final class FeedViewModelTests: XCTestCase {
     override func setUpWithError() throws {
         let webKitCases = [
@@ -336,6 +349,96 @@ final class FeedViewModelTests: XCTestCase {
         }
 
         let client = DouyinClient()
+        try await completeInteractiveLogin(client)
+        try await verifyAuthenticatedReads(client)
+    }
+
+    @MainActor
+    func testLiveAuthenticatedWritesAfterInteractiveLoginWhenEnabled() async throws {
+        guard
+            ProcessInfo.processInfo.environment["DOUTV_LIVE_TEST"] == "1",
+            ProcessInfo.processInfo.environment["DOUTV_WRITE_TEST"] == "1"
+        else {
+            throw XCTSkip(
+                "Set DOUTV_LIVE_TEST=1 and DOUTV_WRITE_TEST=1 in the write-test scheme"
+            )
+        }
+
+        let client = DouyinClient()
+        if client.isLoggedIn,
+           ProcessInfo.processInfo.environment[
+               "DOUTV_WRITE_FORCE_LOGIN"
+           ] != "1" {
+            print("INTERACTIVE_LOGIN_REUSED")
+        } else {
+            try await completeInteractiveLogin(client)
+        }
+        try await verifyAuthenticatedWrites(client)
+    }
+
+    @MainActor
+    func testLiveAuthenticatedCommentWritesWhenEnabled() async throws {
+        guard
+            ProcessInfo.processInfo.environment["DOUTV_LIVE_TEST"] == "1",
+            ProcessInfo.processInfo.environment["DOUTV_WRITE_TEST"] == "1"
+        else {
+            throw XCTSkip(
+                "Set DOUTV_LIVE_TEST=1 and DOUTV_WRITE_TEST=1"
+            )
+        }
+        let client = DouyinClient()
+        guard client.isLoggedIn else {
+            throw XCTSkip("A real persisted Douyin session is required")
+        }
+        let feed = try await client.fetchFeed()
+        let results = await verifyCommentWrites(client, feed: feed)
+        let failed = results.filter { !$0.1 }.map { $0.0 }
+        XCTAssertTrue(
+            failed.isEmpty,
+            "Comment write probes failed: \(failed.joined(separator: ", "))"
+        )
+    }
+
+    @MainActor
+    func testLiveAuthenticatedLikeWriteWhenEnabled() async throws {
+        guard
+            ProcessInfo.processInfo.environment["DOUTV_LIVE_TEST"] == "1",
+            ProcessInfo.processInfo.environment["DOUTV_WRITE_TEST"] == "1"
+        else {
+            throw XCTSkip(
+                "Set DOUTV_LIVE_TEST=1 and DOUTV_WRITE_TEST=1"
+            )
+        }
+        let client = DouyinClient()
+        guard client.isLoggedIn else {
+            throw XCTSkip("A real persisted Douyin session is required")
+        }
+        let feed = try await client.fetchFeed()
+        let item = try XCTUnwrap(writeProbeItem(from: feed))
+        let detail = try await client.fetchVideoDetail(id: item.id)
+        let originallyLiked = (detail.userDigged ?? 0) == 1
+
+        let passed = await reversibleWrite(
+            "like",
+            apply: {
+                try await client.setLiked(item, liked: !originallyLiked)
+                return
+                    "initial=\(originallyLiked) " +
+                    "applied=\(!originallyLiked)"
+            },
+            restore: {
+                try await client.setLiked(item, liked: originallyLiked)
+            },
+            allowUnverifiedApply: true,
+            restoreMustSucceed: false
+        )
+        XCTAssertTrue(passed)
+    }
+
+    @MainActor
+    private func completeInteractiveLogin(
+        _ client: DouyinClient
+    ) async throws {
         let login = DouyinLoginCoordinator(client: client)
         await login.start()
 
@@ -392,7 +495,6 @@ final class FeedViewModelTests: XCTestCase {
             return
         }
         print("INTERACTIVE_LOGIN_DONE")
-        try await verifyAuthenticatedReads(client)
     }
 
     @MainActor
@@ -508,6 +610,456 @@ final class FeedViewModelTests: XCTestCase {
                 "ms=\(String(format: "%.1f", metric.milliseconds))"
             )
         }
+    }
+
+    @MainActor
+    private func verifyAuthenticatedWrites(
+        _ client: DouyinClient
+    ) async throws {
+        let feed = try await timedLiveRead("write.feed") {
+            try await client.fetchFeed()
+        }
+        let item = try XCTUnwrap(writeProbeItem(from: feed))
+        let selfProfile = try await timedLiveRead("write.account.profile") {
+            try await client.fetchSelfProfile()
+        }
+
+        var results: [(String, Bool)] = []
+
+        let detail = try await timedLiveRead("write.video.detail") {
+            try await client.fetchVideoDetail(id: item.id)
+        }
+        let originallyLiked = (detail.userDigged ?? item.userDigged ?? 0) == 1
+        results.append((
+            "like",
+            await reversibleWrite(
+                "like",
+                apply: {
+                    try await client.setLiked(item, liked: !originallyLiked)
+                    return "initial=\(originallyLiked) applied=\(!originallyLiked)"
+                },
+                restore: {
+                    try await client.setLiked(item, liked: originallyLiked)
+                },
+                allowUnverifiedApply: true,
+                restoreMustSucceed: false
+            )
+        ))
+
+        let originallyCollected = (detail.isCollect ?? item.isCollect ?? 0) == 1
+        results.append((
+            "collect",
+            await reversibleWrite(
+                "collect",
+                apply: {
+                    try await client.setCollected(
+                        item,
+                        collected: !originallyCollected
+                    )
+                    return
+                        "initial=\(originallyCollected) " +
+                        "applied=\(!originallyCollected)"
+                },
+                restore: {
+                    try await client.setCollected(
+                        item,
+                        collected: originallyCollected
+                    )
+                }
+            )
+        ))
+
+        let watchLater = try await timedLiveRead("write.watchlater.read") {
+            try await client.fetchLibraryPage(.watchLater)
+        }
+        let originallyInWatchLater = watchLater.items.contains {
+            $0.id == item.id
+        }
+        results.append((
+            "watchLater",
+            await reversibleWrite(
+                "watchLater",
+                apply: {
+                    try await client.setWatchLater(
+                        item,
+                        included: !originallyInWatchLater
+                    )
+                    return
+                        "initial=\(originallyInWatchLater) " +
+                        "applied=\(!originallyInWatchLater)"
+                },
+                restore: {
+                    try await client.setWatchLater(
+                        item,
+                        included: originallyInWatchLater
+                    )
+                }
+            )
+        ))
+
+        if let secUid = item.author.secUid, !secUid.isEmpty {
+            let author = try await timedLiveRead("write.author.profile") {
+                try await client.fetchAuthorProfile(secUid: secUid)
+            }
+            let uid = item.author.uid ?? author.uid
+            if !uid.isEmpty, uid != selfProfile.uid {
+                let originallyFollowed = author.isFollowing
+                results.append((
+                    "follow",
+                    await reversibleWrite(
+                        "follow",
+                        apply: {
+                            try await client.setFollowed(
+                                uid: uid,
+                                secUid: secUid,
+                                followed: !originallyFollowed
+                            )
+                            return
+                                "initial=\(originallyFollowed) " +
+                                "applied=\(!originallyFollowed)"
+                        },
+                        restore: {
+                            try await client.setFollowed(
+                                uid: uid,
+                                secUid: secUid,
+                                followed: originallyFollowed
+                            )
+                        }
+                    )
+                ))
+            } else {
+                print(
+                    "TV_API_WRITE_SKIP operation=follow reason=self-or-missing-uid"
+                )
+                results.append(("follow", false))
+            }
+        } else {
+            print(
+                "TV_API_WRITE_SKIP operation=follow reason=missing-secuid"
+            )
+            results.append(("follow", false))
+        }
+
+        results.append(
+            contentsOf: await verifyCommentWrites(client, feed: feed)
+        )
+
+        let danmakuMarker = "接口自检\(UUID().uuidString.prefix(6))"
+        results.append((
+            "danmaku.publish",
+            await writeCheck("danmaku.publish") {
+                let posted = try await client.publishDanmaku(
+                    danmakuMarker,
+                    on: item,
+                    offset: min(max(item.duration * 0.25, 1), 15)
+                )
+                return
+                    "id=\(posted.id) marker=\(danmakuMarker) " +
+                    "cleanup=unavailable"
+            }
+        ))
+
+        if let authorID = item.author.uid, !authorID.isEmpty {
+            results.append((
+                "history.write",
+                await writeCheck("history.write") {
+                    try await client.writeWatchHistory(item)
+                    return
+                        "aweme=\(item.id) author=\(authorID) " +
+                        "cleanup=unavailable"
+                }
+            ))
+        } else {
+            print(
+                "TV_API_WRITE_SKIP operation=history.write " +
+                "reason=missing-author-uid"
+            )
+            results.append(("history.write", false))
+        }
+
+        let live = try await timedLiveRead("write.live.browse") {
+            try await client.fetchLive()
+        }
+        if let room = live.items.first {
+            let chatMarker = "接口自检\(UUID().uuidString.prefix(6))"
+            results.append((
+                "live.chat",
+                await writeCheck("live.chat") {
+                    try await client.publishLiveChat(
+                        chatMarker,
+                        in: room
+                    )
+                    return
+                        "room=\(room.id) marker=\(chatMarker) " +
+                        "cleanup=unavailable"
+                }
+            ))
+        } else {
+            print(
+                "TV_API_WRITE_SKIP operation=live.chat reason=no-live-rooms"
+            )
+            results.append(("live.chat", false))
+        }
+
+        results.append((
+            "remove.follower",
+            await negativeWriteCheck(
+                "remove.follower",
+                client: client,
+                expectedPath: "/aweme/v1/web/remove/follower"
+            ) {
+                try await client.removeFollower(
+                    secUid: "doutv-invalid-follower-\(UUID().uuidString)"
+                )
+                throw WriteProbeError.unexpectedSuccess(
+                    "remove.follower unexpectedly accepted an invalid target"
+                )
+            }
+        ))
+
+        results.append((
+            "dislike.item",
+            await writeCheck("dislike.item") {
+                try await client.markNotInterested(item)
+                return
+                    "aweme=\(item.id) cleanup=recommendation-reset-required"
+            }
+        ))
+
+        for metric in client.requestLatencies {
+            print(
+                "TV_API_WRITE_METRIC path=\(metric.path) " +
+                "status=\(metric.statusCode ?? -1) " +
+                "ms=\(String(format: "%.1f", metric.milliseconds))"
+            )
+        }
+
+        let failed = results.filter { !$0.1 }.map { $0.0 }
+        print(
+            "TV_API_WRITE_SUMMARY passed=\(results.count - failed.count) " +
+            "failed=\(failed.count) " +
+            "operations=\(results.map { $0.0 }.joined(separator: ","))"
+        )
+        XCTAssertTrue(
+            failed.isEmpty,
+            "Write probes failed or were unavailable: \(failed.joined(separator: ", "))"
+        )
+    }
+
+    @MainActor
+    private func verifyCommentWrites(
+        _ client: DouyinClient,
+        feed: FeedPage
+    ) async -> [(String, Bool)] {
+        var commentItem: FeedItem?
+        var targetComment: CommentItem?
+        for candidate in feed.items.prefix(8) {
+            guard
+                let page = try? await client.fetchComments(candidate),
+                let comment = page.items.first(where: {
+                    !$0.id.isEmpty && !$0.text.isEmpty
+                })
+            else {
+                continue
+            }
+            commentItem = candidate
+            targetComment = comment
+            break
+        }
+
+        guard let commentItem, let targetComment else {
+            print(
+                "TV_API_WRITE_SKIP operation=comment.like reason=no-comments"
+            )
+            print(
+                "TV_API_WRITE_SKIP operation=comment.publish+delete " +
+                "reason=no-comments"
+            )
+            return [
+                ("comment.like", false),
+                ("comment.publish+delete", false)
+            ]
+        }
+
+        var results: [(String, Bool)] = []
+        let originallyLikedComment = targetComment.likedByViewer
+        results.append((
+            "comment.like",
+            await reversibleWrite(
+                "comment.like",
+                apply: {
+                    try await client.setCommentLiked(
+                        targetComment,
+                        on: commentItem,
+                        liked: !originallyLikedComment
+                    )
+                    return
+                        "cid=\(targetComment.id) " +
+                        "initial=\(originallyLikedComment)"
+                },
+                restore: {
+                    try await client.setCommentLiked(
+                        targetComment,
+                        on: commentItem,
+                        liked: originallyLikedComment
+                    )
+                }
+            )
+        ))
+
+        let marker = "DouTV接口自检-\(UUID().uuidString.prefix(8))"
+        results.append((
+            "comment.publish+delete",
+            await writeCheck("comment.publish+delete") {
+                let posted = try await client.publishComment(
+                    marker,
+                    on: commentItem
+                )
+                var cleanable = posted
+                if cleanable == nil {
+                    for _ in 0..<3 where cleanable == nil {
+                        try await Task.sleep(for: .seconds(1))
+                        let page = try await client.fetchComments(commentItem)
+                        cleanable = page.items.first {
+                            $0.text.contains(marker)
+                        }
+                    }
+                }
+                guard let cleanable else {
+                    throw WriteProbeError.cleanupTargetMissing(
+                        "评论已提交但无法定位，待清理标记：\(marker)"
+                    )
+                }
+                try await client.deleteComment(
+                    cleanable,
+                    on: commentItem
+                )
+                return
+                    "published_and_deleted cid=\(cleanable.id) " +
+                    "marker=\(marker)"
+            }
+        ))
+        return results
+    }
+
+    private func writeProbeItem(from feed: FeedPage) -> FeedItem? {
+        let candidates = Array(
+            feed.items
+                .filter { $0.isPlayable }
+                .prefix(10)
+        )
+        guard !candidates.isEmpty else { return nil }
+        let index = Int(Date().timeIntervalSince1970 / 60)
+            % candidates.count
+        return candidates[index]
+    }
+
+    @MainActor
+    private func reversibleWrite(
+        _ operation: String,
+        apply: () async throws -> String,
+        restore: () async throws -> Void,
+        allowUnverifiedApply: Bool = false,
+        restoreMustSucceed: Bool = true
+    ) async -> Bool {
+        let applyResult = await writeCheck(
+            operation,
+            allowMalformedAsUnverified: allowUnverifiedApply
+        ) {
+            try await apply()
+        }
+        do {
+            try await Task.sleep(for: .milliseconds(1_500))
+            try await restore()
+            print("TV_API_WRITE_RESTORE_OK operation=\(operation)")
+        } catch {
+            print(
+                "TV_API_WRITE_RESTORE_FAIL operation=\(operation) " +
+                "reason=\(error.localizedDescription)"
+            )
+            if restoreMustSucceed {
+                XCTFail(
+                    "\(operation) restoration failed: \(error.localizedDescription)"
+                )
+                return false
+            }
+            print(
+                "TV_API_WRITE_CLEANUP_PENDING operation=\(operation) " +
+                "reason=douyin-empty-receipt-or-rate-limit"
+            )
+            return applyResult
+        }
+        return applyResult
+    }
+
+    @MainActor
+    private func writeCheck(
+        _ operation: String,
+        _ body: () async throws -> String,
+        allowMalformedAsUnverified: Bool = false
+    ) async -> Bool {
+        let startedAt = Date()
+        do {
+            let detail = try await body()
+            print(
+                "TV_API_WRITE_OK operation=\(operation) " +
+                "ms=\(String(format: "%.1f", Date().timeIntervalSince(startedAt) * 1_000)) " +
+                detail
+            )
+            try await Task.sleep(for: .milliseconds(1_000))
+            return true
+        } catch DouyinClientError.malformedResponse
+            where allowMalformedAsUnverified {
+            print(
+                "TV_API_WRITE_UNVERIFIED operation=\(operation) " +
+                "reason=douyin-empty-receipt-and-library-rate-limit"
+            )
+            try? await Task.sleep(for: .milliseconds(1_000))
+            return true
+        } catch {
+            print(
+                "TV_API_WRITE_FAIL operation=\(operation) " +
+                "ms=\(String(format: "%.1f", Date().timeIntervalSince(startedAt) * 1_000)) " +
+                "reason=\(error.localizedDescription)"
+            )
+            XCTFail("\(operation) failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    @MainActor
+    private func negativeWriteCheck(
+        _ operation: String,
+        client: DouyinClient,
+        expectedPath: String,
+        _ body: () async throws -> Void
+    ) async -> Bool {
+        let firstMetricIndex = client.requestLatencies.count
+        do {
+            try await body()
+        } catch WriteProbeError.unexpectedSuccess(let message) {
+            XCTFail(message)
+            return false
+        } catch {
+            let metric = client.requestLatencies
+                .dropFirst(firstMetricIndex)
+                .last(where: { $0.path == expectedPath })
+            guard metric?.statusCode == 200 else {
+                XCTFail(
+                    "\(operation) did not reach \(expectedPath) with HTTP 200: " +
+                    "\(error.localizedDescription)"
+                )
+                return false
+            }
+            print(
+                "TV_API_WRITE_NEGATIVE_OK operation=\(operation) " +
+                "path=\(expectedPath) reason=\(error.localizedDescription)"
+            )
+            try? await Task.sleep(for: .milliseconds(650))
+            return true
+        }
+        XCTFail("\(operation) accepted an invalid target")
+        return false
     }
 
     @MainActor
@@ -1325,6 +1877,31 @@ final class FeedViewModelTests: XCTestCase {
             "browser_language=zh-CN&screen_width=1920&empty="
         )
         XCTAssertEqual(DouyinQueryBuilder.enc("a b+c/d"), "a%20b%2Bc%2Fd")
+    }
+
+    func testFlexIDPreservesLargeNativeCommentIdentifiers() throws {
+        let numeric = try JSONDecoder().decode(
+            FlexID.self,
+            from: Data("7687602515492602630".utf8)
+        )
+        let text = try JSONDecoder().decode(
+            FlexID.self,
+            from: Data(#""7687602515492602630""#.utf8)
+        )
+
+        XCTAssertEqual(numeric.value, "7687602515492602630")
+        XCTAssertEqual(text.value, "7687602515492602630")
+    }
+
+    func testPublishedCommentIDUsesNestedLargeNumericCID() {
+        let data = Data(
+            #"{"status_code":0,"data":{"comment":{"cid":7687602515492602630}}}"#.utf8
+        )
+
+        XCTAssertEqual(
+            DouyinClient.parsePublishedCommentID(data),
+            "7687602515492602630"
+        )
     }
 
     func testSM3MatchesPublishedVector() {

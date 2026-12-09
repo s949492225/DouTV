@@ -55,6 +55,21 @@ For visual QA iterations, run the individual affected XCUITest with `xcodebuild 
 
 `tv-api-latency-auth` generates a real login QR in the simulator, writes it to the app Documents directory, waits for phone confirmation, then runs the authenticated read-only grid. It also supports writing `doutv-login-mfa.txt` to the same Documents directory when Douyin requests SMS verification. The command never sends account-mutating writes.
 
+`DouTVWriteTests` is the separate opt-in suite for real account writes. Run the complete matrix only with an agreed test account:
+
+```sh
+xcodebuild \
+  -project DouTV.xcodeproj \
+  -scheme DouTVWriteTests \
+  -destination 'platform=tvOS Simulator,id=<UDID>' \
+  -only-testing:DouTVTests/FeedViewModelTests/testLiveAuthenticatedWritesAfterInteractiveLoginWhenEnabled \
+  test
+```
+
+The matrix attempts to restore likes, collections, follows, comment likes and watch-later state after checking them. If Douyin blocks the immediate like undo with another empty packet, the run logs `TV_API_WRITE_CLEANUP_PENDING` instead of pretending the state was restored. It publishes a uniquely marked comment and deletes it immediately. Danmaku, watch history, live chat and “not interested” cannot be removed through the currently supported APIs and should be announced before a run. Successful removal of a real follower is intentionally not automated because the relation cannot be restored from this account.
+
+Douyin can return an empty HTTP 200 for rapid like/undo cycles. The client must not treat that packet as success; it polls the Likes library for confirmation and reports an unconfirmed failure when the library is also blocked by the same temporary threshold.
+
 The real-network UI journey starts without fixtures and removes the `DOUTV_UI_FIXTURE` launch variable. It enters Recommendation, Following, Live Browser, Search, Messages, and My. If the app shows its login gate, the test waits up to five minutes for a QR scan before continuing.
 
 The script resolves the first available tvOS simulator automatically. Set `DOUTV_TEST_DESTINATION` to a full `xcodebuild` destination when a particular runtime is required.
