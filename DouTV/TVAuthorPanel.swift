@@ -21,6 +21,9 @@ struct TVAuthorPanel: View {
     @State private var followBusy = false
     @State private var followMessage: String?
     @State private var showLogin = false
+    @State private var awaitingAuthorPlaybackExit = false
+    @State private var recentWorkID: String?
+    @State private var panelGeneration = 0
     @State private var relationTarget: RelationTarget?
     @State private var relationAuthorItem: FeedItem?
 
@@ -71,6 +74,7 @@ struct TVAuthorPanel: View {
 
             relationOverlayLayer
         }
+        .id(panelGeneration)
         .overlay {
             TVDesign.floatingPageShape
                 .stroke(Color.clear, lineWidth: 0)
@@ -82,7 +86,12 @@ struct TVAuthorPanel: View {
         .focusScope(panelFocusScope)
         .onExitCommand(perform: onClose)
         .onAppear {
-            focused = .relation(.following)
+            if let recentWorkID,
+               works.contains(where: { $0.id == recentWorkID }) {
+                focused = .work(recentWorkID)
+            } else {
+                focused = .relation(.following)
+            }
             resetFocus(in: panelFocusScope)
         }
         .task {
@@ -104,6 +113,16 @@ struct TVAuthorPanel: View {
             }
         }) {
             TVLoginView(model: model, login: model.login)
+        }
+        .onChange(of: model.authorPlaybackExitSnapshot) { _, snapshot in
+            guard
+                awaitingAuthorPlaybackExit,
+                let snapshot
+            else {
+                return
+            }
+            awaitingAuthorPlaybackExit = false
+            finishAuthorPlayback(snapshot)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("作者详情，\(profileName)")
@@ -466,50 +485,81 @@ struct TVAuthorPanel: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
-                LazyVGrid(
-                    columns: columns,
-                    alignment: .leading,
-                    spacing: TVDesign.controlSpacing
-                ) {
-                    ForEach(works) { work in
-                        Button {
-                            play(work)
-                        } label: {
-                            workCard(work)
-                        }
-                        .buttonStyle(TVAuthorWorkButtonStyle())
-                        .focused($focused, equals: .work(work.id))
-                        .prefersDefaultFocus(
-                            work.id == (model.current?.id ?? item.id),
-                            in: panelFocusScope
-                        )
-                        .accessibilityLabel(
-                            "\(work.desc.isEmpty ? "作者作品" : work.desc)，" +
-                            "\(FeedFormatting.compactCount(work.stats.digg)) 个赞" +
-                            (isCurrentWork(work) ? "，正在播放" : "")
-                        )
-                        .accessibilityIdentifier("doutv.author.work")
-                        .onAppear {
-                            if work.id == works.last?.id, hasMore, !loading {
-                                Task { await load(reset: false) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVGrid(
+                        columns: columns,
+                        alignment: .leading,
+                        spacing: TVDesign.controlSpacing
+                    ) {
+                        ForEach(works) { work in
+                            Button {
+                                play(work)
+                            } label: {
+                                workCard(work)
+                            }
+                            .id(work.id)
+                            .buttonStyle(TVAuthorWorkButtonStyle())
+                            .focused($focused, equals: .work(work.id))
+                            .prefersDefaultFocus(
+                                work.id == (
+                                    recentWorkID
+                                        ?? model.current?.id
+                                        ?? item.id
+                                ),
+                                in: panelFocusScope
+                            )
+                            .accessibilityLabel(
+                                "\(work.desc.isEmpty ? "作者作品" : work.desc)，" +
+                                "\(FeedFormatting.compactCount(work.stats.digg)) 个赞" +
+                                (isCurrentWork(work)
+                                    ? "，正在播放"
+                                    : (recentWorkID == work.id ? "，刚刚看过" : ""))
+                            )
+                            .accessibilityIdentifier("doutv.author.work")
+                            .onAppear {
+                                if work.id == works.last?.id, hasMore, !loading {
+                                    Task { await load(reset: false) }
+                                }
                             }
                         }
                     }
-                }
-                .padding(.horizontal, TVDesign.panelContentInset)
-                .padding(.top, TVDesign.panelContentInset)
-                .padding(.bottom, TVDesign.panelBottomInset)
+                    .padding(.horizontal, TVDesign.panelContentInset)
+                    .padding(.top, TVDesign.panelContentInset)
+                    .padding(.bottom, TVDesign.panelBottomInset)
 
-                if loading {
-                    ProgressView()
-                        .controlSize(.large)
-                        .padding(.bottom, 24)
+                    if loading {
+                        ProgressView()
+                            .controlSize(.large)
+                            .padding(.bottom, 24)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id("author-works-\(recentWorkID ?? "initial")")
+                .scrollIndicators(.hidden)
+                .focusSection()
+                .onChange(of: recentWorkID) { _, id in
+                    guard
+                        let id,
+                        works.contains(where: { $0.id == id })
+                    else {
+                        return
+                    }
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        proxy.scrollTo(id, anchor: .center)
+                    }
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(360))
+                        guard relationTarget == nil, relationAuthorItem == nil else {
+                            return
+                        }
+                        resetFocus(in: panelFocusScope)
+                        try? await Task.sleep(for: .milliseconds(80))
+                        focused = .work(id)
+                        resetFocus(in: panelFocusScope)
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .scrollIndicators(.hidden)
-            .focusSection()
         }
     }
 
@@ -565,6 +615,17 @@ struct TVAuthorPanel: View {
         .overlay(alignment: .topTrailing) {
             if isCurrentWork(work) {
                 Label("播放中", systemImage: "play.fill")
+                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                    .padding(.horizontal, 12)
+                    .frame(height: 42)
+                    .background(.black.opacity(0.72), in: Capsule())
+                    .padding(12)
+                    .accessibilityHidden(true)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if recentWorkID == work.id, !isCurrentWork(work) {
+                Label("刚刚看过", systemImage: "clock.arrow.circlepath")
                     .font(.system(size: TVDesign.secondarySize, weight: .semibold))
                     .padding(.horizontal, 12)
                     .frame(height: 42)
@@ -707,7 +768,7 @@ struct TVAuthorPanel: View {
             resetFocus(in: panelFocusScope)
             return
         }
-        let currentID = model.current?.id ?? item.id
+        let currentID = recentWorkID ?? model.current?.id ?? item.id
         if let current = works.first(where: { $0.id == currentID }) {
             focused = .work(current.id)
         } else if let first = works.first {
@@ -717,6 +778,45 @@ struct TVAuthorPanel: View {
         }
         try? await Task.sleep(for: .milliseconds(80))
         resetFocus(in: panelFocusScope)
+    }
+
+    private func finishAuthorPlayback(
+        _ snapshot: AuthorPlaybackExitSnapshot
+    ) {
+        let lastWatchedID = snapshot.currentID
+        if contentMode == .works, snapshot.isAuthorScoped {
+            pager.merge(
+                snapshot.items,
+                cursor: snapshot.cursor,
+                hasMore: snapshot.hasMore
+            )
+        } else {
+            relatedPager.merge(snapshot.items)
+        }
+        model.consumeAuthorPlaybackExitSnapshot()
+        recentWorkID = nil
+        recentWorkID = lastWatchedID
+        panelGeneration &+= 1
+        guard
+            let lastWatchedID,
+            activeItems.contains(where: { $0.id == lastWatchedID })
+        else {
+            return
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard
+                model.authorPlaybackContext == nil,
+                relationTarget == nil,
+                relationAuthorItem == nil
+            else {
+                return
+            }
+            resetFocus(in: panelFocusScope)
+            try? await Task.sleep(for: .milliseconds(100))
+            focused = .work(lastWatchedID)
+            resetFocus(in: panelFocusScope)
+        }
     }
 
     private func isCurrentWork(_ work: FeedItem) -> Bool {
@@ -741,8 +841,13 @@ struct TVAuthorPanel: View {
         model.beginAuthorPlayback(
             works: activeItems,
             startID: work.id,
-            authorName: profileName
+            authorName: profileName,
+            sourceItem: contentMode == .works ? item : nil,
+            cursor: contentMode == .works ? pager.cursor : "0",
+            hasMore: contentMode == .works && pager.hasMore
         )
+        guard model.authorPlaybackContext != nil else { return }
+        awaitingAuthorPlaybackExit = true
     }
 
     private func selectContentMode(_ mode: AuthorContentMode) {

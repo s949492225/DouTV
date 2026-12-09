@@ -3,14 +3,21 @@ import DouTVCore
 import SwiftUI
 import UIKit
 
+enum TVFeedPresentationMode {
+    case feed
+    case authorPlayback
+}
+
 struct TVFeedScreen: View {
     @ObservedObject var model: FeedViewModel
     @ObservedObject private var playback: PlaybackController
+    let presentationMode: TVFeedPresentationMode
     let preferredFocusNamespace: Namespace.ID
     let prefersDefaultFocus: Bool
     let navigationVisible: Bool
     let onShowNavigation: () -> Void
     let onOpenRecommendations: () -> Void
+    let onExitRoot: (() -> Void)?
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: TVFocusTarget?
     @FocusState private var channelActionFocused: Bool
@@ -57,19 +64,23 @@ struct TVFeedScreen: View {
 
     init(
         model: FeedViewModel,
+        presentationMode: TVFeedPresentationMode = .feed,
         preferredFocusNamespace: Namespace.ID,
         prefersDefaultFocus: Bool,
         navigationVisible: Bool,
         onShowNavigation: @escaping () -> Void,
-        onOpenRecommendations: @escaping () -> Void
+        onOpenRecommendations: @escaping () -> Void,
+        onExitRoot: (() -> Void)? = nil
     ) {
         _model = ObservedObject(wrappedValue: model)
         _playback = ObservedObject(wrappedValue: model.playback)
+        self.presentationMode = presentationMode
         self.preferredFocusNamespace = preferredFocusNamespace
         self.prefersDefaultFocus = prefersDefaultFocus
         self.navigationVisible = navigationVisible
         self.onShowNavigation = onShowNavigation
         self.onOpenRecommendations = onOpenRecommendations
+        self.onExitRoot = onExitRoot
     }
 
     var body: some View {
@@ -121,6 +132,11 @@ struct TVFeedScreen: View {
                     .zIndex(2)
             } else if showBufferingIndicator, model.isFeedContentVisible {
                 bufferingBadge
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(2)
+            } else if presentationMode == .authorPlayback,
+                      model.authorPlaybackLoadingMore {
+                authorPaginationBadge
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(2)
             }
@@ -310,7 +326,8 @@ struct TVFeedScreen: View {
         feedShell
         .overlay {
             TVRemoteInputObserver(
-                isActive: true,
+                isActive: presentationMode == .authorPlayback
+                    || model.authorPlaybackContext == nil,
                 captureDirectionalPresses: {
                     (
                         (!model.controlsVisible && focused == .playback)
@@ -447,6 +464,25 @@ struct TVFeedScreen: View {
         ) {
             TVLoginView(model: model, login: model.login)
         }
+        #if DEBUG
+        .task {
+            guard
+                presentationMode == .feed,
+                model.authorPlaybackContext == nil,
+                ProcessInfo.processInfo.environment[
+                    "DOUTV_UI_OPEN_AUTHOR"
+                ] == "1"
+            else {
+                return
+            }
+            for _ in 0..<30 {
+                if model.current != nil { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard !Task.isCancelled, model.current != nil else { return }
+            showAuthor = true
+        }
+        #endif
     }
 
     private var sidePanelLifecycle: some View {
@@ -519,14 +555,16 @@ struct TVFeedScreen: View {
                                 alignment: .bottomTrailing
                             )
 
-                        playbackNavigationButton
-                            .padding(.leading, TVDesign.videoOverlayInset)
-                            .padding(.top, TVDesign.topInset)
-                            .frame(
-                                maxWidth: .infinity,
-                                maxHeight: .infinity,
-                                alignment: .topLeading
-                            )
+                        if presentationMode == .feed {
+                            playbackNavigationButton
+                                .padding(.leading, TVDesign.videoOverlayInset)
+                                .padding(.top, TVDesign.topInset)
+                                .frame(
+                                    maxWidth: .infinity,
+                                    maxHeight: .infinity,
+                                    alignment: .topLeading
+                                )
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -664,7 +702,11 @@ struct TVFeedScreen: View {
 
     private func authorButton(_ item: FeedItem) -> some View {
         Button {
-            showAuthor = true
+            if presentationMode == .authorPlayback {
+                onExitRoot?()
+            } else {
+                showAuthor = true
+            }
         } label: {
             TVRemoteImage(
                 url: item.author.avatar.flatMap(URL.init(string:)),
@@ -691,7 +733,11 @@ struct TVFeedScreen: View {
         .focused($focused, equals: .author)
         .onMoveCommand(perform: handleActionRailMove)
         .onExitCommand(perform: leaveActionRail)
-        .accessibilityLabel("\(item.author.name) 的头像，按下查看作者详情")
+        .accessibilityLabel(
+            presentationMode == .authorPlayback
+                ? "\(item.author.name) 的头像，按下返回作者详情"
+                : "\(item.author.name) 的头像，按下查看作者详情"
+        )
         .accessibilityIdentifier("doutv.action.author")
     }
 
@@ -1117,6 +1163,29 @@ struct TVFeedScreen: View {
         .accessibilityIdentifier("doutv.refresh.status")
     }
 
+    private var authorPaginationBadge: some View {
+        VStack {
+            HStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在加载该作者作品")
+            }
+            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
+            .tvFrostedPanel(
+                shape: AnyShape(Capsule()),
+                elevated: true
+            )
+            .padding(.top, TVDesign.topInset)
+            Spacer()
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("正在加载该作者作品")
+        .accessibilityIdentifier("doutv.author.player.loading-more")
+    }
+
     @ViewBuilder
     private var playbackFeedbackLayer: some View {
         if let playbackFeedback, !sidePanelVisible {
@@ -1160,7 +1229,10 @@ struct TVFeedScreen: View {
     }
 
     private var playbackAccessibilityHint: String {
-        "上下切换视频，左右轻按快退快进 15 秒，长按倍速快退快进；按选择键打开播放控制并将焦点放到进度条，进度条上左右快退快进、上下切换到右侧操作按钮，点按播放暂停键切换播放，快速双击刷新当前视频流"
+        if presentationMode == .authorPlayback {
+            return "上下只切换该作者的作品，左右轻按快退快进 15 秒，长按倍速快退快进；按选择键打开播放控制并将焦点放到进度条，菜单键返回作者详情"
+        }
+        return "上下切换视频，左右轻按快退快进 15 秒，长按倍速快退快进；按选择键打开播放控制并将焦点放到进度条，进度条上左右快退快进、上下切换到右侧操作按钮，点按播放暂停键切换播放，快速双击刷新当前视频流"
     }
 
     private func restorePlaybackFocus() {
@@ -1453,6 +1525,14 @@ struct TVFeedScreen: View {
             closeAuthorPanel()
             return
         }
+        if presentationMode == .authorPlayback {
+            if actionRailActive || navigationMenuFocused || model.controlsVisible {
+                leaveActionRail()
+            } else {
+                onExitRoot?()
+            }
+            return
+        }
         if model.playback.playbackError != nil {
             onShowNavigation()
             return
@@ -1476,6 +1556,17 @@ struct TVFeedScreen: View {
         model.endAuthorPlayback()
         withAnimation(.easeInOut(duration: 0.22)) {
             showAuthor = false
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(420))
+            guard !showAuthor, !sidePanelVisible else { return }
+            model.dismissControls()
+            focused = .playback
+            resetFocus(in: preferredFocusNamespace)
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !showAuthor, !sidePanelVisible else { return }
+            focused = .playback
+            resetFocus(in: preferredFocusNamespace)
         }
     }
 

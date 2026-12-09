@@ -17,7 +17,7 @@ Scopes:
   core-all            All DouTVCore tests
   tv-author-unit      Author model and restore behavior
   tv-author-panel-ui  Author page geometry and two-row work grid
-  tv-author-ui        Author panel, relations, and inline playback
+  tv-author-ui        Author panel, relations, and scoped work playback
   tv-profile-guest-ui Signed-out profile login entry and continue watching
   tv-profile-ui       Signed-out, signed-in, and relation profile flows
   tv-feed-ui          Feed remote, menus, seeking, and action rail
@@ -122,7 +122,8 @@ case "$scope" in
         run_tv_tests \
             "DouTVUITests/DouTVUITests/testAuthorPanelUsesWorkGridAndMenuReturnsToVideo" \
             "DouTVUITests/DouTVUITests/testAuthorRelationsAndRelatedVideosStayInsidePanel" \
-            "DouTVUITests/DouTVUITests/testAuthorWorkPlaysInlineAndMenuRestoresUnderlyingVideo"
+            "DouTVUITests/DouTVUITests/testAuthorPanelMenuClosesWithoutLeavingApp" \
+            "DouTVUITests/DouTVUITests/testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage"
         ;;
     tv-profile-guest-ui)
         run_tv_tests \

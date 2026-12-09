@@ -84,6 +84,25 @@ final class AuthorWorksPagerTests: XCTestCase {
         XCTAssertTrue(pager.items.isEmpty)
     }
 
+    func testPlayerLoadedItemsMergeWithoutDuplicatesAndKeepPagination() {
+        var pager = AuthorWorksPager()
+        let first = work(id: "a")
+        let second = work(id: "b")
+
+        pager.merge([first], cursor: "10", hasMore: true)
+        XCTAssertEqual(
+            pager.merge(
+                [first, second],
+                cursor: "20",
+                hasMore: false
+            ),
+            1
+        )
+        XCTAssertEqual(pager.items.map(\.id), ["a", "b"])
+        XCTAssertEqual(pager.cursor, "20")
+        XCTAssertFalse(pager.hasMore)
+    }
+
     private func work(
         id: String,
         author: FeedAuthor = FeedAuthor(name: "author")
