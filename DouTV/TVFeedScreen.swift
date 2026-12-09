@@ -46,11 +46,13 @@ struct TVFeedScreen: View {
     @State private var progressPanPreviewTime: Double?
     @State private var progressTrackWidth: CGFloat = 0
     @State private var navigationReopenBlockedUntil: TimeInterval = 0
+    @State private var feedFocusRequestGeneration = 0
     @State private var playPauseRouter = ShortsPlayPauseRouter()
     @State private var playbackFeedback: PlaybackFeedback?
     @State private var playbackFeedbackTask: Task<Void, Never>?
     @FocusState private var playbackRecoveryFocused: PlaybackRecoveryFocus?
     private let trailingPanelWidth = TVDesign.trailingPanelWidth
+    private let focusRouter = FocusRouter()
 
     private struct PlaybackFeedback: Equatable {
         let symbol: String
@@ -646,6 +648,7 @@ struct TVFeedScreen: View {
                 symbol: isLiked ? "heart.fill" : "heart",
                 tint: isLiked ? TVDesign.accent : .white,
                 identifier: "doutv.action.like",
+                focusTarget: .like,
                 accessibilityLabel: isLiked
                     ? "取消点赞，\(FeedFormatting.compactCount(item.stats.digg + 1)) 个赞"
                     : "点赞，\(FeedFormatting.compactCount(item.stats.digg)) 个赞"
@@ -656,13 +659,13 @@ struct TVFeedScreen: View {
                     showLogin = true
                 }
             }
-            .focused($focused, equals: .like)
 
             actionButton(
                 title: FeedFormatting.compactCount(item.stats.collect + (isCollected ? 1 : 0)),
                 symbol: isCollected ? "bookmark.fill" : "bookmark",
                 tint: isCollected ? Color.yellow : .white,
                 identifier: "doutv.action.collect",
+                focusTarget: .collect,
                 accessibilityLabel: isCollected ? "取消收藏" : "收藏"
             ) {
                 if model.isLoggedIn {
@@ -671,30 +674,29 @@ struct TVFeedScreen: View {
                     showLogin = true
                 }
             }
-            .focused($focused, equals: .collect)
 
             actionButton(
                 title: FeedFormatting.compactCount(item.stats.comment),
                 symbol: "text.bubble.fill",
                 tint: .white,
                 identifier: "doutv.action.comments",
+                focusTarget: .comments,
                 accessibilityLabel: "评论，\(FeedFormatting.compactCount(item.stats.comment)) 条"
             ) {
                 showComments = true
                 Task { await model.loadComments() }
             }
-            .focused($focused, equals: .comments)
 
             actionButton(
                 title: "更多",
                 symbol: "ellipsis",
                 tint: .white,
                 identifier: "doutv.action.more",
+                focusTarget: .more,
                 accessibilityLabel: "更多播放操作"
             ) {
                 showMore = true
             }
-            .focused($focused, equals: .more)
         }
         .padding(.vertical, 8)
         .focusSection()
@@ -731,7 +733,9 @@ struct TVFeedScreen: View {
         }
         .buttonStyle(TVRemoteLikeButtonStyle())
         .focused($focused, equals: .author)
-        .onMoveCommand(perform: handleActionRailMove)
+        .onMoveCommand { direction in
+            handleActionRailMove(from: .author, direction: direction)
+        }
         .onExitCommand(perform: leaveActionRail)
         .accessibilityLabel(
             presentationMode == .authorPlayback
@@ -770,6 +774,7 @@ struct TVFeedScreen: View {
         symbol: String,
         tint: Color,
         identifier: String,
+        focusTarget: TVFocusTarget,
         accessibilityLabel: String,
         buttonWidth: CGFloat = TVDesign.actionRailWidth,
         minHeight: CGFloat = TVDesign.actionRailTargetHeight,
@@ -794,7 +799,10 @@ struct TVFeedScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(TVRemoteLikeButtonStyle())
-        .onMoveCommand(perform: handleActionRailMove)
+        .focused($focused, equals: focusTarget)
+        .onMoveCommand { direction in
+            handleActionRailMove(from: focusTarget, direction: direction)
+        }
         .onExitCommand(perform: leaveActionRail)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityIdentifier(identifier)
@@ -1248,6 +1256,8 @@ struct TVFeedScreen: View {
     private func requestFeedFocus(
         preferProgressWhenVisible: Bool = true
     ) {
+        feedFocusRequestGeneration &+= 1
+        let generation = feedFocusRequestGeneration
         actionRailActive = false
         if model.playback.playbackError != nil {
             requestPlaybackRecoveryFocus()
@@ -1255,6 +1265,18 @@ struct TVFeedScreen: View {
         }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(180))
+            guard
+                generation == feedFocusRequestGeneration,
+                !sidePanelVisible,
+                !showLogin,
+                !navigationVisible,
+                model.playback.playbackError == nil
+            else {
+                return
+            }
+            if let focused, isActionRailTarget(focused) {
+                return
+            }
             if model.isFeedContentVisible {
                 focused = preferProgressWhenVisible && model.controlsVisible
                     ? .progress
@@ -1310,7 +1332,9 @@ struct TVFeedScreen: View {
     private func requestPlaybackRecoveryFocus() {
         guard
             model.playback.playbackError != nil,
-            !sidePanelVisible
+            !sidePanelVisible,
+            !showLogin,
+            !navigationVisible
         else {
             return
         }
@@ -1318,7 +1342,9 @@ struct TVFeedScreen: View {
             try? await Task.sleep(for: .milliseconds(120))
             guard
                 model.playback.playbackError != nil,
-                !sidePanelVisible
+                !sidePanelVisible,
+                !showLogin,
+                !navigationVisible
             else {
                 return
             }
@@ -1492,23 +1518,6 @@ struct TVFeedScreen: View {
         applyExplicitActionRailFocus(target)
     }
 
-    private func focusProgressFromActionRail() {
-        actionRailActive = true
-        model.userInteracted()
-        focused = .progress
-        DispatchQueue.main.async {
-            guard
-                model.controlsVisible,
-                !showComments,
-                !showAuthor,
-                !showMore
-            else {
-                return
-            }
-            focused = .progress
-        }
-    }
-
     private func handleMenuExit() {
         if showMore {
             closeMorePanel()
@@ -1559,12 +1568,26 @@ struct TVFeedScreen: View {
         }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(420))
-            guard !showAuthor, !sidePanelVisible else { return }
+            guard
+                !showAuthor,
+                !sidePanelVisible,
+                !navigationVisible,
+                !showLogin
+            else {
+                return
+            }
             model.dismissControls()
             focused = .playback
             resetFocus(in: preferredFocusNamespace)
             try? await Task.sleep(for: .milliseconds(500))
-            guard !showAuthor, !sidePanelVisible else { return }
+            guard
+                !showAuthor,
+                !sidePanelVisible,
+                !navigationVisible,
+                !showLogin
+            else {
+                return
+            }
             focused = .playback
             resetFocus(in: preferredFocusNamespace)
         }
@@ -1645,32 +1668,38 @@ struct TVFeedScreen: View {
         }
     }
 
-    private func handleActionRailMove(_ direction: MoveCommandDirection) {
-        let target: TVFocusTarget?
-        if let current = focused, isActionRailTarget(current) {
-            target = current
-        } else {
-            target = lastActionRailTarget
-        }
+    private func handleActionRailMove(
+        from source: TVFocusTarget,
+        direction: MoveCommandDirection
+    ) {
+        let routeDirection: TVMoveDirection
         switch direction {
+        case .up:
+            routeDirection = .up
+        case .down:
+            routeDirection = .down
         case .left:
-            focusProgressFromActionRail()
+            routeDirection = .left
         case .right:
-            pinActionRailFocus(target)
-        case .up where target == .author:
-            focusProgressFromActionRail()
-        case .down where target == .more:
-            focusProgressFromActionRail()
+            pinActionRailFocus(source)
+            return
         default:
-            // Let the native focus engine move exactly one adjacent action.
-            // Re-applying the current target here caused remote presses to
-            // race the explicit focus update and occasionally jump one step
-            // too far (Author -> More when Comments was intended).
-            break
+            pinActionRailFocus(source)
+            return
         }
+
+        guard let target = focusRouter.move(
+            from: source,
+            direction: routeDirection
+        ) else {
+            pinActionRailFocus(source)
+            return
+        }
+        model.userInteracted()
+        applyExplicitFocus(target)
     }
 
-    private func applyExplicitActionRailFocus(_ target: TVFocusTarget) {
+    private func applyExplicitFocus(_ target: TVFocusTarget) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
             guard
                 model.controlsVisible,
@@ -1680,14 +1709,23 @@ struct TVFeedScreen: View {
             else {
                 return
             }
-            actionRailActive = true
-            lastActionRailTarget = target
+            actionRailActive = isActionRailTarget(target)
+            if isActionRailTarget(target) {
+                lastActionRailTarget = target
+            }
             focused = target
         }
     }
 
-    private func pinActionRailFocus(_ target: TVFocusTarget?) {
-        guard let target else { return }
+    private func applyExplicitActionRailFocus(_ target: TVFocusTarget) {
+        guard isActionRailTarget(target) else { return }
+        actionRailActive = true
+        lastActionRailTarget = target
+        model.userInteracted()
+        applyExplicitFocus(target)
+    }
+
+    private func pinActionRailFocus(_ target: TVFocusTarget) {
         actionRailActive = true
         DispatchQueue.main.async {
             guard
@@ -1696,12 +1734,6 @@ struct TVFeedScreen: View {
                 !showAuthor,
                 !showMore
             else {
-                return
-            }
-            if let current = focused,
-               current != .playback,
-               current != .progress,
-               current != target {
                 return
             }
             focused = target

@@ -325,6 +325,8 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(author.waitForExistence(timeout: 3))
         XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
 
+        focusAuthorFromPlaybackControls()
+
         press(.menu)
         pause(0.6)
 
@@ -427,12 +429,7 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         press(.select)
         pause()
-        press(.up)
-        pause()
-        for _ in 0..<3 {
-            press(.down)
-            pause()
-        }
+        focusCommentsFromPlaybackControls()
         press(.select)
         pause()
 
@@ -545,12 +542,7 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         press(.select)
         pause()
-        press(.up)
-        pause()
-        for _ in 0..<3 {
-            press(.down)
-            pause()
-        }
+        focusCommentsFromPlaybackControls()
         press(.select)
         pause()
 
@@ -593,12 +585,7 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         press(.select)
         pause()
-        press(.up)
-        pause()
-        for _ in 0..<3 {
-            press(.down)
-            pause()
-        }
+        focusCommentsFromPlaybackControls()
         press(.select)
         pause()
 
@@ -659,12 +646,7 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         press(.select)
         pause()
-        press(.up)
-        pause()
-        for _ in 0..<3 {
-            press(.down)
-            pause()
-        }
+        focusCommentsFromPlaybackControls()
         press(.select)
         pause()
 
@@ -684,12 +666,7 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         press(.select)
         pause()
-        press(.up)
-        pause()
-        for _ in 0..<3 {
-            press(.down)
-            pause()
-        }
+        focusCommentsFromPlaybackControls()
         press(.select)
         pause()
 
@@ -1945,16 +1922,47 @@ final class DouTVUITests: XCTestCase {
         )
         XCTAssertEqual(title.label, originalTitle)
 
+        let upwardRail = [
+            app.buttons["doutv.action.comments"],
+            app.buttons["doutv.action.collect"],
+            app.buttons["doutv.action.like"],
+            app.buttons["doutv.action.author"]
+        ]
+        for expected in upwardRail {
+            press(.up)
+            pause()
+            XCTAssertTrue(
+                waitUntilFocused(expected, timeout: 3),
+                "Expected \(expected.identifier) while moving up"
+            )
+            XCTAssertEqual(title.label, originalTitle)
+        }
+
+        press(.right)
+        pause()
+        XCTAssertTrue(
+            waitUntilFocused(app.buttons["doutv.action.author"], timeout: 3)
+        )
+
+        let downwardRail = [
+            app.buttons["doutv.action.like"],
+            app.buttons["doutv.action.collect"],
+            app.buttons["doutv.action.comments"],
+            app.buttons["doutv.action.more"]
+        ]
+        for expected in downwardRail {
+            press(.down)
+            pause()
+            XCTAssertTrue(
+                waitUntilFocused(expected, timeout: 3),
+                "Expected \(expected.identifier) while moving down"
+            )
+            XCTAssertEqual(title.label, originalTitle)
+        }
+
         press(.down)
         pause()
         XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
-
-        press(.up)
-        pause()
-        XCTAssertTrue(
-            waitUntilFocused(app.buttons["doutv.action.more"], timeout: 3)
-        )
-        XCTAssertEqual(title.label, originalTitle)
 
         press(.left)
         pause()
@@ -1982,9 +1990,7 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         press(.select)
         pause()
-        press(.up)
-        pause()
-        XCTAssertTrue(app.buttons["doutv.action.author"].hasFocus)
+        focusAuthorFromPlaybackControls()
 
         press(.select)
         pause()
@@ -2106,8 +2112,7 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         press(.select)
         pause()
-        press(.up)
-        pause()
+        focusAuthorFromPlaybackControls()
         press(.select)
         pause()
 
@@ -2856,6 +2861,38 @@ final class DouTVUITests: XCTestCase {
             pause(0.6)
         }
         XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+    }
+
+    @MainActor
+    private func focusCommentsFromPlaybackControls() {
+        let more = app.buttons["doutv.action.more"]
+        let comments = app.buttons["doutv.action.comments"]
+
+        press(.up)
+        pause()
+        XCTAssertTrue(waitUntilFocused(more, timeout: 3))
+
+        press(.up)
+        pause()
+        XCTAssertTrue(waitUntilFocused(comments, timeout: 3))
+    }
+
+    @MainActor
+    private func focusAuthorFromPlaybackControls() {
+        for expected in [
+            app.buttons["doutv.action.more"],
+            app.buttons["doutv.action.comments"],
+            app.buttons["doutv.action.collect"],
+            app.buttons["doutv.action.like"],
+            app.buttons["doutv.action.author"]
+        ] {
+            press(.up)
+            pause()
+            XCTAssertTrue(
+                waitUntilFocused(expected, timeout: 3),
+                "Expected \(expected.identifier) to receive focus"
+            )
+        }
     }
 
     @MainActor

@@ -22,6 +22,22 @@ final class FocusAndFormattingTests: XCTestCase {
             router.move(from: .progress, direction: .up),
             .more
         )
+        XCTAssertEqual(
+            router.move(from: .more, direction: .up),
+            .comments
+        )
+        XCTAssertEqual(
+            router.move(from: .comments, direction: .up),
+            .collect
+        )
+        XCTAssertEqual(
+            router.move(from: .collect, direction: .up),
+            .like
+        )
+        XCTAssertEqual(
+            router.move(from: .like, direction: .up),
+            .author
+        )
         XCTAssertNil(
             router.move(from: .progress, direction: .down)
         )
@@ -30,8 +46,20 @@ final class FocusAndFormattingTests: XCTestCase {
             .like
         )
         XCTAssertEqual(
+            router.move(from: .like, direction: .down),
+            .collect
+        )
+        XCTAssertEqual(
             router.move(from: .collect, direction: .down),
             .comments
+        )
+        XCTAssertEqual(
+            router.move(from: .comments, direction: .down),
+            .more
+        )
+        XCTAssertEqual(
+            router.move(from: .more, direction: .down),
+            .progress
         )
         XCTAssertEqual(
             router.move(from: .like, direction: .left),
