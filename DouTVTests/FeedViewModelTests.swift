@@ -319,6 +319,86 @@ final class FeedViewModelTests: XCTestCase {
             throw XCTSkip("A real persisted Douyin session is required")
         }
 
+        try await verifyAuthenticatedReads(client)
+    }
+
+    @MainActor
+    func testLiveAuthenticatedReadsAfterInteractiveLoginWhenEnabled() async throws {
+        guard
+            ProcessInfo.processInfo.environment["DOUTV_LIVE_TEST"] == "1",
+            ProcessInfo.processInfo.environment[
+                "DOUTV_INTERACTIVE_LOGIN_TEST"
+            ] == "1"
+        else {
+            throw XCTSkip(
+                "Set DOUTV_LIVE_TEST=1 and DOUTV_INTERACTIVE_LOGIN_TEST=1"
+            )
+        }
+
+        let client = DouyinClient()
+        let login = DouyinLoginCoordinator(client: client)
+        await login.start()
+
+        if case .failed(let message) = login.phase {
+            XCTFail("Interactive login failed: \(message)")
+            return
+        }
+
+        let documents = FileManager.default.urls(
+            for: .documentDirectory,
+            in: .userDomainMask
+        )[0]
+        let qrURL = documents.appendingPathComponent("doutv-login-qr.png")
+        let qr = try XCTUnwrap(login.qrImageData)
+        try qr.write(to: qrURL, options: .atomic)
+        print("INTERACTIVE_LOGIN_QR_READY path=\(qrURL.path)")
+
+        let mfaURL = documents.appendingPathComponent("doutv-login-mfa.txt")
+        try? FileManager.default.removeItem(at: mfaURL)
+        let deadline = Date().addingTimeInterval(300)
+        var announcedMFA = false
+        var lastQR = qr
+        while Date() < deadline {
+            if let latestQR = login.qrImageData, latestQR != lastQR {
+                try latestQR.write(to: qrURL, options: .atomic)
+                lastQR = latestQR
+                print("INTERACTIVE_LOGIN_QR_REFRESHED path=\(qrURL.path)")
+            }
+            if login.phase == .done {
+                break
+            }
+            if case .failed(let message) = login.phase {
+                XCTFail("Interactive login failed: \(message)")
+                return
+            }
+            if login.phase == .requiresMFA {
+                if !announcedMFA {
+                    announcedMFA = true
+                    print("INTERACTIVE_LOGIN_MFA_REQUIRED path=\(mfaURL.path)")
+                }
+                if let data = try? Data(contentsOf: mfaURL),
+                   let code = String(data: data, encoding: .utf8)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                   !code.isEmpty {
+                    try? FileManager.default.removeItem(at: mfaURL)
+                    await login.submitMFACode(code)
+                }
+            }
+            try await Task.sleep(for: .seconds(1))
+        }
+
+        guard login.phase == .done, client.isLoggedIn else {
+            XCTFail("Interactive login did not complete before the timeout")
+            return
+        }
+        print("INTERACTIVE_LOGIN_DONE")
+        try await verifyAuthenticatedReads(client)
+    }
+
+    @MainActor
+    private func verifyAuthenticatedReads(
+        _ client: DouyinClient
+    ) async throws {
         let feed = try await timedLiveRead("feed") {
             try await client.fetchFeed()
         }

@@ -31,6 +31,7 @@ The default workflow is change-scoped. A small UI module change must not rebuild
 | Login, comments, settings, About | `scripts/test-tv-scope.sh tv-modal-ui` |
 | Login-specific UI | `scripts/test-tv-scope.sh tv-login-ui` |
 | Safe live read-only API latency grid | `scripts/test-tv-scope.sh mac-api-latency` |
+| Interactive QR login plus authenticated read-only grid | `scripts/test-tv-scope.sh tv-api-latency-auth` |
 | tvOS layered icon dimensions, transparency, and scale | `scripts/test-tv-scope.sh icon-assets` |
 
 Never use `tv-unit` or `all` as an automatic or release-qualification step. Run only named scopes or individual `-only-testing:` cases.
@@ -50,6 +51,8 @@ For visual QA iterations, run the individual affected XCUITest with `xcodebuild 
 - Search and playback UI fixture passes are not real-network proof. For search changes, run at least one non-fixture simulator session and record both the native script status/business code and whether the WebKit fallback returned real content. Also distinguish a genuine empty result from `search_nil_type=verify_check`; only the latter should enter the verification retry/error path.
 
 `mac-api-latency` exercises every safe read endpoint with a real network session, records per-endpoint and per-transport latency, and excludes account-mutating writes. Run it after changing request construction, caching, pagination, bootstrap, or fallback order.
+
+`tv-api-latency-auth` generates a real login QR in the simulator, writes it to the app Documents directory, waits for phone confirmation, then runs the authenticated read-only grid. It also supports writing `doutv-login-mfa.txt` to the same Documents directory when Douyin requests SMS verification. The command never sends account-mutating writes.
 
 The script resolves the first available tvOS simulator automatically. Set `DOUTV_TEST_DESTINATION` to a full `xcodebuild` destination when a particular runtime is required.
 

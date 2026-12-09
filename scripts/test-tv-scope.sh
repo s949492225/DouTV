@@ -235,7 +235,7 @@ case "$scope" in
             -scheme DouTVAuthenticatedTests \
             -configuration Debug \
             -destination "$destination" \
-            -only-testing:DouTVTests/FeedViewModelTests/testLiveAuthenticatedReadEndpointsWhenEnabled \
+            -only-testing:DouTVTests/FeedViewModelTests/testLiveAuthenticatedReadsAfterInteractiveLoginWhenEnabled \
             test
         ;;
     icon-assets)
