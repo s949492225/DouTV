@@ -1961,6 +1961,39 @@ final class DouyinClient: ObservableObject {
         return user.profile(fallbackSecUid: fallbackSecUid)
     }
 
+    nonisolated static func parsePublishedCommentID(
+        _ data: Data
+    ) -> String? {
+        guard
+            let root = try? JSONSerialization.jsonObject(with: data)
+                as? [String: Any]
+        else {
+            return nil
+        }
+        let dataObject = root["data"] as? [String: Any]
+        let candidates = [
+            root["comment"] as? [String: Any],
+            root["comment_info"] as? [String: Any],
+            dataObject?["comment"] as? [String: Any],
+            dataObject?["comment_info"] as? [String: Any]
+        ].compactMap { $0 }
+        for candidate in candidates {
+            guard let raw = candidate["cid"] else { continue }
+            if let value = raw as? String {
+                let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !value.isEmpty, value != "0" {
+                    return value
+                }
+            } else if let value = raw as? NSNumber {
+                let integer = value.int64Value
+                if integer > 0 {
+                    return String(integer)
+                }
+            }
+        }
+        return nil
+    }
+
     func setFollowed(
         uid: String,
         secUid: String,
@@ -2208,37 +2241,72 @@ final class DouyinClient: ObservableObject {
             ],
             referer: DouyinQueryBuilder.host + "/video/" + item.id
         )
-        try validateAction(data: data, status: status)
+        do {
+            try validateAction(data: data, status: status)
+        } catch DouyinClientError.malformedResponse where status == 200 {
+            try await Task.sleep(for: .milliseconds(500))
+            if try await likesLibraryConfirmsState(
+                itemID: item.id,
+                liked: liked
+            ) {
+                return
+            }
+            throw DouyinClientError.malformedResponse
+        }
+    }
+
+    private func likesLibraryConfirmsState(
+        itemID: String,
+        liked: Bool
+    ) async throws -> Bool {
+        var lastError: Error?
+        for attempt in 0..<3 {
+            do {
+                let page = try await fetchLibraryPage(.likes)
+                if page.items.contains(where: { $0.id == itemID }) == liked {
+                    return true
+                }
+            } catch {
+                lastError = error
+            }
+            if attempt < 2 {
+                try await Task.sleep(for: .milliseconds(700))
+            }
+        }
+        if let lastError {
+            throw lastError
+        }
+        return false
     }
 
     func setCollected(_ item: FeedItem, collected: Bool) async throws {
         try requireLogin()
-        let primary = try await signedPostForm(
-            path: "/aweme/v1/web/commit/item/collect/",
-            extra: [
-                ("aweme_id", item.id),
-                ("action", collected ? "1" : "0")
-            ],
-            form: [],
-            referer: DouyinQueryBuilder.host + "/video/" + item.id
-        )
-        do {
-            try validateAction(data: primary.0, status: primary.1)
-            return
-        } catch {
-            guard primary.1 == 200 else { throw error }
+        let params = [
+            ("aweme_id", item.id),
+            ("action", collected ? "1" : "0")
+        ]
+        var lastError: Error?
+        for path in [
+            "/aweme/v1/web/commit/item/collect/",
+            "/aweme/v1/web/aweme/collect/"
+        ] {
+            do {
+                let result = try await signedPostForm(
+                    path: path,
+                    extra: params,
+                    form: [],
+                    referer: DouyinQueryBuilder.host + "/video/" + item.id
+                )
+                try validateActionAllowingEmptyReceipt(
+                    data: result.0,
+                    status: result.1
+                )
+                return
+            } catch {
+                lastError = error
+            }
         }
-
-        let fallback = try await signedPostForm(
-            path: "/aweme/v1/web/aweme/collect/",
-            extra: [
-                ("aweme_id", item.id),
-                ("action", collected ? "1" : "0")
-            ],
-            form: [],
-            referer: DouyinQueryBuilder.host + "/video/" + item.id
-        )
-        try validateAction(data: fallback.0, status: fallback.1)
+        throw lastError ?? DouyinClientError.malformedResponse
     }
 
     func setCommentLiked(
@@ -2247,20 +2315,31 @@ final class DouyinClient: ObservableObject {
         liked: Bool
     ) async throws {
         try requireLogin()
-        let (data, status) = try await signedPostForm(
-            path: "/aweme/v1/web/comment/digg",
-            extra: [
-                ("cid", comment.id),
-                ("aweme_id", item.id),
-                ("digg_type", liked ? "1" : "0"),
-                ("channel_id", "0"),
-                ("app_name", "aweme"),
-                ("item_type", "0")
-            ],
-            form: [],
-            referer: DouyinQueryBuilder.host + "/video/" + item.id
-        )
-        try validateAction(data: data, status: status)
+        let base = [
+            ("cid", comment.id),
+            ("aweme_id", item.id),
+            ("channel_id", "0"),
+            ("app_name", "aweme"),
+            ("item_type", "0")
+        ]
+        let diggTypes = liked ? ["1"] : ["0", "2"]
+        var lastError: Error?
+        for diggType in diggTypes {
+            let params = base + [("digg_type", diggType)]
+            do {
+                let (data, status) = try await signedPostForm(
+                    path: "/aweme/v1/web/comment/digg",
+                    extra: params,
+                    form: params,
+                    referer: DouyinQueryBuilder.host + "/video/" + item.id
+                )
+                try validateAction(data: data, status: status)
+                return
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError ?? DouyinClientError.malformedResponse
     }
 
     func deleteComment(
@@ -2370,7 +2449,19 @@ final class DouyinClient: ObservableObject {
                 : "评论没有获抖音确认"
             throw DouyinClientError.actionDenied(reason)
         }
-        return decoded?.comment?.commentItem
+        if let item = decoded?.comment?.commentItem {
+            return item
+        }
+        guard let id = Self.parsePublishedCommentID(data) else {
+            return nil
+        }
+        return CommentItem(
+            id: id,
+            text: text,
+            name: "我",
+            uid: nil,
+            isDigged: 0
+        )
     }
 
     func publishLiveChat(_ text: String, in room: DouyinLiveRoom) async throws {
@@ -2430,24 +2521,29 @@ final class DouyinClient: ObservableObject {
         }
     }
 
+    func writeWatchHistory(_ item: FeedItem) async throws {
+        try requireLogin()
+        guard let authorID = item.author.uid, !authorID.isEmpty else {
+            throw DouyinClientError.malformedResponse
+        }
+        let (data, status) = try await signedPostForm(
+            path: "/aweme/v1/web/history/write/",
+            extra: [],
+            form: [
+                ("aweme_id", item.id),
+                ("author_id", authorID),
+                ("pre_item_seen", "0"),
+                ("pre_item_id", "")
+            ],
+            referer: DouyinQueryBuilder.host + "/video/" + item.id
+        )
+        try validateAction(data: data, status: status)
+    }
+
     func reportWatch(_ item: FeedItem) async {
         guard sessionCookies.isLoggedIn else { return }
-        guard let authorID = item.author.uid, !authorID.isEmpty else { return }
         do {
-            let (data, status) = try await signedPostForm(
-                path: "/aweme/v1/web/history/write/",
-                extra: [],
-                form: [
-                    ("aweme_id", item.id),
-                    ("author_id", authorID),
-                    ("pre_item_seen", "0"),
-                    ("pre_item_id", "")
-                ],
-                referer: DouyinQueryBuilder.host + "/video/" + item.id
-            )
-            if status == 200 {
-                _ = try? JSONSerialization.jsonObject(with: data)
-            }
+            try await writeWatchHistory(item)
         } catch {
             // History reporting is best-effort and must not interrupt playback.
         }
@@ -2955,7 +3051,7 @@ final class DouyinClient: ObservableObject {
 
     private func requireLogin() throws {
         guard sessionCookies.isLoggedIn else {
-            throw DouyinClientError.actionDenied("请先在抖音登录后再点赞或收藏")
+            throw DouyinClientError.actionDenied("请先在抖音登录")
         }
     }
 
@@ -3030,6 +3126,32 @@ final class DouyinClient: ObservableObject {
                     : "操作没有获抖音确认"
             )
         }
+    }
+
+    private func validateActionAllowingEmptyReceipt(
+        data: Data,
+        status: Int
+    ) throws {
+        guard status == 200 else {
+            throw DouyinClientError.blocked(status)
+        }
+        if data.isEmpty
+            || String(decoding: data, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .isEmpty
+        {
+            return
+        }
+        guard
+            let object = try? JSONSerialization.jsonObject(with: data)
+                as? [String: Any]
+        else {
+            throw DouyinClientError.malformedResponse
+        }
+        guard object["status_code"] != nil else {
+            return
+        }
+        try validateAction(data: data, status: status)
     }
 
     private func identityQueryItems() -> [(String, String)] {
@@ -4474,7 +4596,7 @@ private struct RawCommentImage: Decodable {
     }
 }
 
-private struct FlexID: Decodable {
+struct FlexID: Decodable {
     let value: String?
 
     init(from decoder: Decoder) throws {
@@ -4482,8 +4604,7 @@ private struct FlexID: Decodable {
         if let string = try? container.decode(String.self) {
             value = string.isEmpty || string == "0" ? nil : string
         } else if let integer = try? container.decode(Int64.self),
-                  integer > 0,
-                  integer <= 9_007_199_254_740_991 {
+                  integer > 0 {
             value = String(integer)
         } else {
             value = nil
