@@ -16,6 +16,57 @@ final class FocusAndFormattingTests: XCTestCase {
         }
     }
 
+    func testPlaybackSourcesPreferQualityThenFallBackToDefault() {
+        let item = FeedItem(
+            id: "fallback",
+            desc: "Fallback",
+            width: 1_920,
+            height: 1_080,
+            duration: 30,
+            play: "https://cdn.example/default.m3u8",
+            author: FeedAuthor(name: "Author"),
+            gears: [
+                FeedVideoGear(
+                    resolution: 720,
+                    url: "https://cdn.example/720.m3u8"
+                ),
+                FeedVideoGear(
+                    resolution: 1_080,
+                    url: "https://cdn.example/1080.m3u8"
+                ),
+                FeedVideoGear(
+                    resolution: 1_080,
+                    url: "https://cdn.example/default.m3u8"
+                )
+            ]
+        )
+
+        XCTAssertEqual(
+            item.playbackURLs(maxResolution: 1_080).map(
+                \.absoluteString
+            ),
+            [
+                "https://cdn.example/1080.m3u8",
+                "https://cdn.example/720.m3u8",
+                "https://cdn.example/default.m3u8"
+            ]
+        )
+        XCTAssertEqual(
+            item.playbackURL(maxResolution: 1_080)?.absoluteString,
+            "https://cdn.example/1080.m3u8"
+        )
+        XCTAssertEqual(
+            item.playbackURLs(maxResolution: nil).map(
+                \.absoluteString
+            ),
+            [
+                "https://cdn.example/default.m3u8",
+                "https://cdn.example/1080.m3u8",
+                "https://cdn.example/720.m3u8"
+            ]
+        )
+    }
+
     func testProgressAndActionRailFormAClosedFocusLoop() {
         let router = FocusRouter()
         XCTAssertEqual(

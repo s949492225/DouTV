@@ -1163,3 +1163,140 @@ Bright-video sidebar labels included:
   `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.46-audit/latest-run.png`
 - The file is `1920×1080`, scale factor 1, top-left origin, with no crop.
 
+## 2026-12-10 · v0.2.47 avatar, tab-focus, and playback stability
+
+### Goal and completion state
+
+- Goal: remove persistent author-avatar flicker, remove the content-library
+  tab border obstruction, switch content-library tabs immediately on focus
+  without requiring Select, recover standalone playback when a source does
+  not start, and prevent a one-frame video stretch during source changes.
+- Implementation and focused verification are complete in this note. Release
+  merge, push, and tag publication are recorded separately once completed.
+
+### OCR confirmed in the final profile capture
+
+```text
+DouTV 测试账号
+用于验证账号库、消息和收藏专题
+3.6万 获赞
+96 关注
+1280 粉丝
+42 作品
+退出登录
+内容库
+作品
+私密作品
+喜欢
+收藏
+观看历史
+稍后再看
+喜欢
+12 条
+沿着海岸线开一整天，
+每一帧都值得停下来。
+@山海之间
+深夜食堂：一碗热气腾腾的番茄牛腩面。
+@厨房日记
+用最简单的节奏，记录今天的工作室。
+@日常留声
+在城市的夜色里慢下来，看看晚风经过…
+@城市漫游
+```
+
+### OCR confirmed in the final playback capture
+
+```text
+这个镜头太舒服了
+@城市漫游
+在城市的夜色里慢下来，看看晚风经过的地方。
+DouTV · 原声
+12.8万
+8600
+1240
+更多
+```
+
+The top-center sentence is source-video content, not app-owned chrome.
+
+### Confirmed visual facts
+
+- The `喜欢` tab owns focus and is selected without a Select press. Its underline,
+  the shelf title `喜欢`, and the displayed `喜欢` library content update
+  together.
+- The focused-tab border is a complete inset rounded rectangle. It is drawn on
+  a stable, unscaled container; only the inner label scales by 1.02. The border
+  is no longer part of the scaled layer that could be clipped or occluded.
+- The tab row has 12 pt vertical focus clearance above and below. The focused
+  tab remains above adjacent controls in z-order.
+- The playback author avatar remains in the loaded state while the author
+  button owns focus. A focused UI test sampled the avatar region across 12
+  screenshots at 50 ms intervals and found identical pixel data.
+- The screenshot background is intentionally soft and content-derived. No
+  text is rendered under the hard page edge or outside the 34 pt continuous
+  rounded glass surface.
+
+### Measurements and coordinate origin
+
+- Both retained captures are simulator-native `1920×1080`, scale factor 1,
+  top-left origin, with no crop or resize.
+- The profile glass surface is confirmed by the focused UI test at
+  `x=60..1860`, `y=60..1020`, including the canonical 60 pt screen clearance.
+- The tab focus row is visually estimated at approximately
+  `x=96..800`, `y=408..462`. This is a screenshot estimate, not an accessibility
+  frame logged by XCTest.
+- The focused `喜欢` border is visually estimated at approximately
+  `x=333..383`, `y=409..461`. The exact border expands slightly beyond the text
+  frame because of its 3 pt stroke and shadow.
+- The playback author avatar is visually centered near `(1827, 394)` with a
+  visible diameter of about 64 pt. The automated flicker check operated on the
+  author button's XCUITest frame directly and did not require a hand-entered
+  coordinate.
+
+### Local images
+
+- Final focused `喜欢` tab:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.47-audit/profile-library-likes-focus.png`
+- Final focused playback author avatar:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.47-audit/playback-author-avatar-focus.png`
+- Original exported tab screenshot:
+  `/tmp/doutv-v0.2.47-focusselect.XyW1ju/export/C2EAF690-A705-442A-ADD4-98EC0103FE9B.png`
+- Original exported avatar screenshot:
+  `/tmp/doutv-v0.2.47-focusselect.XyW1ju/export/C9B5F09B-285D-4893-959E-A1E0842E6F92.png`
+- Final focused UI result:
+  `/tmp/doutv-v0.2.47-final3.q6KS75/results.xcresult`
+- Latest single profile/avatar result:
+  `/tmp/doutv-v0.2.47-focusselect.XyW1ju/results.xcresult`
+
+### Decisions and remaining uncertainty
+
+- Focus-driven selection is intentional. Content-library tabs follow the
+  search-scope behavior and do not expose a separate “focused but not selected”
+  state.
+- The tab border stays stable while the label gets a restrained scale. This
+  deliberately trades away scaling of the focus frame in exchange for a border
+  that cannot be clipped by scroll or neighboring content.
+- The avatar flicker check uses the deterministic fixture and exact pixel
+  comparison. The same shared image component is used by sidebar, profile,
+  author, comment, search, live, and playback surfaces.
+- Standalone playback fallback and the 10-second timeout are covered by Core
+  source-order tests, player-layer tests, and retry UI coverage. A real-network
+  failing CDN response was not induced in this visual pass; physical Apple TV
+  playback remains the final environmental check.
+- Video deformation is guarded in both SwiftUI and Core Animation transactions.
+  The fixture has no decodable moving frame, so the retained visual captures do
+  not prove temporal motion; `testPlayerSurfaceAppliesFitGravityWithoutImplicitAnimation`
+  proves the player layer contains no implicit animation after a player swap.
+
+### Relocation
+
+- Reopen the absolute PNG paths above directly.
+- Regenerate the profile/tab capture by running
+  `xcodebuild ... -only-testing:DouTVUITests/DouTVUITests/testProfileLibraryTabFocusClearanceAndPlaybackAvatarStability`
+  and exporting attachments from the produced `.xcresult`.
+- The test launches with `DOUTV_UI_FIXTURE=1`,
+  `DOUTV_UI_AUTHENTICATED=1`, and `DOUTV_UI_START_SECTION=profile`, then
+  focuses `喜欢` and the playback author button.
+- Continue from this textual note rather than depending on the raw images. No
+  Base64 or image binaries are stored in this Markdown file.
+

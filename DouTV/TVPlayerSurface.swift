@@ -37,22 +37,24 @@ final class PlayerLayerView: UIView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
 
+        playerLayer.removeAllAnimations()
         if playerLayer.player !== player {
             playerLayer.removeAnimation(forKey: "contents")
             playerLayer.player = player
         }
-        if playerLayer.videoGravity != videoGravity {
-            playerLayer.removeAnimation(forKey: "videoGravity")
-            playerLayer.videoGravity = videoGravity
-        }
+        playerLayer.removeAnimation(forKey: "videoGravity")
+        playerLayer.videoGravity = videoGravity
         playerLayer.frame = bounds
+        playerLayer.removeAllAnimations()
     }
 
     override func layoutSubviews() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         super.layoutSubviews()
+        playerLayer.removeAllAnimations()
         playerLayer.frame = bounds
+        playerLayer.removeAllAnimations()
         CATransaction.commit()
     }
 }

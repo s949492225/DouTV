@@ -42,6 +42,8 @@ final class PlaybackController: ObservableObject {
     private var loadedLiveRoom: DouyinLiveRoom?
     private var liveFallbackURLs: [URL] = []
     private var liveStartupTask: Task<Void, Never>?
+    private var videoFallbackURLs: [URL] = []
+    private var videoStartupTask: Task<Void, Never>?
     private var preparedPlayers: [String: PreparedPlayback] = [:]
     private var preferredPreparedSources: [PlaybackSource] = []
     private var memoryWarningCancellable: AnyCancellable?
@@ -96,6 +98,7 @@ final class PlaybackController: ObservableObject {
 
     isolated deinit {
         liveStartupTask?.cancel()
+        videoStartupTask?.cancel()
         clearPreparedPlayers()
         if let activeTimeObserver {
             player.removeTimeObserver(activeTimeObserver)
@@ -113,12 +116,16 @@ final class PlaybackController: ObservableObject {
         autoplay: Bool = true,
         upcoming: PlaybackSource? = nil,
         upcomingSources: [PlaybackSource] = [],
+        fallbackPlaybackURLs: [URL] = [],
         reusePreparedItem: Bool = false,
         restartPreparedItem: Bool = false
     ) {
         liveStartupTask?.cancel()
         liveStartupTask = nil
+        videoStartupTask?.cancel()
+        videoStartupTask = nil
         liveFallbackURLs = []
+        videoFallbackURLs = []
         let outgoingVideo = currentVideoItem()
         detachActivePlayerObservers()
         player.pause()
@@ -148,6 +155,9 @@ final class PlaybackController: ObservableObject {
             return
         }
         let source = PlaybackSource(itemID: item.id, url: url)
+        videoFallbackURLs = fallbackPlaybackURLs.filter {
+            $0 != source.url
+        }
         if url.host == "example.invalid" {
             replaceActivePlayer(with: AVPlayer())
             isPlaying = autoplay
@@ -178,6 +188,7 @@ final class PlaybackController: ObservableObject {
         replaceActivePlayer(with: activePlayer)
         observeStatus(of: activePlayer)
         installEndObserver(for: activePlayer)
+        armVideoStartupTimeout()
         var prefetchedSources = upcomingSources
         if let upcoming,
            !prefetchedSources.contains(where: { $0.itemID == upcoming.itemID }) {
@@ -583,7 +594,10 @@ final class PlaybackController: ObservableObject {
     func loadLive(_ room: DouyinLiveRoom, autoplay: Bool = true) {
         liveStartupTask?.cancel()
         liveStartupTask = nil
+        videoStartupTask?.cancel()
+        videoStartupTask = nil
         liveFallbackURLs = []
+        videoFallbackURLs = []
         clearPreparedPlayers()
         detachActivePlayerObservers()
         player.pause()
@@ -707,6 +721,70 @@ final class PlaybackController: ObservableObject {
         return true
     }
 
+    private func startVideoSource(_ url: URL, autoplay: Bool) {
+        videoStartupTask?.cancel()
+        videoStartupTask = nil
+        loadedPlaybackURL = url
+        playbackError = nil
+        hasReadyMedia = false
+        isBuffering = true
+        currentTime = 0
+        let nextPlayer = makeVideoPlayer(
+            source: PlaybackSource(
+                itemID: loadedItemID ?? "",
+                url: url
+            ),
+            preferredForwardBufferDuration: 0,
+            muted: false
+        )
+        replaceActivePlayer(with: nextPlayer)
+        observeStatus(of: nextPlayer)
+        installEndObserver(for: nextPlayer)
+        if autoplay {
+            nextPlayer.play()
+            isPlaying = true
+        }
+        armVideoStartupTimeout()
+    }
+
+    @discardableResult
+    private func playNextVideoFallback() -> Bool {
+        guard !videoFallbackURLs.isEmpty else { return false }
+        let next = videoFallbackURLs.removeFirst()
+        startVideoSource(next, autoplay: true)
+        return true
+    }
+
+    private func armVideoStartupTimeout() {
+        videoStartupTask?.cancel()
+        guard
+            loadedLiveRoom == nil,
+            player.currentItem?.status != .readyToPlay
+        else {
+            return
+        }
+        let expectedPlayer = player
+        videoStartupTask = Task { [weak self, weak expectedPlayer] in
+            try? await Task.sleep(for: .seconds(10))
+            guard
+                !Task.isCancelled,
+                let self,
+                let expectedPlayer,
+                self.player === expectedPlayer,
+                self.loadedLiveRoom == nil,
+                !self.hasReadyMedia,
+                self.playbackError == nil
+            else {
+                return
+            }
+            if self.playNextVideoFallback() {
+                return
+            }
+            self.isBuffering = false
+            self.playbackError = "视频加载超时，请重试"
+        }
+    }
+
     func togglePlayback() {
         guard player.currentItem != nil else {
             isPlaying.toggle()
@@ -753,7 +831,14 @@ final class PlaybackController: ObservableObject {
 
     func retryCurrent() {
         if let loadedFeedItem {
-            load(loadedFeedItem, playbackURL: loadedPlaybackURL)
+            let urls = loadedFeedItem.playbackURLs(
+                maxResolution: nil
+            )
+            load(
+                loadedFeedItem,
+                playbackURL: urls.first ?? loadedPlaybackURL,
+                fallbackPlaybackURLs: Array(urls.dropFirst())
+            )
         } else if let loadedLiveRoom {
             loadLive(loadedLiveRoom)
         }
@@ -794,12 +879,15 @@ final class PlaybackController: ObservableObject {
                             self.isBuffering = false
                             self.playbackError = "直播线路暂时无法播放，请重试"
                         }
-                    } else {
+                    } else if !self.playNextVideoFallback() {
+                        self.isBuffering = false
                         self.playbackError = item.error?.localizedDescription ?? "视频加载失败"
                     }
                 } else if item.status == .readyToPlay {
                     self.liveStartupTask?.cancel()
                     self.liveStartupTask = nil
+                    self.videoStartupTask?.cancel()
+                    self.videoStartupTask = nil
                     self.hasReadyMedia = true
                     self.playbackError = nil
                     if item.preferredForwardBufferDuration != 12 {

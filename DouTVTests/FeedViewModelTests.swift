@@ -1520,14 +1520,24 @@ final class FeedViewModelTests: XCTestCase {
     @MainActor
     func testPlayerSurfaceAppliesFitGravityWithoutImplicitAnimation() {
         let view = PlayerLayerView()
+        view.frame = CGRect(x: 0, y: 0, width: 640, height: 360)
         let player = AVPlayer()
 
         view.update(player: player, videoGravity: .resizeAspect)
 
         XCTAssertTrue(view.playerLayer.player === player)
         XCTAssertEqual(view.playerLayer.videoGravity, .resizeAspect)
+        XCTAssertEqual(view.playerLayer.frame, view.bounds)
         XCTAssertNil(view.playerLayer.animation(forKey: "contents"))
         XCTAssertNil(view.playerLayer.animation(forKey: "videoGravity"))
+
+        let nextPlayer = AVPlayer()
+        view.update(player: nextPlayer, videoGravity: .resizeAspect)
+
+        XCTAssertTrue(view.playerLayer.player === nextPlayer)
+        XCTAssertEqual(view.playerLayer.videoGravity, .resizeAspect)
+        XCTAssertEqual(view.playerLayer.frame, view.bounds)
+        XCTAssertEqual(view.playerLayer.animationKeys() ?? [], [])
     }
 
     @MainActor

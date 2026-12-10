@@ -347,14 +347,46 @@ public struct FeedItem: Codable, Equatable, Identifiable, Sendable {
     }
 
     public func playbackURL(maxResolution: Int?) -> URL? {
-        guard let maxResolution, let gears, !gears.isEmpty else {
-            return playbackURL
+        playbackURLs(maxResolution: maxResolution).first
+    }
+
+    /// Returns all distinct playback sources in preference order. If the
+    /// preferred quality or its signed URL fails, the player can advance to
+    /// the remaining gear URLs and finally the item's default play address
+    /// instead of leaving a blank standalone playback page.
+    public func playbackURLs(maxResolution: Int?) -> [URL] {
+        var ordered: [URL] = []
+        var seen = Set<String>()
+
+        func append(_ rawURL: String?) {
+            guard
+                let rawURL,
+                let url = URL(string: rawURL),
+                seen.insert(url.absoluteString).inserted
+            else {
+                return
+            }
+            ordered.append(url)
         }
-        let candidates = gears
-            .filter { $0.resolution > 0 && $0.resolution <= maxResolution }
-            .sorted { $0.resolution > $1.resolution }
-        return candidates.first.flatMap { URL(string: $0.url) }
-            ?? playbackURL
+
+        if let maxResolution, let gears, !gears.isEmpty {
+            for gear in gears
+            .filter({ $0.resolution > 0 && $0.resolution <= maxResolution })
+            .sorted(by: { $0.resolution > $1.resolution }) {
+                guard gear.url != play else { continue }
+                append(gear.url)
+            }
+            append(play)
+        } else {
+            append(play)
+            for gear in (gears ?? [])
+            .filter({ $0.resolution > 0 })
+            .sorted(by: { $0.resolution > $1.resolution }) {
+                guard gear.url != play else { continue }
+                append(gear.url)
+            }
+        }
+        return ordered
     }
 
 }
