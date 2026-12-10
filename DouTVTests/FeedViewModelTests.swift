@@ -1,3 +1,5 @@
+import AVFoundation
+import Combine
 import DouTVCore
 import UIKit
 import XCTest
@@ -1399,6 +1401,50 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertTrue(model.progressVisible)
         model.togglePlayback()
         XCTAssertTrue(model.progressVisible)
+    }
+
+    @MainActor
+    func testProgressAutoHideRestartsWhenPlaybackResumes() async {
+        let model = FeedViewModel(
+            usesFixture: true,
+            progressAutoHideDelay: .milliseconds(80)
+        )
+        await model.start()
+        var cancellables = Set<AnyCancellable>()
+        let autoHide = expectation(description: "progress auto-hide")
+        model.$progressAutoHideRequest
+            .dropFirst()
+            .filter { $0 > 0 }
+            .prefix(1)
+            .sink { _ in autoHide.fulfill() }
+            .store(in: &cancellables)
+
+        model.playback.setRate(1)
+        model.showPlayerProgress()
+        XCTAssertTrue(model.progressVisible)
+
+        model.playback.setRate(0)
+        try? await Task.sleep(for: .milliseconds(160))
+        XCTAssertEqual(model.progressAutoHideRequest, 0)
+        XCTAssertTrue(model.progressVisible)
+
+        model.playback.setRate(1)
+        await fulfillment(of: [autoHide], timeout: 2)
+        XCTAssertEqual(model.progressAutoHideRequest, 1)
+        XCTAssertTrue(model.progressVisible)
+    }
+
+    @MainActor
+    func testPlayerSurfaceAppliesFitGravityWithoutImplicitAnimation() {
+        let view = PlayerLayerView()
+        let player = AVPlayer()
+
+        view.update(player: player, videoGravity: .resizeAspect)
+
+        XCTAssertTrue(view.playerLayer.player === player)
+        XCTAssertEqual(view.playerLayer.videoGravity, .resizeAspect)
+        XCTAssertNil(view.playerLayer.animation(forKey: "contents"))
+        XCTAssertNil(view.playerLayer.animation(forKey: "videoGravity"))
     }
 
     @MainActor

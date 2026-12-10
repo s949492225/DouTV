@@ -1975,6 +1975,52 @@ final class DouTVUITests: XCTestCase {
             hiddenTitleY - 40,
             "Persistent metadata should reclaim the progress area"
         )
+
+        press(.menu)
+        XCTAssertTrue(progress.waitForNonExistence(timeout: 3))
+        pause(0.35)
+        XCTAssertEqual(
+            title.frame.minY,
+            hiddenTitleY,
+            accuracy: 3,
+            "Hidden progress must return metadata to its lower layout anchor"
+        )
+
+        press(.select)
+        XCTAssertTrue(progress.waitForExistence(timeout: 3))
+        XCTAssertLessThan(
+            title.frame.minY,
+            hiddenTitleY - 40,
+            "Revealed progress must raise the same metadata container"
+        )
+        XCTAssertTrue(progress.waitForNonExistence(timeout: 8))
+        pause(0.35)
+        XCTAssertEqual(
+            title.frame.minY,
+            hiddenTitleY,
+            accuracy: 3,
+            "Auto-hidden progress must return metadata to its lower anchor"
+        )
+
+        let switchedTitle = XCTNSPredicateExpectation(
+            predicate: NSPredicate(
+                format: "label != %@",
+                originalTitle
+            ),
+            object: title
+        )
+        press(.down)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [switchedTitle], timeout: 3),
+            .completed
+        )
+        XCTAssertFalse(progress.exists)
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+        XCTAssertGreaterThanOrEqual(
+            playback.frame.height,
+            app.frame.height - 2
+        )
+        attach("video-switched-full-frame")
     }
 
     @MainActor

@@ -114,6 +114,23 @@ public enum ShortCompletionAction: Equatable, Sendable {
     case advanceToNext
 }
 
+public enum ShortsVideoPresentation: Equatable, Sendable {
+    case fitCompleteFrame
+    case fillAuthorBackdrop
+
+    public var preservesCompleteFrame: Bool {
+        self == .fitCompleteFrame
+    }
+}
+
+public enum ShortsVideoPresentationPolicy {
+    public static func presentation(
+        authorDetailVisible: Bool
+    ) -> ShortsVideoPresentation {
+        authorDetailVisible ? .fillAuthorBackdrop : .fitCompleteFrame
+    }
+}
+
 public enum ShortCompletionPolicy {
     public static func action(autoAdvanceEnabled: Bool) -> ShortCompletionAction {
         autoAdvanceEnabled ? .advanceToNext : .replayCurrent

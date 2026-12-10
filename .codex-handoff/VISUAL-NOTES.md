@@ -507,3 +507,170 @@ Playback More panel:
 - Regenerate attachments with `xcrun xcresulttool export attachments --path <result.xcresult> --output-path <directory> --filter '*.png'`.
 - To recreate the Reduce Transparency state, run `xcrun simctl spawn 14771020-0E6A-4277-AF5E-BC6AB0E154B6 defaults write com.apple.Accessibility ReduceTransparency -bool true`, reboot the simulator, run the sidebar/More cases, then restore the preference to `false`.
 
+## 2026-12-10 - v0.2.43 real-network simulator run
+
+### Task goal and completion state
+
+- Goal: launch the published v0.2.43 simulator build with the real network, exercise the primary short-video controls through Device Hub, and visually inspect the result.
+- Completion state: run completed and a real regression was observed. The production feed loaded and most focus transitions worked, but the five-second progress auto-hide did not fire during real HLS playback.
+
+### OCR confirmed from the real-network run
+
+Real feed:
+
+```text
+@飓多多StormCrew
+黑夜版 100 人躲猫猫！奖金 10 万元！#影视飓风 #躲猫猫 #团建 #搞笑 #抖音精选app #谁超能演我
+♪ @飓多多StormCrew创作的原声
+132 万
+10.0 万
+10.7 万
+更多
+```
+
+After Select:
+
+```text
+@飓多多StormCrew
+黑夜版 100 人躲猫猫！奖金 10 万元！#影视飓风 #躲猫猫 #团建 #搞笑 #抖音精选app #谁超能演我
+♪ @飓多多StormCrew创作的原声
+播放中 0:12
+24:13
+```
+
+After Menu from the progress layer:
+
+```text
+上下键切换视频
+```
+
+After Play/Pause:
+
+```text
+已暂停 2:07
+24:13
+```
+
+### Interaction results
+
+- Real recommendation content loaded without a fixture after “正在连接抖音”.
+- Select on video revealed the progress track, focused the track, moved metadata upward, and did not pause playback.
+- Menu from progress hid progress, restored video focus, and displayed the “上下键切换视频” hint.
+- Video Left focused the 60 pt leading navigation button. Menu from that button returned focus to video instead of opening the sidebar.
+- Play/Pause toggled playback globally while progress remained visible; the status changed from “播放中” to “已暂停”.
+- **Failure:** with real HLS playback and progress focused, waiting more than 7 seconds and then more than 12 seconds did not hide the progress layer. The status row still reported “播放中”, so this is not the correct paused-state behavior.
+- After a second Menu attempt from video, the tvOS Home screen appeared and the Device Hub window closed. Physical-remote Menu leakage is therefore **uncertain**, because the capture host lost its window at the same moment; this needs a physical-remote or clean XCTest confirmation.
+
+### Likely cause to investigate
+
+- **Inference, not confirmed:** `scheduleProgressAutoHide()` checks `playback.isPlaying` once when the five-second task reaches its deadline. Real HLS playback can briefly publish `isPlaying == false` during a buffering/wait transition even though the status is playing before and after. If that single check fails, the task returns without rescheduling when playback resumes.
+- A robust fix would reschedule the remaining auto-hide timer whenever real playback transitions back to playing while progress is visible, and add a real-network or injectable transient-buffering unit/UI case.
+
+### Local screenshots
+
+- Real feed baseline: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.43-real-run/real-feed.png`
+- tvOS Home after the second Menu/Device Hub loss: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.43-real-run/current.png`
+- Both are 1920 x 1080 PNG captures with top-left origin, scale factor 1, and no crop.
+
+### Decisions and remaining work
+
+- No code or release was changed by this manual run.
+- The observed auto-hide failure means v0.2.43 should not be considered fully accepted for real-network short-video inactivity behavior.
+- Next step: patch the timer restart behavior, add a focused regression for transient `isPlaying` changes, merge/push, and create the next patch release. Physical-remote verification should also repeat the two-Menu path.
+
+### How to relocate or regenerate
+
+- Reopen the two absolute screenshot paths above.
+- Reinstall the simulator build with `xcrun simctl install 14771020-0E6A-4277-AF5E-BC6AB0E154B6 /tmp/DouTV-v0.2.43-testbuild/Build/Products/Debug-appletvsimulator/DouTV.app`.
+- Launch with `xcrun simctl launch --terminate-running-process 14771020-0E6A-4277-AF5E-BC6AB0E154B6 app.doutv.client`.
+- Reopen Device Hub, press Select, then leave the app untouched for 5–7 seconds and inspect the framebuffer.
+
+## 2026-12-10 - v0.2.44 playback layout and full-frame real-network verification
+
+### Task goal and completion state
+
+- Goal: verify the final v0.2.44 real-network playback behavior after correcting metadata fallback, video handoff, and cropping.
+- Completion state: complete. The final build loaded real Douyin recommendation content, preserved the full portrait frame, switched between different source aspect ratios without a visible deformation, auto-hid progress after the five-second inactivity window, and returned metadata to the lower layout anchor.
+
+### OCR confirmed from the final real-network screenshots
+
+Portrait short with progress visible:
+
+```text
+@河里游鱼
+直接下一个🤣 哈哈哈哈哈，圣女也是无奈了，直接下一个哈哈哈哈，现场
+超级搞笑，特别好玩。
+不过打竹竿互动游戏真的太难了，到底谁能通关啊。...
+♪ 西瓜视频创作的原声
+4.7万
+2796
+23
+更多
+播放中 0:17
+0:22
+```
+
+The same portrait short after auto-hide:
+
+```text
+@河里游鱼
+直接下一个🤣 哈哈哈哈哈，圣女也是无奈了，直接下一个哈哈哈哈，现场
+超级搞笑，特别好玩。
+不过打竹竿互动游戏真的太难了，到底谁能通关啊。...
+♪ 西瓜视频创作的原声
+4.7万
+2796
+23
+更多
+```
+
+Earlier final-build landscape real-network sample:
+
+```text
+@小埋来也
+新婚夫妇惨遭杀害！最新国产恐怖游戏《泯灭》demo速通 #steam游戏 #
+国产游戏 #恐怖游戏
+♪ @小埋来也创作的原声
+13.5万
+2.1万
+1844
+更多
+```
+
+### Facts confirmed from the final images and tests
+
+- The final real-network portrait video occupies approximately `x=656..1264`, `y=0..1080`, a 608×1080 active frame and approximately 9:16. The left field is approximately 656 px wide and the right field approximately 656 px wide after its right boundary at x=1264. Both side fields contain the blurred ambient image, not black pillarboxing.
+- The portrait content remains fully visible through adjacent-video handoff and player updates; no edge of the active 9:16 frame is cropped or stretched.
+- The three real-network frames examined are different source compositions: an approximately 3:2 landscape frame and a 9:16 portrait frame. No persistent transform, scale, or aspect-fill transition appears in the final portrait frame.
+- With progress visible, the metadata left edge begins near x=64. Its author line is around y=595 in the final 1080p capture. After auto-hide, the same author line is around y=731, an approximately 136 px/136 pt downward return that matches `TVPlaybackChromeMetrics.metadataProgressLift`.
+- The progress track in the visible-state capture spans the safe horizontal area and the status row reads `播放中 0:17` with duration `0:22`. The hidden-state capture contains no progress track, thumb, status row, time row, or invisible layout spacer.
+- The focused UI test passed in 22.215 seconds. It measured Select-driven upward metadata movement, Menu-driven return to the original lower frame within 3 pt, a second auto-hide return to that same frame within 3 pt, and a full-screen focused player after switching video.
+- Generic tvOS Debug `build-for-testing` and Release builds both passed. `PlayerStateTests` passed 13/13. The two directly affected tvOS unit tests passed.
+- The live real-network auto-hide was also diagnosed with temporary instrumentation during this task: the default delay was `5.0 seconds`, playback remained true, and the UI auto-hide request arrived with video focus. The temporary diagnostics were removed before the final build; the final release screenshots and focused test provide the retained evidence.
+
+### Coordinates, dimensions, and image metadata
+
+- All retained real-network screenshots below are 1920×1080, 8-bit RGBA PNGs, scale factor 1, top-left origin, no crop or resize.
+- The Device Hub control-window copies are 1690×1164 and are diagnostic only; prefer the simulator-native 1920×1080 files.
+- Coordinate measurements above are screenshot pixel coordinates at 1× scale. The active portrait region is full-height and centered. The ambient fields are approximately 656 px each and meet the active frame without a hard black pillar.
+- The metadata movement measurement and the 3 pt UI tolerance are separate: the visual offset token is exactly 136 pt, while the automated geometry permits 3 pt of simulator snapshot rounding.
+
+### Local screenshots and result bundle
+
+- Real-network landscape baseline: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.44-real-run/network-baseline.png`
+- Real-network portrait full frame: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.44-real-run/network-portrait-full-frame.png`
+- Final portrait, progress visible: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.44-real-run/final-real-progress-visible.png`
+- Final portrait, progress auto-hidden and metadata down: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.44-real-run/final-real-progress-hidden.png`
+- Focused progress screenshot: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.44-visuals/focused/6EB7E5C9-9145-444F-ACF3-97F54A6C10B1.png`
+- Focused switched-player screenshot: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.44-visuals/focused/03E169A3-B396-4E30-8DE5-35F94EE127F0.png`
+- Focused attachment manifest: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.44-visuals/focused/manifest.json`
+- Final focused result bundle: `/Users/songlintao/Library/Developer/Xcode/DerivedData/DouTV-favlvbdxsfshakgrulnaaxqwonil/Logs/Test/Test-DouTV-2026.12.10_13-50-45-+0800.xcresult`
+
+### Decisions, remaining uncertainty, and relocation
+
+- Active short-video content uses aspect-fit for every source ratio. Ambient media may fill and crop the side fields, but the active player frame must not.
+- The author-detail browser backdrop remains the sole aspect-fill context because active playback chrome is hidden while that page is present.
+- Verification used the tvOS 27.2 simulator, not a physical Apple TV. Physical-remote handoff smoothness and extreme panel brightness remain manual device checks.
+- To regenerate the real-network pair, install the Debug simulator app, launch `app.doutv.client`, select the video, capture immediately, wait at least seven seconds, and capture again. Do not use a fixture URL because `example.invalid` has no decoded video surface.
+- The same focused result can be regenerated with `xcodebuild -only-testing:DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback test`, then exported with `xcrun xcresulttool export attachments`.
+

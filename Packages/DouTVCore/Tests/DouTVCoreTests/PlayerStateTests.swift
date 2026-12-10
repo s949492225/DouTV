@@ -125,6 +125,21 @@ final class PlayerStateTests: XCTestCase {
         XCTAssertEqual(ShortsProgressTiming.hintSeconds, 1.8)
     }
 
+    func testShortsPlaybackFitsCompleteFrameRegardlessOfOrientation() {
+        let presentation = ShortsVideoPresentationPolicy.presentation(
+            authorDetailVisible: false
+        )
+
+        XCTAssertEqual(presentation, .fitCompleteFrame)
+        XCTAssertTrue(presentation.preservesCompleteFrame)
+        XCTAssertEqual(
+            ShortsVideoPresentationPolicy.presentation(
+                authorDetailVisible: true
+            ),
+            .fillAuthorBackdrop
+        )
+    }
+
     func testShortsRepeatByDefault() {
         XCTAssertEqual(
             ShortCompletionPolicy.action(autoAdvanceEnabled: false),

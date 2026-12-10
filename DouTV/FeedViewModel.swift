@@ -240,6 +240,24 @@ final class FeedViewModel: ObservableObject {
         self.isLoggedIn = client.isLoggedIn
         self.searchHistory = defaults.stringArray(forKey: "doutv.search_history") ?? []
         playback.setMuted(isMuted)
+        playback.$isPlaying
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] isPlaying in
+                guard
+                    let self,
+                    self.playerState.progressVisible
+                else {
+                    return
+                }
+                if isPlaying {
+                    self.scheduleProgressAutoHide()
+                } else {
+                    self.progressAutoHideTask?.cancel()
+                    self.progressAutoHideTask = nil
+                }
+            }
+            .store(in: &cancellables)
         client.$isLoggedIn
             .receive(on: RunLoop.main)
             .sink { [weak self] value in
