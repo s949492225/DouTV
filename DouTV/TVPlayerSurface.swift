@@ -1,5 +1,6 @@
 import AVFoundation
 import DouTVCore
+import QuartzCore
 import SwiftUI
 import UIKit
 
@@ -10,14 +11,12 @@ struct TVPlayerSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> PlayerLayerView {
         let view = PlayerLayerView()
         view.backgroundColor = .clear
-        view.playerLayer.player = player
-        view.playerLayer.videoGravity = videoGravity
+        view.update(player: player, videoGravity: videoGravity)
         return view
     }
 
     func updateUIView(_ view: PlayerLayerView, context: Context) {
-        view.playerLayer.player = player
-        view.playerLayer.videoGravity = videoGravity
+        view.update(player: player, videoGravity: videoGravity)
     }
 }
 
@@ -28,6 +27,33 @@ final class PlayerLayerView: UIView {
 
     var playerLayer: AVPlayerLayer {
         layer as! AVPlayerLayer
+    }
+
+    func update(
+        player: AVPlayer,
+        videoGravity: AVLayerVideoGravity
+    ) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        if playerLayer.player !== player {
+            playerLayer.removeAnimation(forKey: "contents")
+            playerLayer.player = player
+        }
+        if playerLayer.videoGravity != videoGravity {
+            playerLayer.removeAnimation(forKey: "videoGravity")
+            playerLayer.videoGravity = videoGravity
+        }
+        playerLayer.frame = bounds
+    }
+
+    override func layoutSubviews() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        super.layoutSubviews()
+        playerLayer.frame = bounds
+        CATransaction.commit()
     }
 }
 

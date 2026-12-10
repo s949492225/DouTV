@@ -42,6 +42,7 @@ struct TVFeedScreen: View {
     let onOpenRecommendations: () -> Void
     let onExitRoot: (() -> Void)?
     @Environment(\.resetFocus) private var resetFocus
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: TVFocusTarget?
     @FocusState private var channelActionFocused: Bool
     @State private var lastActionRailTarget: TVFocusTarget?
@@ -164,6 +165,12 @@ struct TVFeedScreen: View {
             if !showAuthor {
                 playbackScrim
                 transientFeedContent
+                    .animation(
+                        reduceMotion
+                            ? nil
+                            : .easeOut(duration: 0.16),
+                        value: model.current?.id
+                    )
             }
         }
         .focusSection()
@@ -444,8 +451,6 @@ struct TVFeedScreen: View {
 
     private var feedShell: some View {
         feedRoot
-        .animation(.easeInOut(duration: 0.2), value: model.progressVisible)
-        .animation(.easeOut(duration: 0.16), value: model.current?.id)
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .defaultFocus($focused, .playback)
     }
@@ -640,11 +645,14 @@ struct TVFeedScreen: View {
     }
 
     private var videoGravity: AVLayerVideoGravity {
-        guard let current = model.current else { return .resizeAspect }
-        if showAuthor {
+        switch ShortsVideoPresentationPolicy.presentation(
+            authorDetailVisible: showAuthor
+        ) {
+        case .fitCompleteFrame:
+            return .resizeAspect
+        case .fillAuthorBackdrop:
             return .resizeAspectFill
         }
-        return current.width >= current.height ? .resizeAspectFill : .resizeAspect
     }
 
     @ViewBuilder
@@ -673,11 +681,18 @@ struct TVFeedScreen: View {
                         )
                         .padding(
                             .bottom,
-                            model.progressVisible
-                                ? TVPlaybackChromeMetrics
-                                    .metadataBottomWithProgress
-                                : TVPlaybackChromeMetrics
-                                    .metadataBottomWithoutProgress
+                            TVPlaybackChromeMetrics.metadataBottom
+                        )
+                        .offset(
+                            y: model.progressVisible
+                                ? -TVPlaybackChromeMetrics.metadataProgressLift
+                                : 0
+                        )
+                        .animation(
+                            reduceMotion
+                                ? nil
+                                : .easeInOut(duration: 0.2),
+                            value: model.progressVisible
                         )
                     }
 
@@ -2152,8 +2167,8 @@ struct TVFeedScreen: View {
 }
 
 private enum TVPlaybackChromeMetrics {
-    static let metadataBottomWithoutProgress: CGFloat = 60
-    static let metadataBottomWithProgress: CGFloat = 196
+    static let metadataBottom: CGFloat = 60
+    static let metadataProgressLift: CGFloat = 136
 }
 
 private enum TVProgressChromeMetrics {

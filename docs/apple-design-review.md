@@ -50,7 +50,7 @@ Source videos can contain their own white caption cards or embedded phone UI. Th
 
 Search has moved to top-level sidebar navigation. Playback settings now sit in a dedicated first-level utility entry after the content modes because rate, seeking, mute, loop, and refresh are used during viewing; they are separated from content navigation and never appear in the video action rail. The persistent video action rail is ordered as Author, Like, Collect, Comment, and More; the rail avatar has no visible name, and selecting it opens an author detail panel.
 
-The active playback composition now follows the Douyin web page: a persistent bottom information band and an unframed lightweight vertical interaction rail at the trailing edge, with a Select-revealed bottom transport/progress strip. The title block has no rectangular background; directional shadow preserves legibility over changing video frames. The transparent playback Button uses a custom no-background `ButtonStyle` with the focus effect disabled on its content, verified against tvOS 27 screenshots. Landscape media uses aspect-fill for edge-to-edge presentation; portrait media keeps its aspect ratio with an ambient background.
+The active playback composition now follows the Douyin web page: a persistent bottom information band and an unframed lightweight vertical interaction rail at the trailing edge, with a Select-revealed bottom transport/progress strip. The title block has no rectangular background; directional shadow preserves legibility over changing video frames. The transparent playback Button uses a custom no-background `ButtonStyle` with the focus effect disabled on its content, verified against tvOS 27 screenshots. Active media always preserves its original frame with aspect-fit; portrait, 16:9 and ultrawide content use the ambient field only in unused edges. Only the author-detail browsing backdrop may fill and crop because the active playback chrome is fully covered.
 
 ### High: playback needed an immersive, full-screen context
 
@@ -203,6 +203,14 @@ The reference app keeps application settings, the current-video action menu, mes
 **Applied:** Settings and About are standalone full-screen pages. Current-video controls, refresh, watch later, and not-interested now open from the right action rail’s More entry in a 560 pt trailing panel; sharing is intentionally omitted. Messages is a top-level destination. My follows the reference structure with left-aligned “获赞、关注、粉丝、作品,” six content-library tabs, and a responsive six-column grid. Search uses the reference text-tab hierarchy (“综合、视频、用户、直播”), two-column user rows, and portrait live cards. Messages and relationship lists use two TV columns. Comments remain single-column for reading.
 
 The progress track is 8 pt high and 10 pt focused, with 16 pt separation from status/time labels. When hidden, all of those elements leave layout and the persistent metadata falls to the 60 pt bottom-safe position; when visible, the metadata rises to preserve at least 28 pt above the transport module. The focus capsule keeps 12 pt around the track ends and remains visually separate from the status row. Module gaps remain at least 16 pt between controls and 28 pt between independent modules.
+
+### High: video handoff could crop or deform the active frame
+
+`playing-video.md > Best practices` says to always display video at its original aspect ratio, while `motion.md > Best practices` asks feedback motion to be brief, precise and non-distorting. The previous policy chose aspect-fill for landscape/wide content and switched gravity between items; SwiftUI's current-item animation also wrapped the player bridge. This cropped wide edges and could expose stale or implicitly animated layer geometry during handoff.
+
+**Applied:** v0.2.44 makes every active short and author-work video use `resizeAspect`. The ambient derived field, not the video, fills unused screen edges. Only the author-detail browsing backdrop uses aspect-fill, after the active playback chrome and controls are hidden. `PlayerLayerView` applies player/gravity updates inside a disabled Core Animation transaction, and current-item animation is scoped to chrome instead of the player layer. This keeps the visible frame complete and stable while adjacent players are exchanged.
+
+The progress layout uses a fixed 60 pt metadata anchor instead of conditional bottom padding. A reversible 136 pt offset moves metadata up only while progress is visible; hiding progress returns the same container to its exact lower layout position. The timer also restarts if a real HLS buffering transition temporarily publishes a non-playing state, so progress cannot become stranded onscreen.
 
 ## Craft notes
 
