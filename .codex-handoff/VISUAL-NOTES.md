@@ -268,3 +268,89 @@ Home after closing the author panel:
 - Source result bundle for the final screenshots: `/Users/songlintao/Library/Developer/Xcode/DerivedData/DouTV-favlvbdxsfshakgrulnaaxqwonil/Logs/Test/Test-DouTV-2026.12.09_16-33-33-+0800.xcresult`.
 - Regenerate with `xcodebuild -only-testing:DouTVUITests/DouTVUITests/testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage test`, then export attachments with `xcrun xcresulttool export attachments`.
 
+## 2026-12-10 - v0.2.42 author player back, in-page panels, and cached author grid
+
+### Task goal and completion
+
+- Goal: make the author-scoped player visibly a separate page, keep Author/Comments/More panels inside that page, and reopen the author panel at the currently playing work without repeating first-page/content loads.
+- Completion state: complete. The final author playback UI regression passed with the back indicator, in-page author panel, current-work focus, cached repeated presentation, in-page Comments/More, author-only paging, and return to the source author page.
+
+### OCR confirmed from the final screenshots
+
+Author player:
+
+```text
+@城市漫游
+沿着海岸线开一整天，每一帧都值得停下来。
+♪ DouTV · 原声
+8.6万
+8600
+1240
+更多
+播放中 0:00                                       1:12
+```
+
+Author panel opened inside the independent player:
+
+```text
+城市漫游
+上海
+关注
+128万 获赞    128 关注    18.6万 粉丝
+记录城市、海岸与日常光影。
+作品    相关
+在城市的夜色里慢下来，看看晚风经过... 12.8万 赞
+沿着海岸线开一整天，每一帧都值得... 8.6万 赞
+播放中
+深夜食堂：一碗热气腾腾的番茄牛腩面。 3.3万 赞
+用最简单的节奏，记录今天的工作室。 1.3万 赞
+```
+
+Home after returning:
+
+```text
+@城市漫游
+在城市的夜色里慢下来，看看晚风经过的地方。
+♪ DouTV · 原声
+12.8万
+8600
+1240
+更多
+播放中 0:00                                       1:12
+```
+
+### Facts confirmed from images and UI tests
+
+- The independent player has a visible 60 x 60 pt leading back indicator and no leading navigation-menu glyph.
+- The author panel opens over the same independent player; the video remains edge-to-edge behind it.
+- The panel’s current work is in the second grid column of the first row, has the white focus outline, and carries the “播放中” capsule.
+- The author panel keeps the established trailing geometry: approximately 560 pt inner panel width at the right edge with 40 pt screen clearance.
+- The cache starts from the active author playback queue. The debug load-count evidence remained `works:0,profile:1` after the first and repeated author-panel presentations, proving no repeated first-page author request in this flow.
+- Repeated presentation returns to the “作品” mode and restores focus to the current playing work.
+- Comments and More opened while `doutv.author.player` remained present; they did not return to the home page.
+- With panels and visible playback chrome absent, Menu closed `doutv.author.player` and returned to the source author grid.
+
+### Local screenshots
+
+- Author player with back indicator: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.42-author-visuals/E6D22C10-2203-4CE1-BAAB-D2F81E8F81C6.png`
+- Author panel inside the independent player: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.42-author-visuals/04375A57-116F-46ED-BC16-2C7225358B4D.png`
+- Source author panel after dismissal: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.42-author-visuals/2A7CE03B-CB3E-4F2C-86DF-E64699204A95.png`
+- Home after final dismissal: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.42-author-visuals/5E1714EB-08F6-4F9D-BA41-00A3F98EB3AA.png`
+- Attachment manifest: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.42-author-visuals/manifest.json`
+
+### Dimensions, scale, and crops
+
+- All four final screenshots are 1920 x 1080 RGB PNG captures, top-left origin, scale factor 1, no crop.
+- The back indicator is rendered inside the leading safe area; the author panel occupies the trailing side without resizing the video.
+
+### Decisions and remaining uncertainty
+
+- The back indicator is a visual navigation affordance rather than an additional focus-ring target; Menu owns actual dismissal so remote focus remains on video/control content.
+- The independent player is implemented as a page-level full-screen overlay with a page-scoped UI state container. Author-panel views are recreated on each presentation, while the page-scoped cache survives to prevent repeated requests.
+- Verification used the tvOS 27.2 simulator. Physical-remote visual focus collisions and long-session memory behavior remain manual checks.
+
+### How to relocate or regenerate
+
+- Source result bundle: `/Users/songlintao/Library/Developer/Xcode/DerivedData/DouTV-favlvbdxsfshakgrulnaaxqwonil/Logs/Test/Test-DouTV-2026.12.10_10-22-49-+0800.xcresult`.
+- Regenerate with `xcodebuild -only-testing:DouTVUITests/DouTVUITests/testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage test`, then export attachments with `xcrun xcresulttool export attachments`.
+

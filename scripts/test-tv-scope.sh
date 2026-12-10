@@ -112,7 +112,8 @@ case "$scope" in
     tv-author-unit)
         run_tv_tests \
             "DouTVTests/FeedViewModelTests/testFixtureAuthorWorksArePlayableAndUnique" \
-            "DouTVTests/FeedViewModelTests/testAuthorPlaybackRestoresUnderlyingFeed"
+            "DouTVTests/FeedViewModelTests/testAuthorPlaybackRestoresUnderlyingFeed" \
+            "DouTVTests/FeedViewModelTests/testAuthorPanelCacheSeedsCurrentQueueAndPagination"
         ;;
     tv-author-panel-ui)
         run_tv_tests \

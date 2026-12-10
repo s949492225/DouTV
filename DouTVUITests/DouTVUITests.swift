@@ -2288,8 +2288,120 @@ final class DouTVUITests: XCTestCase {
         ))
         attach("author-work-player")
 
+        let backIndicator =
+            authorPlayer.descendants(matching: .any)[
+                "doutv.author.player.back"
+            ]
+        XCTAssertTrue(backIndicator.waitForExistence(timeout: 3))
+        XCTAssertEqual(backIndicator.label, "返回作者详情")
+
         let authorProgress =
             authorPlayer.descendants(matching: .any)["doutv.progress"]
+        if !authorProgress.waitForExistence(timeout: 2) {
+            press(.select)
+            pause(0.5)
+        }
+        XCTAssertTrue(authorProgress.waitForExistence(timeout: 3))
+
+        let playerAuthorPanel =
+            authorPlayer.descendants(matching: .any)["doutv.author.panel"]
+        let playerCurrentWork = authorPlayer.buttons
+            .matching(identifier: "doutv.author.work")
+            .matching(
+                NSPredicate(
+                    format: "label CONTAINS %@",
+                    selectedWorkDescription
+                )
+            )
+            .firstMatch
+        let loadCounts =
+            authorPlayer.descendants(matching: .any)[
+                "doutv.author.load-counts"
+            ]
+        let actionAuthor = authorPlayer.buttons["doutv.action.author"]
+
+        for _ in 0..<5 where !actionAuthor.hasFocus {
+            press(.up)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(actionAuthor, timeout: 3))
+        press(.select)
+        pause(0.8)
+
+        XCTAssertTrue(authorPlayer.exists)
+        XCTAssertTrue(playerAuthorPanel.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(playerCurrentWork, timeout: 5))
+        XCTAssertTrue(playerCurrentWork.label.contains("正在播放"))
+        XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
+        let initialLoadCounts = loadCounts.value as? String
+        XCTAssertEqual(initialLoadCounts, "works:0,profile:1")
+        attach("author-player-author-panel")
+
+        press(.menu)
+        pause(0.5)
+        XCTAssertTrue(authorPlayer.exists)
+        XCTAssertTrue(playerAuthorPanel.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(backIndicator.exists)
+
+        press(.select)
+        pause(0.5)
+        XCTAssertTrue(authorProgress.waitForExistence(timeout: 3))
+        for _ in 0..<5 where !actionAuthor.hasFocus {
+            press(.up)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(actionAuthor, timeout: 3))
+        press(.select)
+        pause(0.8)
+
+        XCTAssertTrue(authorPlayer.exists)
+        XCTAssertTrue(playerAuthorPanel.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(playerCurrentWork, timeout: 5))
+        XCTAssertEqual(loadCounts.value as? String, initialLoadCounts)
+        press(.menu)
+        pause(0.5)
+        XCTAssertTrue(authorPlayer.exists)
+        XCTAssertTrue(playerAuthorPanel.waitForNonExistence(timeout: 3))
+
+        press(.select)
+        pause(0.5)
+        XCTAssertTrue(authorProgress.waitForExistence(timeout: 3))
+        press(.up)
+        press(.up)
+        pause()
+        let playerComments = authorPlayer.buttons["doutv.action.comments"]
+        XCTAssertTrue(waitUntilFocused(playerComments, timeout: 3))
+        press(.select)
+        XCTAssertTrue(
+            authorPlayer.descendants(matching: .any)["doutv.comments.panel"]
+                .waitForExistence(timeout: 5)
+        )
+        XCTAssertTrue(authorPlayer.exists)
+        press(.menu)
+        pause(0.5)
+        XCTAssertTrue(authorPlayer.exists)
+
+        press(.select)
+        pause(0.5)
+        XCTAssertTrue(authorProgress.waitForExistence(timeout: 3))
+        press(.up)
+        pause()
+        let playerMore = authorPlayer.buttons["doutv.action.more"]
+        XCTAssertTrue(waitUntilFocused(playerMore, timeout: 3))
+        press(.select)
+        XCTAssertTrue(
+            authorPlayer.descendants(matching: .any)[
+                "doutv.playback.more.panel"
+            ]
+            .waitForExistence(timeout: 5)
+        )
+        XCTAssertTrue(authorPlayer.exists)
+        press(.menu)
+        pause(0.5)
+        XCTAssertTrue(authorPlayer.exists)
+
+        press(.select)
+        pause(0.5)
         XCTAssertTrue(authorProgress.waitForExistence(timeout: 3))
 
         // Match the home player: Menu hides chrome when it is visible.

@@ -2,9 +2,9 @@ import SwiftUI
 
 struct TVAuthorPlaybackScreen: View {
     @ObservedObject var model: FeedViewModel
+    @ObservedObject var uiState: TVFeedUIState
+    let focusScope: Namespace.ID
     let onClose: () -> Void
-
-    @Namespace private var focusScope
 
     var body: some View {
         TVFeedScreen(
@@ -15,7 +15,8 @@ struct TVAuthorPlaybackScreen: View {
             navigationVisible: false,
             onShowNavigation: onClose,
             onOpenRecommendations: {},
-            onExitRoot: onClose
+            onExitRoot: onClose,
+            uiState: uiState
         )
         .focusScope(focusScope)
         .accessibilityElement(children: .contain)
@@ -23,5 +24,9 @@ struct TVAuthorPlaybackScreen: View {
             "作者作品播放，\(model.authorPlaybackContext?.authorName ?? "作者")"
         )
         .accessibilityIdentifier("doutv.author.player")
+        .id(
+            "author-playback-" +
+            (model.authorPlaybackContext?.originItemID ?? "unknown")
+        )
     }
 }

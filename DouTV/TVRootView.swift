@@ -24,6 +24,7 @@ enum TVRootSection: Hashable {
 struct TVRootView: View {
     @ObservedObject var model: FeedViewModel
     let focusResetToken: Int
+    @StateObject private var feedUIState = TVFeedUIState()
     @Environment(\.resetFocus) private var resetFocus
     @Namespace private var rootFocusScope
     @State private var selection: TVRootSection = .recommended
@@ -116,7 +117,8 @@ struct TVRootView: View {
                 prefersDefaultFocus: true,
                 navigationVisible: navigationVisible,
                 onShowNavigation: showNavigation,
-                onOpenRecommendations: { select(.recommended) }
+                onOpenRecommendations: { select(.recommended) },
+                uiState: feedUIState
             )
         case .recommended:
             TVFeedScreen(
@@ -125,7 +127,8 @@ struct TVRootView: View {
                 prefersDefaultFocus: true,
                 navigationVisible: navigationVisible,
                 onShowNavigation: showNavigation,
-                onOpenRecommendations: { select(.recommended) }
+                onOpenRecommendations: { select(.recommended) },
+                uiState: feedUIState
             )
         case .live:
             TVLiveBrowserScreen(model: model, onShowNavigation: showNavigation)
