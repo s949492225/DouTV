@@ -222,3 +222,21 @@ Section 10 was reviewed item by item. Playback-specific and affected cross-layer
   stability, current-video retry recovery, author playback restoration, and
   player-layer animation absence. The visual geometry was also confirmed in a
   1920 x 1080 tvOS 27.2 simulator capture.
+
+### v0.2.48 atomic player-layer replacement
+
+- A changed `AVPlayer` no longer mutates the existing `AVPlayerLayer`. The
+  surface creates a new layer, assigns the new player, applies `resizeAspect`
+  and full-bounds geometry, then adds it while detaching the outgoing layer in
+  the same animation-disabled Core Animation transaction.
+- Detaching the old layer prevents its presentation geometry from remaining in
+  the render tree during the first frames of a short-video switch. A neutral
+  dark transition frame is acceptable; stretching or retaining the outgoing
+  frame is not.
+- The tvOS unit test verifies layer identity replacement, outgoing player and
+  superlayer detachment, complete bounds, complete-frame gravity, and absence
+  of animation keys.
+- A real-network simulator recording was sampled at approximately 60 fps
+  across a 16:9-to-portrait downward switch. The transition rendered the old
+  complete frame, a neutral dark frame, then the new portrait frame at its
+  correct ratio, with no stretched intermediate frame.

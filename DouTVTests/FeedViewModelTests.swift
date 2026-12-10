@@ -1531,9 +1531,13 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertNil(view.playerLayer.animation(forKey: "contents"))
         XCTAssertNil(view.playerLayer.animation(forKey: "videoGravity"))
 
+        let previousLayer = view.playerLayer
         let nextPlayer = AVPlayer()
         view.update(player: nextPlayer, videoGravity: .resizeAspect)
 
+        XCTAssertFalse(view.playerLayer === previousLayer)
+        XCTAssertNil(previousLayer.player)
+        XCTAssertNil(previousLayer.superlayer)
         XCTAssertTrue(view.playerLayer.player === nextPlayer)
         XCTAssertEqual(view.playerLayer.videoGravity, .resizeAspect)
         XCTAssertEqual(view.playerLayer.frame, view.bounds)

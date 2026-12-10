@@ -1300,3 +1300,123 @@ The top-center sentence is source-video content, not app-owned chrome.
 - Continue from this textual note rather than depending on the raw images. No
   Base64 or image binaries are stored in this Markdown file.
 
+## 2026-12-10 · v0.2.48 downward-switch deformation
+
+### Goal and completion state
+
+- Goal: identify and remove the one-frame video stretch seen when pressing
+  Down to switch to the next short.
+- Root cause confirmed in code: changing `AVPlayer` while reusing the same
+  `AVPlayerLayer` could retain the outgoing layer's presentation geometry
+  during the first rendered frames.
+- Implementation and visual verification are complete in this section.
+  Release merge, push, and tag publication are recorded separately once
+  completed.
+
+### OCR confirmed in the stable real-network frames
+
+Outgoing 16:9 content:
+
+```text
+@坤仔电影
+悬崖之上细节讲解，博弈都在毫厘之间#谍战剧 #好剧推荐
+@坤仔电影创作的原声
+10.8万
+2.0万
+821
+更多
+```
+
+Incoming portrait content:
+
+```text
+@爱搞点学习
+00后高中老师！ #校园 #教师日常 #00后教师 #第一人称
+@爱搞点学习创作的原声
+7.0万
+1.2万
+632
+更多
+```
+
+Small source-video subtitle text in the contact sheet included apparent
+strings such as `美国人造的`, `左轮`, and `你到底要搞什么名堂？`. These are
+source-video captions, not app-owned copy, and OCR confidence is lower because
+the contact sheet scales each video frame to 192×108.
+
+### Confirmed transition facts
+
+- Sampling covers a real-network 16:9 landscape video switching downward to a
+  portrait video.
+- The old 16:9 frame remains complete through the last outgoing frame.
+- The first post-switch frame is a neutral dark/ambient transition frame. It
+  has no visible old-frame rectangle stretched horizontally or vertically.
+- The next rendered frame already uses the portrait video's correct ratio and
+  remains stable on subsequent frames.
+- No stretched frame appears in the full approximately 60 fps sampling across
+  the transition.
+- The app-owned chrome changes independently and remains at its fixed screen
+  coordinates. The deformation was isolated to the active video image layer.
+
+### Measurements and coordinate origin
+
+- Real-network recording: `1920×1080`, approximately 60 fps, 18.88 seconds,
+  1147 encoded frames, top-left origin.
+- Contact sheet: `1920×756`, ten columns by seven rows, each tile `192×108`.
+- The sampled transition segment starts at `4.3` seconds and covers `1.2`
+  seconds at `60 fps`.
+- The recording's scene detector reported the main switch at
+  `pts_time=4.853333`.
+- In the contact sheet, row 4 columns 1–3 are the old landscape frame,
+  row 4 column 4 is the neutral transition frame, and row 4 column 5 onward
+  are the correctly proportioned portrait frame.
+- No exact active-content crop rectangle is recorded because the portrait
+  ambient field intentionally blends into the edges; the inspection focuses on
+  the absence of a transient stretched geometry rather than a fixed border.
+
+### Local media and verification artifacts
+
+- Real-network downward-switch recording:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.48-audit/real-network-down-switch.mov`
+- Approximately 60 fps transition contact sheet:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.48-audit/real-network-switch-contact.png`
+- Original temporary recording:
+  `/tmp/doutv-v0.2.48-real-switch.mov`
+- Original temporary contact sheet:
+  `/tmp/doutv-v0.2.48-switch-contact.png`
+- Focused verification result:
+  `/tmp/doutv-v0.2.48-final.Qna9tN/results.xcresult`
+
+### Decisions and remaining uncertainty
+
+- A neutral transition frame is accepted in exchange for never displaying a
+  stretched old or new frame.
+- The new implementation creates a fresh `AVPlayerLayer` for every changed
+  player object, configures full bounds and `resizeAspect`, atomically adds it,
+  then clears and removes the outgoing player layer.
+- The automated unit test verifies that the outgoing layer's player is `nil`,
+  the outgoing layer is no longer in the view tree, the new layer has full
+  bounds and complete-frame gravity, and no layer animation keys remain.
+- The UI switch test passed in `13.338` seconds; adjacent-player reuse and the
+  layer-replacement unit test also passed.
+- The real-network sample proves a representative 16:9-to-portrait Down switch.
+  Other unusual codecs or malformed source media still require normal playback
+  error handling, but cannot reintroduce reuse of the outgoing display layer.
+
+### Relocation
+
+- Reopen the absolute recording or contact-sheet path above directly.
+- Regenerate the recording with
+  `xcrun simctl io 14771020-0E6A-4277-AF5E-BC6AB0E154B6 recordVideo --codec=h264 --force <output.mov>`,
+  then use Device Hub's Down control while a real-network video is playing.
+- Regenerate the high-frame-rate contact sheet with:
+
+```sh
+ffmpeg -ss 4.3 -t 1.2 -i <output.mov> \
+  -vf "fps=60,scale=192:108,tile=10x7" \
+  -frames:v 1 -y transition-contact.png
+```
+
+- Continue from this textual note rather than depending on the raw recording.
+  No Base64 or media binaries are stored in this Markdown file.
+

@@ -21,12 +21,25 @@ struct TVPlayerSurface: UIViewRepresentable {
 }
 
 final class PlayerLayerView: UIView {
-    override class var layerClass: AnyClass {
-        AVPlayerLayer.self
+    private(set) var playerLayer = AVPlayerLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        configureHostLayer()
+        install(playerLayer)
     }
 
-    var playerLayer: AVPlayerLayer {
-        layer as! AVPlayerLayer
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        configureHostLayer()
+        install(playerLayer)
+    }
+
+    private func configureHostLayer() {
+        backgroundColor = .clear
+        isOpaque = false
+        layer.backgroundColor = UIColor.clear.cgColor
+        layer.masksToBounds = true
     }
 
     func update(
@@ -37,12 +50,15 @@ final class PlayerLayerView: UIView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
 
-        playerLayer.removeAllAnimations()
         if playerLayer.player !== player {
-            playerLayer.removeAnimation(forKey: "contents")
-            playerLayer.player = player
+            replacePlayerLayer(
+                player: player,
+                videoGravity: videoGravity
+            )
+            return
         }
-        playerLayer.removeAnimation(forKey: "videoGravity")
+        playerLayer.removeAllAnimations()
+        playerLayer.player = player
         playerLayer.videoGravity = videoGravity
         playerLayer.frame = bounds
         playerLayer.removeAllAnimations()
@@ -53,9 +69,47 @@ final class PlayerLayerView: UIView {
         CATransaction.setDisableActions(true)
         super.layoutSubviews()
         playerLayer.removeAllAnimations()
+        playerLayer.contentsScale = window?.screen.nativeScale
+            ?? UIScreen.main.nativeScale
         playerLayer.frame = bounds
         playerLayer.removeAllAnimations()
         CATransaction.commit()
+    }
+
+    private func replacePlayerLayer(
+        player: AVPlayer,
+        videoGravity: AVLayerVideoGravity
+    ) {
+        let outgoing = playerLayer
+        let incoming = AVPlayerLayer()
+        configure(playerLayer: incoming, videoGravity: videoGravity)
+        incoming.player = player
+
+        layer.addSublayer(incoming)
+        outgoing.player = nil
+        outgoing.removeFromSuperlayer()
+        playerLayer = incoming
+    }
+
+    private func install(_ playerLayer: AVPlayerLayer) {
+        configure(
+            playerLayer: playerLayer,
+            videoGravity: .resizeAspect
+        )
+        layer.addSublayer(playerLayer)
+    }
+
+    private func configure(
+        playerLayer: AVPlayerLayer,
+        videoGravity: AVLayerVideoGravity
+    ) {
+        playerLayer.removeAllAnimations()
+        playerLayer.backgroundColor = UIColor.clear.cgColor
+        playerLayer.contentsScale = window?.screen.nativeScale
+            ?? UIScreen.main.nativeScale
+        playerLayer.videoGravity = videoGravity
+        playerLayer.frame = bounds
+        playerLayer.removeAllAnimations()
     }
 }
 
