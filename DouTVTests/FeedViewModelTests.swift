@@ -1355,7 +1355,7 @@ final class FeedViewModelTests: XCTestCase {
 
         XCTAssertEqual(model.sequence.items.count, TVDemoData.items.count)
         XCTAssertEqual(model.current?.id, TVDemoData.items.first?.id)
-        XCTAssertTrue(model.controlsVisible)
+        XCTAssertFalse(model.progressVisible)
         XCTAssertNil(model.errorMessage)
         XCTAssertFalse(model.isLoggedIn)
     }
@@ -1370,7 +1370,7 @@ final class FeedViewModelTests: XCTestCase {
         model.advance(.next)
 
         XCTAssertNotEqual(model.current?.id, firstID)
-        XCTAssertFalse(model.controlsVisible)
+        XCTAssertFalse(model.progressVisible)
     }
 
     @MainActor
@@ -1381,7 +1381,48 @@ final class FeedViewModelTests: XCTestCase {
 
         model.seek(by: ShortsRemoteRouter.seekInterval)
 
-        XCTAssertFalse(model.controlsVisible)
+        XCTAssertFalse(model.progressVisible)
+    }
+
+    @MainActor
+    func testPlayPausePreservesShortsProgressVisibility() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        XCTAssertFalse(model.progressVisible)
+
+        model.togglePlayback()
+        XCTAssertFalse(model.progressVisible)
+
+        model.showPlayerProgress(autoHide: false)
+        XCTAssertTrue(model.progressVisible)
+        model.togglePlayback()
+        XCTAssertTrue(model.progressVisible)
+        model.togglePlayback()
+        XCTAssertTrue(model.progressVisible)
+    }
+
+    @MainActor
+    func testPagingAndPlaybackReloadDoNotRevealProgress() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        model.showPlayerProgress(autoHide: false)
+        model.advance(.next)
+        XCTAssertFalse(model.progressVisible)
+        model.togglePlayback()
+        XCTAssertFalse(model.progressVisible)
+    }
+
+    @MainActor
+    func testCoverLoginRoundTripDoesNotRevealProgress() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        model.showPlayerProgress(autoHide: false)
+
+        model.beginCover()
+        XCTAssertFalse(model.progressVisible)
+
+        model.endCover()
+        XCTAssertFalse(model.progressVisible)
     }
 
     @MainActor
@@ -1825,6 +1866,7 @@ final class FeedViewModelTests: XCTestCase {
 
         XCTAssertEqual(model.current?.id, start.id)
         XCTAssertNotNil(model.authorPlaybackContext)
+        XCTAssertFalse(model.progressVisible)
         XCTAssertEqual(model.authorPlaybackContext?.isAuthorScoped, true)
         XCTAssertTrue(
             model.sequence.items.allSatisfy {
@@ -1850,6 +1892,7 @@ final class FeedViewModelTests: XCTestCase {
 
         XCTAssertNil(model.authorPlaybackContext)
         XCTAssertEqual(model.current?.id, original.id)
+        XCTAssertFalse(model.progressVisible)
     }
 
     @MainActor

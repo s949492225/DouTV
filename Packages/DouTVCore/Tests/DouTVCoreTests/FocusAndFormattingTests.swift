@@ -63,13 +63,19 @@ final class FocusAndFormattingTests: XCTestCase {
         )
         XCTAssertEqual(
             router.move(from: .like, direction: .left),
-            .progress
+            .playback
         )
-        XCTAssertNil(router.move(from: .playback, direction: .left))
-        XCTAssertNil(router.move(from: .playback, direction: .right))
+        XCTAssertEqual(
+            router.move(from: .playback, direction: .left),
+            .navigationMenu
+        )
+        XCTAssertEqual(
+            router.move(from: .playback, direction: .right),
+            .author
+        )
         XCTAssertEqual(
             router.move(from: .author, direction: .up),
-            .progress
+            .author
         )
         XCTAssertNil(router.move(from: .author, direction: .right))
         XCTAssertEqual(
@@ -84,14 +90,98 @@ final class FocusAndFormattingTests: XCTestCase {
             router.move(from: .more, direction: .down),
             .progress
         )
+        XCTAssertNil(
+            router.move(
+                from: .more,
+                direction: .down,
+                progressVisible: false
+            )
+        )
         XCTAssertNil(router.move(from: .comments, direction: .right))
     }
 
-    func testVideoDirectionsPageVerticallyAndSeekHorizontally() {
+    func testVideoDirectionsPageVerticallyAndMoveFocusHorizontally() {
         XCTAssertEqual(ShortsRemoteRouter.command(for: .up), .previousShort)
         XCTAssertEqual(ShortsRemoteRouter.command(for: .down), .nextShort)
-        XCTAssertEqual(ShortsRemoteRouter.command(for: .left), .seekBackward(seconds: 15))
-        XCTAssertEqual(ShortsRemoteRouter.command(for: .right), .seekForward(seconds: 15))
+        XCTAssertEqual(ShortsRemoteRouter.command(for: .left), .focusLeading)
+        XCTAssertEqual(ShortsRemoteRouter.command(for: .right), .focusTrailing)
+    }
+
+    func testNavigationButtonAndVideoHaveDeterministicRoundTrip() {
+        let router = FocusRouter()
+        XCTAssertEqual(
+            router.move(from: .navigationMenu, direction: .right),
+            .playback
+        )
+        XCTAssertEqual(
+            router.move(from: .navigationMenu, direction: .down),
+            .playback
+        )
+        XCTAssertEqual(
+            router.move(from: .navigationMenu, direction: .left),
+            .navigationMenu
+        )
+        XCTAssertEqual(
+            router.move(from: .playback, direction: .left),
+            .navigationMenu
+        )
+    }
+
+    func testVideoHorizontalFocusRestoresLastActionWithAuthorDefault() {
+        XCTAssertEqual(
+            ShortsVideoFocusRouter.destination(
+                for: .left,
+                scope: .standard,
+                lastActionRailTarget: nil
+            ),
+            .navigationMenu
+        )
+        XCTAssertEqual(
+            ShortsVideoFocusRouter.destination(
+                for: .right,
+                scope: .standard,
+                lastActionRailTarget: nil
+            ),
+            .author
+        )
+        XCTAssertEqual(
+            ShortsVideoFocusRouter.destination(
+                for: .right,
+                scope: .standard,
+                lastActionRailTarget: .comments
+            ),
+            .comments
+        )
+        XCTAssertEqual(
+            ShortsVideoFocusRouter.destination(
+                for: .left,
+                scope: .authorOnly,
+                lastActionRailTarget: .collect
+            ),
+            .collect
+        )
+        XCTAssertEqual(
+            ShortsVideoFocusRouter.destination(
+                for: .right,
+                scope: .authorOnly,
+                lastActionRailTarget: .progress
+            ),
+            .author
+        )
+        XCTAssertNil(
+            ShortsVideoFocusRouter.destination(
+                for: .up,
+                scope: .standard,
+                lastActionRailTarget: .author
+            )
+        )
+        XCTAssertNil(
+            ShortsVideoFocusRouter.destination(
+                for: .down,
+                scope: .authorOnly,
+                lastActionRailTarget: .author
+            )
+        )
     }
 
     func testShortVideoPlayPauseDistinguishesSingleAndDoublePress() {

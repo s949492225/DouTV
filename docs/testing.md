@@ -21,8 +21,8 @@ The default workflow is change-scoped. A small UI module change must not rebuild
 | Author panel and scoped work playback | `scripts/test-tv-scope.sh tv-author-ui` |
 | Unauthenticated/authenticated profile | `scripts/test-tv-scope.sh tv-profile-ui` |
 | Feed remote and action rail | `scripts/test-tv-scope.sh tv-feed-ui` |
-| Feed progress tap, drag, hold, and focus | `scripts/test-tv-scope.sh tv-feed-seek-ui` |
-| Feed paging and playback-chrome visibility | `scripts/test-tv-scope.sh tv-feed-chrome-ui` |
+| Feed progress Select, drag, hold, and focus | `scripts/test-tv-scope.sh tv-feed-seek-ui` |
+| Feed paging, persistent chrome, and progress visibility | `scripts/test-tv-scope.sh tv-feed-chrome-ui` |
 | Search layout, keyboard flow, and hot results | `scripts/test-tv-scope.sh tv-search-ui` |
 | Comments and live-chat panel geometry | `scripts/test-tv-scope.sh tv-shared-panel-ui` |
 | Messages empty-state recovery focus | `scripts/test-tv-scope.sh tv-messages-ui` |

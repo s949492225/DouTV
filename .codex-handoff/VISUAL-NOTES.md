@@ -354,3 +354,156 @@ Home after returning:
 - Source result bundle: `/Users/songlintao/Library/Developer/Xcode/DerivedData/DouTV-favlvbdxsfshakgrulnaaxqwonil/Logs/Test/Test-DouTV-2026.12.10_10-22-49-+0800.xcresult`.
 - Regenerate with `xcodebuild -only-testing:DouTVUITests/DouTVUITests/testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage test`, then export attachments with `xcrun xcresulttool export attachments`.
 
+## 2026-12-10 - v0.2.43 persistent playback chrome and transient progress
+
+### Task goal and completion
+
+- Goal: verify the new tvOS short-video interaction visually: persistent Menu/metadata/action chrome, Select-only progress, five-second auto-hide with hint, no hidden layout reservation, deterministic focus isolation, author-player parity, and accessibility material fallbacks.
+- Completion state: complete. Focused UI tests passed, screenshots were inspected, and the visual implementation matches the confirmed product decision.
+
+### OCR confirmed from the screenshots
+
+Main player with progress hidden:
+
+```text
+@城市漫游
+在城市的夜色里慢下来，看看晚风经过的地方。
+♪ DouTV · 原声
+12.8万
+8600
+1240
+更多
+```
+
+Main player after Select:
+
+```text
+@城市漫游
+在城市的夜色里慢下来，看看晚风经过的地方。
+♪ DouTV · 原声
+12.8万
+8600
+1240
+更多
+播放中 0:00
+1:12
+```
+
+Transient hint after auto-hide:
+
+```text
+上下键切换视频
+
+@城市漫游
+在城市的夜色里慢下来，看看晚风经过的地方。
+♪ DouTV · 原声
+12.8万
+8600
+1240
+更多
+```
+
+Author playback player:
+
+```text
+@城市漫游
+沿着海岸线开一整天，每一帧都值得停下来。
+♪ DouTV · 原声
+8.6万
+8600
+1240
+更多
+```
+
+Leading sidebar:
+
+```text
+登录抖音
+关注
+推荐
+直播
+搜索
+消息
+工具
+设置
+关于
+```
+
+Playback More panel:
+
+```text
+更多
+在城市的夜色里慢下来，看看晚风经过的地方。
+内容
+推荐反馈与本机保存
+不感兴趣
+减少此类推荐
+加入稍后再看
+只修改当前账号的稍后再看
+刷新当前内容流
+重新加载推荐视频
+播放
+播放控制会立即作用于当前内容
+0.75×    正常    1.25×    1.5×    2×
+暂停播放
+暂停当前视频
+快退 15 秒
+回到稍前画面
+快进 15 秒
+```
+
+### Facts confirmed from images and UI tests
+
+- The main player has a 60 x 60 pt icon-only leading Menu circle, persistent bottom-left author/title/music metadata, and the Author/Like/Collect/Comment/More rail at launch.
+- No progress track, time row, thumb, or invisible spacer is present at launch.
+- With progress hidden, the metadata block sits lower in the bottom-safe region. Select adds the timeline and moves the same metadata block upward rather than swapping in a different information surface.
+- The focused progress frame wraps only the horizontal track. The 14 pt adaptive-blue thumb is visible at the elapsed edge; the white capsule does not enclose the status/time row.
+- No large white rounded focus card is drawn around the full-screen video surface.
+- Auto-hide restores video focus before removing progress. The hint “上下键切换视频” appears as a compact non-focused capsule near the top center and does not overlap loading/playback state UI.
+- The author playback route has the same persistent metadata and action rail but no navigation Menu glyph. Its leading back indicator remains visible and non-focused.
+- Opening the sidebar gives the complete white focus capsule to a sidebar row. The underlying video/metadata/action rail may remain visible, but remote focus stays in the sidebar and neither underlying playback nor action targets receive focus.
+- The More panel is an inset trailing glass surface. Its selected row uses the complete white outline and scale treatment; fast-backward/fast-forward actions remain explicit.
+- Reduce Transparency was enabled through the simulator’s `com.apple.Accessibility ReduceTransparency` preference and the simulator was rebooted. The sidebar and More panel became near-opaque dark surfaces while focus outlines, typography, icons, and spacing remained intact.
+- The tvOS 27.2 runtime rejects `simctl ui … increase_contrast enabled` with “Runtime does not support increased contrast”. No simulator screenshot is claimed for that setting.
+
+### Coordinates, regions, and dimensions
+
+- Every listed screenshot is 1920 x 1080 px, 8-bit PNG, scale factor 1, top-left origin, with no crop or resize.
+- Main Menu circle: approximately `(60, 118)` to `(120, 178)` px; implementation target is 60 x 60 pt.
+- Main action rail: approximately the trailing 160 pt column, centered around x = 1825 px; Author/Like/Collect/Comment/More targets use 96 pt minimum heights and 10 pt separation.
+- Hidden-progress metadata begins around y = 813 px; the title line is around y = 852 px and music around y = 906 px.
+- Visible progress track spans the 60 pt leading/trailing inset, approximately x = 60 to 1860 px. Status/time text is below it and the test verifies at least 60 pt bottom clearance.
+- Hint capsule: approximately x = 868 to 1052 px, y = 125 to 169 px; text is centered and no focus outline/card is drawn.
+- Sidebar outer geometry: `(40, 40)` to `(360, 1040)` pt from existing UI geometry tests; 320 pt width with 40 pt outer clearance.
+- More panel occupies the same trailing-panel contract as other side panels: 560 pt inner width, 40 pt screen clearance, 34 pt continuous corners.
+
+### Local screenshots
+
+- Default main player, progress hidden: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.43-visuals/default/06FA6C96-875F-40E8-91DA-B8DF642748F0.png`
+- Main player, progress focused after Select: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.43-visuals/main-final/ACAAF7E6-CBCE-4E7C-B14E-0D6CFC20F641.png`
+- Main player, auto-hide hint visible: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.43-visuals/hint/C3CE550C-5644-43C5-8368-79B233D66741.png`
+- Normal-transparency sidebar: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.43-visuals/chrome/198A10FF-1AE7-443B-98D5-3232E772B08F.png`
+- Normal-transparency More panel: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.43-visuals/remote/2F647FA1-8476-40A5-8EBB-45327694FCEF.png`
+- Reduce Transparency sidebar: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.43-visuals/reduce-transparency/E9AB1991-FE1C-4537-AA0A-B1E79C8C1967.png`
+- Reduce Transparency More panel: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.43-visuals/reduce-transparency/7EA10ABD-3B13-438A-BD63-18A345369CC4.png`
+- Author playback player: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.43-visuals/author/DE839E2B-A7DF-41DE-9287-15B614FCB90A.png`
+
+### Decisions and remaining uncertainty
+
+- Persistent chrome and progress are intentionally separate visual/state layers. The progress transition may move metadata, but never removes persistent chrome.
+- The hint is deliberately short-lived and non-focusable; the screenshot was captured immediately after the hint accessibility assertion.
+- The action rail remains visually present behind a sidebar/panel where that higher layer does not fully cover the video, but the player content layer is disabled and accessibility-hidden for the duration of the layer.
+- Physical Apple TV remote touch-surface scrubbing and actual Increase Contrast appearance remain physical-device/new-runtime checks. The tvOS 27.2 simulator cannot toggle Increase Contrast.
+
+### How to relocate or regenerate
+
+- Reopen any absolute screenshot path above directly.
+- Main visual result bundles:
+  - `/tmp/DouTV-v0.2.43-testbuild/Logs/Test/Test-DouTV-2026.12.10_11-04-08-+0800.xcresult`
+  - `/tmp/DouTV-v0.2.43-testbuild/Logs/Test/Test-DouTV-2026.12.10_11-04-39-+0800.xcresult`
+  - `/tmp/DouTV-v0.2.43-testbuild/Logs/Test/Test-DouTV-2026.12.10_11-05-25-+0800.xcresult`
+- Author result bundle: `/tmp/DouTV-v0.2.43-testbuild/Logs/Test/Test-DouTV-2026.12.10_10-56-51-+0800.xcresult`
+- Reduce Transparency result bundle: `/tmp/DouTV-v0.2.43-testbuild/Logs/Test/Test-DouTV-2026.12.10_11-06-30-+0800.xcresult`
+- Regenerate attachments with `xcrun xcresulttool export attachments --path <result.xcresult> --output-path <directory> --filter '*.png'`.
+- To recreate the Reduce Transparency state, run `xcrun simctl spawn 14771020-0E6A-4277-AF5E-BC6AB0E154B6 defaults write com.apple.Accessibility ReduceTransparency -bool true`, reboot the simulator, run the sidebar/More cases, then restore the preference to `false`.
+

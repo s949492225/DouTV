@@ -29,19 +29,20 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 ### Shorts feed
 
 - Up/down switches exactly one previous/next short and keeps focus on the video.
-- Left/right seeks backward/forward by 15 seconds and keeps focus on the video.
-- A horizontal short press commits 15 seconds after a brief 310 ms debounce. Repeated presses inside the debounce window accumulate. Holding left/right enters 2x, 3x, or 4x reverse/forward playback and restores the normal rate on release without moving focus.
-- Select on the video only reveals the lightweight controls and moves focus into the right action rail, defaulting to the author avatar. It must not toggle playback.
+- Left on the main player focuses the leading Menu button; Right focuses the persistent action rail's last-used button, defaulting to the author avatar. Author-scoped playback uses both horizontal directions for its action rail. Video-focus Left/Right never seek.
+- Left/right seek backward/forward by 15 seconds only while the progress track owns focus. A horizontal short press commits 15 seconds after a brief 310 ms debounce; repeated presses inside the debounce window accumulate. Holding left/right enters 2x, 3x, or 4x reverse/forward playback and restores the normal rate on release without moving focus.
+- Select on the video only reveals the progress track and focuses it. It must not toggle playback, change the current video, or hide persistent chrome.
 - Play/Pause toggles playback globally, including when the action rail or a side panel owns focus.
-- In action-rail focus, Up/down/left/right navigate buttons only. Left at the boundary or Menu hides controls and restores video focus.
+- Menu, title/author/music metadata, and the five-item action rail remain visible independently of progress visibility. Progress starts hidden and auto-hides after five seconds of playing inactivity only after focus is restored to video.
+- In action-rail focus, Up/down navigate buttons only, Left returns to video, Right stays pinned, and Menu returns to video with the “上下键切换视频” hint.
 - Menu closes the topmost system/app panel first, then closes the sidebar when visible, and otherwise opens the sidebar at a content root. It must not leak to the system and exit the app.
 - Do not use long press except the specified horizontal hold-to-seek gesture. Do not infer paging from scroll inertia.
-- Controls must never steal the video's up/down paging semantics.
+- Only the progress track may take horizontal Seek input; it must never steal the video's up/down paging semantics.
 - Shorts and live playback must be edge-to-edge, immersive surfaces. No persistent sidebar handle, top navigation bar, or browser chrome may remain over the player; controls are floating overlays only.
 - Mirror the Douyin web playback composition on shorts pages: a bottom information band, an unframed lightweight right-side interaction rail with no large container, and bottom playback transport/progress. Landscape video uses aspect-fill; portrait video keeps its aspect ratio over an ambient derived background.
 - Search is a top-level sidebar destination. Do not put search in the video action rail.
 - The video action rail starts with the author avatar, followed by Like, Collect, and Comment. The avatar label appears only inside the author panel, not under the rail avatar. Selecting the avatar opens a focus-isolated right author panel. Playback, loop, mute, and refresh settings are reached through the first-level `设置` entry in the leading navigation.
-- While playback chrome is visible, show a compact Menu button in the leading safe area so navigation remains discoverable without a persistent TabView bar.
+- Keep a compact Menu button in the leading safe area on the main playback page at all times, independent of progress visibility; author playback keeps no navigation Menu button. Do not add a TabView bar.
 
 ### Comments and input
 
@@ -74,6 +75,28 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 - Standalone panels use the same 60 pt outer clearance, 34 pt continuous corner radius, `ultraThinMaterial`, one-pixel border, and elevation treatment. Full-height split panels keep flush top, bottom, and trailing edges while matching the same material and border tokens.
 - Portrait video uses a blurred or color-derived ambient background, not plain black pillars.
 - LIVE red is reserved exclusively for LIVE status.
+
+## Visual task context handoff
+
+When the current task uses image input, `view_image`, browser screenshots, Computer Use screenshots, or any other visual tool, and the visual problem is resolved, complete this handoff before ending the visual task:
+
+1. Create or update `.codex-handoff/VISUAL-NOTES.md` in the current workspace. If the file already exists, append a new task section without overwriting earlier records.
+2. Convert the useful information obtained from the images into text, including:
+   - the task goal and completion state;
+   - all OCR content, preserving original line breaks and characters;
+   - facts, interface states, and design details confirmed from the images;
+   - verified key coordinates, region sizes, and coordinate origin;
+   - local absolute paths for the screenshots or images;
+   - image dimensions, scale factors, and necessary crop regions;
+   - decisions made, remaining uncertainty, and follow-up tasks;
+   - how to relocate the source material if it is needed again.
+3. Record only information confirmed by the image or tool result. Explicitly mark uncertain, inferred, or illegible content. Do not invent OCR text or coordinates.
+4. Preserve absolute image paths in the notes so the original can be reopened later. Do not embed Base64 data, image binaries, or complete image payloads in the Markdown file.
+5. After writing, verify that the file exists and its contents are complete. If writing fails, put the same handoff content in the final response and state that the write failed.
+6. Once the visual task is complete and the handoff has been written, do not call `view_image` or take screenshots again for the same task, and do not make the raw images a dependency for continued work. Continue from `.codex-handoff/VISUAL-NOTES.md` and the textual history.
+7. In the final response, provide the effective absolute path, such as `/path/to/project/.codex-handoff/VISUAL-NOTES.md`, and tell the user that the visual context is archived and `/compact` can be used to clear the old context.
+
+Exception: call `view_image` or take screenshots again only when the user explicitly starts a new image-related request or asks to reopen or re-check a specific image. After that visual task, repeat this handoff process.
 
 ## Required engineering workflow
 
