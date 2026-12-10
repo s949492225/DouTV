@@ -31,6 +31,23 @@ enum DouyinClientError: LocalizedError {
     }
 }
 
+enum DouyinSessionValidation {
+    static func isExplicitLoginFailure(
+        status: Int,
+        code: Int?,
+        message: String?
+    ) -> Bool {
+        if status == 401 || code == 8 {
+            return true
+        }
+        let normalized = message?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return normalized.contains("未登录")
+            || normalized.contains("登录已失效")
+            || normalized.contains("请先登录")
+    }
+}
+
 struct DouyinRequestLatency: Equatable, Sendable {
     let transport: String
     let method: String
@@ -388,7 +405,10 @@ final class DouyinClient: ObservableObject {
     }
 
     func refreshAuthState() {
-        isLoggedIn = sessionCookies.isLoggedIn
+        let next = sessionCookies.isLoggedIn
+        if isLoggedIn != next {
+            isLoggedIn = next
+        }
         if !isLoggedIn {
             selfSecUidCache = nil
         }
@@ -1258,6 +1278,12 @@ final class DouyinClient: ObservableObject {
         guard sessionCookies.isLoggedIn else {
             throw DouyinClientError.actionDenied("请先登录抖音再查看关注流")
         }
+        if FollowingFeedPolicy.requiresSessionValidation(cursor: cursor) {
+            // The web Following endpoint silently falls back to guest
+            // recommendations for an expired persisted Cookie. DouDuo proves
+            // the live account session before trusting the first page.
+            _ = try await fetchSelfProfile()
+        }
         var lastError: Error?
         do {
             let data = try await scriptEngine.run(
@@ -1603,14 +1629,12 @@ final class DouyinClient: ObservableObject {
                     return await self.performScriptRequest(request)
                 }
             )
-            let page = try JSONDecoder().decode(AuthorProfilePage.self, from: data)
-            if let user = page.user {
-                selfSecUidCache = user.secUid
-                return user
+            return try decodeSelfProfile(data)
+        } catch let error as DouyinClientError {
+            if case .actionDenied = error {
+                throw error
             }
-            lastError = page.status < 0
-                ? DouyinClientError.network(page.message ?? "账号资料请求失败")
-                : DouyinClientError.blocked(page.status)
+            lastError = error
         } catch {
             lastError = error
         }
@@ -1623,15 +1647,40 @@ final class DouyinClient: ObservableObject {
                 body: DouyinScripts.selfProfile,
                 arguments: [:]
             )
-            let page = try JSONDecoder().decode(AuthorProfilePage.self, from: data)
-            guard let user = page.user else {
-                throw DouyinClientError.blocked(page.status)
-            }
-            selfSecUidCache = user.secUid
-            return user
+            return try decodeSelfProfile(data)
         } catch {
             throw lastError ?? error
         }
+    }
+
+    private func decodeSelfProfile(_ data: Data) throws -> FeedUserProfile {
+        let page = try JSONDecoder().decode(AuthorProfilePage.self, from: data)
+        if let user = page.user {
+            selfSecUidCache = user.secUid
+            return user
+        }
+        if DouyinSessionValidation.isExplicitLoginFailure(
+            status: page.status,
+            code: page.code,
+            message: page.message
+        ) {
+            expireLoginSession()
+            throw DouyinClientError.actionDenied(
+                "抖音登录已失效，请重新登录"
+            )
+        }
+        if page.status < 0 {
+            throw DouyinClientError.network(
+                page.message ?? "账号资料请求失败"
+            )
+        }
+        throw DouyinClientError.blocked(page.status)
+    }
+
+    private func expireLoginSession() {
+        sessionCookies.clear()
+        DouyinNativeTicket.clear()
+        refreshAuthState()
     }
 
     private func decodeSelfSecUid(
@@ -3925,11 +3974,13 @@ private struct DouyinSelfSecUidPage: Decodable {
 
 private struct AuthorProfilePage: Decodable {
     let status: Int
+    let code: Int?
     let user: FeedUserProfile?
     let message: String?
 
     enum CodingKeys: String, CodingKey {
         case status
+        case code
         case user
         case message = "msg"
     }

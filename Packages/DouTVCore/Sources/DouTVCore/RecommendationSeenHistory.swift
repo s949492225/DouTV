@@ -171,6 +171,13 @@ public enum RecommendationFeedPolicy {
 }
 
 public enum FollowingFeedPolicy {
+    /// DouDuo proves the account session with `user/profile/self` before the
+    /// first Following page. The follow endpoint can otherwise answer HTTP 200
+    /// with guest recommendation content when a persisted session has expired.
+    public static func requiresSessionValidation(cursor: String) -> Bool {
+        cursor == "0"
+    }
+
     /// Mirrors the reference app's paging guard: an empty page or a cursor
     /// that does not advance cannot be treated as more available content.
     public static func hasMore(

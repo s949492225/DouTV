@@ -120,13 +120,16 @@ enum DouyinScripts {
         music: music.title || '',
         gears: gearList(video),
         hashtags: hashtags,
+        images: (aweme.images || []).map(first).filter(Boolean),
         isAd: (aweme.is_ads || aweme.raw_ad_data || aweme.ad_info) ? true : null,
         publishedAt: typeof aweme.create_time === 'number' ? aweme.create_time : null,
         userDigged: aweme.user_digged ? 1 : 0,
         isCollect: (aweme.is_collect || aweme.is_collected || aweme.collect_stat === 1) ? 1 : 0
       };
     };
-    const itemPlayable = item => !!(item && item.play);
+    const itemPlayable = item => !!(
+      item && item.play && !(item.images && item.images.length)
+    );
     """#
 
     static let feed = #"""

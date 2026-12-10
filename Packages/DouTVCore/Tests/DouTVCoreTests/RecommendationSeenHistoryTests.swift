@@ -120,6 +120,12 @@ final class RecommendationSeenHistoryTests: XCTestCase {
 
     func testFollowingPagingRequiresContentAndCursorProgress() {
         XCTAssertTrue(
+            FollowingFeedPolicy.requiresSessionValidation(cursor: "0")
+        )
+        XCTAssertFalse(
+            FollowingFeedPolicy.requiresSessionValidation(cursor: "20")
+        )
+        XCTAssertTrue(
             FollowingFeedPolicy.hasMore(
                 requestedCursor: "0",
                 nextCursor: "20",

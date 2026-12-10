@@ -240,3 +240,37 @@ Section 10 was reviewed item by item. Playback-specific and affected cross-layer
   across a 16:9-to-portrait downward switch. The transition rendered the old
   complete frame, a neutral dark frame, then the new portrait frame at its
   correct ratio, with no stretched intermediate frame.
+
+### v0.2.49 follow, recommendation, avatar, and gallery conformance
+
+- Following first entry validates the live account session before trusting the
+  web follow endpoint. Explicit login loss clears the persisted login state and
+  returns focus to the login recovery path; transient profile failures remain
+  retryable.
+- Following preserves the server's page order and author grouping. Initial entry
+  requests one page; later requests happen near the queue tail using the same
+  cursor contract. Empty pages, stalled cursors, and work-ID duplicates still
+  terminate safely.
+- Image-only works are excluded at the shared JavaScript mapping boundary. A
+  feed item must have a playable video URL and no `images` array before it can
+  enter recommendation, following, search, library, or related-video queues.
+- Recommendation does not restore the previous session or current work at
+  launch. Each launch fetches a fresh network batch while the active account's
+  seen-ID history and the new current queue continue to exclude repeats.
+- Auto-next defaults to on. A one-time preference migration replaces the old
+  default-off value while preserving a later explicit user choice. Reaching the
+  natural end of a short advances to the next queued work instead of replaying
+  the current one; the More panel still allows the user to switch to single-item
+  replay.
+- Remote artwork uses one shared retention rule: when a signed URL changes for
+  the same view, the decoded old image remains visible until the replacement
+  finishes. `refreshAuthState()` publishes only actual login-state transitions,
+  and the account-profile subscriber removes duplicate values. This prevents
+  sidebar, action-rail, progress, author, comment, search, message, and relation
+  avatars from cycling through their initial-letter placeholders.
+- Focused verification: thirteen Core recommendation/follow tests, the JavaScript
+  gallery/live-card mapping case, and two tvOS unit cases passed. A real-account
+  simulator run showed Recommendation starting on a different unseen work after
+  relaunch, Following moving from `雨辰麻麻` to `胡小喵`, and the gallery entry
+  being skipped. Four consecutive one-second samples of the sidebar avatar crop
+  had identical SHA-256 values. Generic Debug and Release tvOS builds passed.

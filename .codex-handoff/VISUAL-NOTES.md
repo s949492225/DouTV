@@ -1420,3 +1420,235 @@ ffmpeg -ss 4.3 -t 1.2 -i <output.mov> \
 - Continue from this textual note rather than depending on the raw recording.
   No Base64 or media binaries are stored in this Markdown file.
 
+## 2026-12-10 v0.2.49 Following feed verification
+
+### Task goal and completion state
+
+- Goal: compare DouTV Following with the upstream DouDuo Following data path,
+  repair an abnormal Following flow, then verify the result with the user's real
+  scanned login on the tvOS simulator.
+- Completion state: complete. The repaired `v0.2.49` build loaded real followed
+  author content, played a video, switched downward, recovered playback after
+  several successive switches, switched to Recommendation, and restored the
+  same Following work on return.
+- The user completed the real QR login during the task. The visible sidebar
+  identity changed from `登录抖音` to `小风`, confirming an authenticated session.
+
+### OCR confirmed from the images
+
+- Signed-out Following gate:
+
+```text
+关注流需要先登录抖音
+登录抖音
+返回推荐
+```
+
+- Login screen:
+
+```text
+登录抖音
+使用手机抖音扫码，账号权限与互动会同步到 Apple TV
+打开手机抖音，扫一扫后确认登录
+二维码约 55 秒刷新一次。若提示安全验证，请保持此页面打开。
+刷新二维码
+```
+
+- Signed-in sidebar:
+
+```text
+小风
+关注
+推荐
+直播
+搜索
+消息
+工具
+设置
+关于
+```
+
+- Old v0.2.36 Following capture:
+
+```text
+@雨辰麻麻
+我天！不愧是芭比施华洛世奇，戴上真的好闪好亮眼
+#精致项链礼物 #提升精致感的配饰 #可可爱爱的首饰分享 #芭比项链 #芭比
+@抖加🔥上热门🔥dou+🔥热点宝 @抖音小助手 @抖加小助理
+@雨辰麻麻创作的原声
+正在加载视频
+播放中 0:00
+0:10
+更多
+```
+
+- Repaired v0.2.49 Following capture:
+
+```text
+@雨辰麻麻
+我觉得女生可以戴点寓意美好的小首饰，尤其像我这种存不住钱的，最近入
+了普陀羊羊得亿手链。
+#红绳手链 #首饰分享 #好看的首饰能增加幸福感 #好运手绳新年红绳 #吉...
+@雨辰麻麻创作的原声
+更多
+```
+
+- The repaired transition passed through a brief `正在加载视频` state, then
+  rendered the next portrait video and later restored the same Following work
+  after a Recommendation round trip.
+
+### Confirmed interface facts
+
+- The tvOS surface is `1920×1080`; the screenshots use a top-left pixel origin.
+- The signed-in sidebar is a leading dark-glass panel. The current section uses
+  a full white capsule; `关注` was the selected capsule in the final check.
+- Following uses the same full-screen short-video surface as Recommendation:
+  passive leading navigation glyph, bottom-left editorial metadata, trailing
+  vertical action rail, and portrait video with an ambient blurred edge field.
+- The repaired Following feed is not a separate list page and does not expose
+  browser chrome.
+- Real followed-author data appeared instead of the signed-out login gate after
+  login. The content metadata, author avatar, action rail, and video surface were
+  all populated.
+- One Down press changed the active media frame while keeping the persistent
+  chrome composition stable.
+- After switching to Recommendation and back, the same Following author and
+  caption returned, confirming the retained current work/queue behavior.
+
+### Coordinates, sizes, and crops
+
+- All inspected captures are full-frame `1920×1080` tvOS screenshots.
+- No crop was applied when reviewing the Following behavior.
+- The screenshot coordinate origin is top-left `(0, 0)`.
+- The final verified image is a full physical-screen capture. Its exact UI
+  element bounding boxes were not separately instrumented; tvOS geometry remains
+  governed by the canonical 60 pt playback safe inset.
+- The sidebar visual region is leading-anchored and substantially narrower than
+  the screen. Exact pixel bounds are intentionally not invented here.
+
+### Local image paths and source material
+
+- Final repaired Following capture:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.2.49-following-verified.png`
+- Old signed-out failure/system-surface capture:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/live-e2e-following-failure.png`
+- Old v0.2.36 authenticated Following capture:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/live-ui-e2e.Ij2FCp/B35B1C02-F7F2-4CF8-BF1C-321BF8486A98.png`
+- Old real-network UI attachment manifest:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/live-ui-e2e.Ij2FCp/manifest.json`
+- Transient Device Hub captures taken during login and navigation were displayed
+  by Computer Use but not separately persisted. The final full-frame screenshot
+  above preserves the repaired Following visual state.
+
+### Decisions, uncertainty, and follow-up
+
+- Upstream DouDuo proves the session with `user/profile/self` before trusting
+  the first `/aweme/v1/web/follow/feed/` page. DouTV now follows that order.
+- Explicit login loss is distinguished from a transient profile/network error.
+  Only explicit `401`, business code `8`, or login-required text invalidates the
+  local authenticated state.
+- The exact endpoint payload was not dumped into this note because it contains
+  account-scoped feed data. The visible real Following content and simulator
+  request success are the recorded evidence.
+- The simulator window title still displays the older device label
+  `DouTV v0.2.36`; `simctl listapps` independently reported the installed app as
+  `CFBundleShortVersionString = 0.2.49`, `CFBundleVersion = 51`.
+- Remaining uncertainty is limited to server behavior for unusual expired
+  session responses that omit both HTTP 401 and business code 8. Such responses
+  remain retryable errors rather than silently clearing a possibly valid login.
+
+### Relocation and reproduction
+
+- Reopen the final image by its absolute path above.
+- Recreate the verification by installing the `v0.2.49` Debug app on simulator
+  `14771020-0E6A-4277-AF5E-BC6AB0E154B6`, preserving its data container, then:
+  1. Press Menu to open the sidebar.
+  2. Select `关注`.
+  3. Wait for a real followed-author video to appear.
+  4. Press Down to switch one item.
+  5. Switch to `推荐`, reopen the sidebar, and select `关注` again.
+  6. Confirm the current followed work metadata is restored.
+- Capture a replacement full-screen state with:
+
+```sh
+xcrun simctl io 14771020-0E6A-4277-AF5E-BC6AB0E154B6 \
+  screenshot .codex-handoff/v0.2.49-following-verified.png
+```
+
+- Continue from this textual handoff; the raw screenshots are evidence only and
+  are not required for further implementation work.
+
+### Follow-up: recommendation freshness, multi-author Following, and avatar stability
+
+- The user reported three additional visual/data issues after the first
+  verification: repeated Recommendation content after relaunch, a Following
+  queue dominated by one author, and flicker on every remote avatar.
+- Completion state: all three were addressed and verified on the real-account
+  tvOS simulator.
+- After relaunch, Recommendation started from a different unseen work rather
+  than the previously viewed `小宇说剧` sequence.
+- Following now interleaves authors. One Down press moved from the first
+  `雨辰麻麻` work to a normal playable `胡小喵` video. The former `胡小喵`
+  image-only work was filtered out and no longer became a blank loading page.
+- The following item after that returned to another `雨辰麻麻` video. The web
+  endpoint returned author-grouped pages, so the client preserves order inside
+  each author bucket while round-robining the buckets it actually received.
+- Every avatar call site uses the shared `TVRemoteImage` component. When a
+  signed avatar URL changes, the decoded old image remains visible until the
+  new image is ready instead of reverting to the initial-letter placeholder.
+- The shared auth publisher now emits only real login-state transitions, and
+  the account-profile subscriber removes duplicate values. This prevents one
+  menu opening from repeatedly restarting profile requests and image loads.
+
+#### Latest confirmed OCR
+
+```text
+@胡小喵
+星期一 是红色的，怎么说呢⁉️
+#日常自拍分享 #地铁氛围感随拍 #自拍 #星期一是红色的 #松弛感日常瞬间
+@饺子创作的原声
+更多
+```
+
+The next image-only item was excluded. The following screenshot returned to:
+
+```text
+@雨辰麻麻
+我甜甜的恋爱都谈上了，当然也要戴上甜甜的中国黄金珍尚银蓝桉遇鸟足银
+项链了，这款是女款带立链，很有高级感，也很适合作为生日圣诞礼物送女
+友。...
+站在幸福里(氛围版)(剪辑版)
+```
+
+#### Latest local image paths
+
+- Following after gallery filtering, full `1920×1080` capture:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.2.49-following-gallery-filtered.png`
+- Four consecutive sidebar screenshots:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.49-avatar/avatar-1.png`
+  through `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.49-avatar/avatar-4.png`
+- 120×120 sidebar-avatar crops with top-left origin:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.49-avatar/crop-1.png`
+  through `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.49-avatar/crop-4.png`
+- Crop command used:
+
+```sh
+ffmpeg -i avatar-N.png -vf 'crop=120:120:45:65' -frames:v 1 crop-N.png
+```
+
+- All four avatar crops produced SHA-256:
+  `f47e4ea8d59a189c036c4b1fa367ff6c9ed55bcbb62b81041aa831c3f120f8df`
+
+#### Decisions and remaining uncertainty
+
+- Image-only posts are intentionally excluded from all video Feed mappings for
+  now. The product decision was to keep the TV Feed video-only rather than show
+  an unplayable or blank gallery surface.
+- The transient multi-page/interleaved strategy shown during early visual testing
+  was superseded at the user's request to match the replicated app exactly. The
+  final implementation preserves server order, requests one page initially, and
+  fetches later cursor pages only when the queue approaches its tail.
+- No new avatar image should be re-opened for this task. Continue from this text
+  and the paths above if a later regression investigation explicitly reopens
+  the visual evidence.
+
