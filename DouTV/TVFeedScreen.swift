@@ -64,11 +64,13 @@ struct TVFeedScreen: View {
     @State private var progressTrackWidth: CGFloat = 0
     @State private var navigationReopenBlockedUntil: TimeInterval = 0
     @State private var feedFocusRequestGeneration = 0
+    @State private var playbackFocusSurfaceGeneration = 0
     @State private var playPauseRouter = ShortsPlayPauseRouter()
     @State private var playbackFeedback: PlaybackFeedback?
     @State private var playbackFeedbackTask: Task<Void, Never>?
     @State private var progressHint: String?
     @State private var progressHintTask: Task<Void, Never>?
+    @State private var progressFocusTask: Task<Void, Never>?
     @FocusState private var playbackRecoveryFocused: PlaybackRecoveryFocus?
     private let trailingPanelWidth = TVDesign.trailingPanelWidth
     private let focusRouter = FocusRouter()
@@ -164,6 +166,7 @@ struct TVFeedScreen: View {
             playbackLayer
             if !showAuthor {
                 playbackScrim
+                danmakuOverlay
                 transientFeedContent
                     .animation(
                         reduceMotion
@@ -237,6 +240,23 @@ struct TVFeedScreen: View {
         )
         .ignoresSafeArea()
         .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var danmakuOverlay: some View {
+        if model.danmakuEnabled,
+           model.current?.playbackURL != nil,
+           model.playback.playbackError == nil {
+            TVDanmakuOverlay(
+                items: model.danmakuItems,
+                playback: model.playback,
+                density: model.danmakuDensity,
+                playbackRate: Double(model.playbackRate),
+                topInset: TVDesign.topInset
+            )
+            .id(model.current?.id)
+            .ignoresSafeArea()
+        }
     }
 
     @ViewBuilder
@@ -513,6 +533,8 @@ struct TVFeedScreen: View {
         }
         .onChange(of: model.progressVisible) { _, visible in
             if !visible, !showComments, !showAuthor, !showMore {
+                progressFocusTask?.cancel()
+                progressFocusTask = nil
                 if focused == .progress {
                     focused = .playback
                 }
@@ -536,12 +558,30 @@ struct TVFeedScreen: View {
             bufferingIndicatorTask?.cancel()
             playbackFeedbackTask?.cancel()
             horizontalTapTask?.cancel()
+            progressFocusTask?.cancel()
             progressHintTask?.cancel()
         }
     }
 
     private var feedPresentationLifecycle: some View {
         feedInteractionLifecycle
+        .task(id: model.current?.id) {
+            guard
+                let item = model.current,
+                model.isFeedContentVisible
+            else {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(450))
+            guard
+                !Task.isCancelled,
+                model.current?.id == item.id,
+                model.isFeedContentVisible
+            else {
+                return
+            }
+            prefetchAuthorPanelData(for: item)
+        }
         .onChange(of: model.current?.id) { _, _ in
             guard
                 !showAuthor,
@@ -623,7 +663,10 @@ struct TVFeedScreen: View {
                 model.hidePlayerProgress()
                 focused = .playback
             } else {
-                restorePlaybackFocus()
+                // Author playback temporarily covers this entire root view.
+                // closeAuthorPanel owns the reintroduction of playback focus
+                // after the covered root is interactive again.
+                model.hidePlayerProgress()
             }
         }
         .onChange(of: showMore) { _, shown in
@@ -674,14 +717,13 @@ struct TVFeedScreen: View {
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, TVDesign.videoOverlayInset)
-                        .padding(.vertical, 26)
+                        .padding(
+                            .top,
+                            TVPlaybackChromeMetrics.metadataTopPadding
+                        )
                         .frame(
                             maxWidth: .infinity,
                             alignment: .leading
-                        )
-                        .padding(
-                            .bottom,
-                            TVPlaybackChromeMetrics.metadataBottom
                         )
                         .offset(
                             y: model.progressVisible
@@ -728,12 +770,13 @@ struct TVFeedScreen: View {
     }
 
     private var playbackFocusSurface: some View {
-        Button(action: revealPlaybackControls) {
+        Button(action: activateCurrentContent) {
             Color.clear
                 .contentShape(Rectangle())
         }
         .buttonStyle(TVPlaybackFocusButtonStyle())
         .focused($focused, equals: .playback)
+        .id(playbackFocusSurfaceGeneration)
         .prefersDefaultFocus(prefersDefaultFocus, in: preferredFocusNamespace)
         .onMoveCommand(perform: handlePlaybackSurfaceMove)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -768,7 +811,10 @@ struct TVFeedScreen: View {
                 .accessibilityIdentifier("doutv.title")
 
             HStack(spacing: 18) {
-                Label(item.music.isEmpty ? "原声" : item.music, systemImage: "music.note")
+                Label(
+                    item.music.isEmpty ? "原声" : item.music,
+                    systemImage: "music.note"
+                )
                     .lineLimit(1)
                     .accessibilityIdentifier("doutv.music")
                 if item.isAd == true {
@@ -1571,15 +1617,40 @@ struct TVFeedScreen: View {
         }
     }
 
+    private func activateCurrentContent() {
+        guard model.current != nil else { return }
+        revealPlaybackControls()
+    }
+
     private func revealPlaybackControls() {
         guard !model.progressVisible else { return }
         clearProgressHint()
         model.showPlayerProgress()
         focused = .progress
+        progressFocusTask?.cancel()
+        progressFocusTask = Task { @MainActor in
+            await Task.yield()
+            guard
+                !Task.isCancelled,
+                model.progressVisible,
+                !sidePanelVisible,
+                !showLogin,
+                !navigationVisible,
+                focused == nil
+                    || focused == .playback
+                    || focused == .progress
+            else {
+                return
+            }
+            focused = .progress
+            progressFocusTask = nil
+        }
     }
 
     private func returnToVideo(showHint: Bool) {
         cancelPendingHorizontalTap()
+        progressFocusTask?.cancel()
+        progressFocusTask = nil
         if activeHoldDirection != nil {
             endHorizontalHold()
         }
@@ -1627,7 +1698,7 @@ struct TVFeedScreen: View {
         guard
             model.progressVisible,
             model.playback.isPlaying,
-            focused == .progress,
+            focused == .progress || focused == .playback,
             !progressTouchActive,
             activeHoldDirection == nil,
             !sidePanelVisible,
@@ -1637,12 +1708,13 @@ struct TVFeedScreen: View {
             return
         }
         cancelPendingHorizontalTap()
+        progressFocusTask?.cancel()
+        progressFocusTask = nil
         focused = .playback
         Task { @MainActor in
             await Task.yield()
             guard
                 model.progressVisible,
-                focused == .playback,
                 model.playback.isPlaying
             else {
                 return
@@ -1821,6 +1893,7 @@ struct TVFeedScreen: View {
 
     private func openAuthorPanel(_ item: FeedItem) {
         model.hidePlayerProgress()
+        prefetchAuthorPanelData(for: item)
         if uiState.authorPanelCache?.matches(item) != true {
             let seed = presentationMode == .authorPlayback
                 ? model.authorPlaybackPanelSeed
@@ -1843,16 +1916,77 @@ struct TVFeedScreen: View {
         }
     }
 
+    private func prefetchAuthorPanelData(for item: FeedItem) {
+        let cache: TVAuthorPanelCache
+        if let existing = uiState.authorPanelCache,
+           existing.matches(item) {
+            cache = existing
+        } else {
+            uiState.authorPanelCache?.worksPrefetchTask?.cancel()
+            uiState.authorPanelCache?.profilePrefetchTask?.cancel()
+            let seed = presentationMode == .authorPlayback
+                ? model.authorPlaybackPanelSeed
+                : nil
+            cache = TVAuthorPanelCache(
+                item: item,
+                initialWorks: seed?.items ?? [],
+                initialCursor: seed?.cursor ?? "0",
+                initialHasMore: seed?.hasMore ?? false,
+                profile: item.author.hasExtendedProfile
+                    ? item.author.profile()
+                    : nil
+            )
+            uiState.authorPanelCache = cache
+        }
+
+        if !cache.worksLoaded, cache.worksPrefetchTask == nil {
+            cache.worksPrefetchTask = Task { @MainActor [weak model, weak cache] in
+                guard let model, let cache else { return }
+                let page = try? await model.fetchAuthorWorks(
+                    for: item,
+                    cursor: "0"
+                )
+                guard
+                    uiState.authorPanelCache === cache,
+                    let page
+                else {
+                    cache.worksPrefetchTask = nil
+                    return
+                }
+                cache.pager.accept(page)
+                cache.worksLoaded = true
+                cache.worksPrefetchTask = nil
+            }
+        }
+
+        if !cache.profileLoaded, cache.profilePrefetchTask == nil {
+            cache.profilePrefetchTask = Task { @MainActor [weak model, weak cache] in
+                guard let model, let cache else { return }
+                let profile = try? await model.fetchAuthorProfile(for: item)
+                guard uiState.authorPanelCache === cache else {
+                    cache.profilePrefetchTask = nil
+                    return
+                }
+                if let profile {
+                    cache.profile = profile.mergingFallback(item.author)
+                    cache.profileLoaded = true
+                }
+                cache.profilePrefetchTask = nil
+            }
+        }
+    }
+
     private func closeAuthorPanel() {
         blockNavigationReopen()
         if presentationMode == .feed {
             model.endAuthorPlayback()
         }
+        focused = nil
         withAnimation(.easeInOut(duration: 0.22)) {
             showAuthor = false
         }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(420))
+            try? await Task.sleep(for: .milliseconds(440))
             guard
                 !showAuthor,
                 !sidePanelVisible,
@@ -1862,9 +1996,13 @@ struct TVFeedScreen: View {
                 return
             }
             model.hidePlayerProgress()
-            focused = .playback
-            resetFocus(in: preferredFocusNamespace)
-            try? await Task.sleep(for: .milliseconds(500))
+            // Returning from the scoped author player can leave the covered
+            // root's FocusState logically on .playback while tvOS no longer
+            // considers that pre-cover focus node active. Recreate only the
+            // transparent full-screen focus surface so the final focus
+            // handoff has a fresh target.
+            playbackFocusSurfaceGeneration &+= 1
+            try? await Task.sleep(for: .milliseconds(80))
             guard
                 !showAuthor,
                 !sidePanelVisible,
@@ -2167,7 +2305,7 @@ struct TVFeedScreen: View {
 }
 
 private enum TVPlaybackChromeMetrics {
-    static let metadataBottom: CGFloat = 60
+    static let metadataTopPadding: CGFloat = 26
     static let metadataProgressLift: CGFloat = 136
 }
 

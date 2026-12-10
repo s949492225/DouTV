@@ -251,6 +251,22 @@ public enum FeedDanmakuDensity: String, CaseIterable, Identifiable, Sendable {
         case .high: 200
         }
     }
+
+    public var maxLanes: Int {
+        switch self {
+        case .light: 2
+        case .standard: 4
+        case .high: 6
+        }
+    }
+
+    public var maxPerSecond: Int {
+        switch self {
+        case .light: 3
+        case .standard: 6
+        case .high: 12
+        }
+    }
 }
 
 public struct FeedItem: Codable, Equatable, Identifiable, Sendable {
@@ -269,6 +285,7 @@ public struct FeedItem: Codable, Equatable, Identifiable, Sendable {
     public let userDigged: Int?
     public let isCollect: Int?
     public let gears: [FeedVideoGear]?
+    public let hashtags: [String]?
 
     public init(
         id: String,
@@ -285,7 +302,8 @@ public struct FeedItem: Codable, Equatable, Identifiable, Sendable {
         publishedAt: TimeInterval? = nil,
         userDigged: Int? = nil,
         isCollect: Int? = nil,
-        gears: [FeedVideoGear]? = nil
+        gears: [FeedVideoGear]? = nil,
+        hashtags: [String]? = nil
     ) {
         self.id = id
         self.desc = desc
@@ -302,6 +320,7 @@ public struct FeedItem: Codable, Equatable, Identifiable, Sendable {
         self.userDigged = userDigged
         self.isCollect = isCollect
         self.gears = gears
+        self.hashtags = hashtags
     }
 
     public var playbackURL: URL? {
@@ -337,6 +356,7 @@ public struct FeedItem: Codable, Equatable, Identifiable, Sendable {
         return candidates.first.flatMap { URL(string: $0.url) }
             ?? playbackURL
     }
+
 }
 
 public struct FeedPage: Codable, Equatable, Sendable {

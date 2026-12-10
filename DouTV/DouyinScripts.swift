@@ -86,6 +86,10 @@ enum DouyinScripts {
       const stats = aweme.statistics || {};
       const author = aweme.author || {};
       const music = aweme.music || {};
+      const hashtags = [...new Set([
+        ...(aweme.text_extra || []).map(item => item && item.hashtag_name),
+        ...(aweme.cha_list || []).map(item => item && item.cha_name)
+      ].filter(tag => typeof tag === 'string' && tag.trim()))];
       return {
         id: String(aweme.aweme_id),
         desc: aweme.desc || '',
@@ -115,17 +119,19 @@ enum DouyinScripts {
         },
         music: music.title || '',
         gears: gearList(video),
-        isAd: (aweme.is_ads || aweme.raw_ad_data) ? true : null,
+        hashtags: hashtags,
+        isAd: (aweme.is_ads || aweme.raw_ad_data || aweme.ad_info) ? true : null,
         publishedAt: typeof aweme.create_time === 'number' ? aweme.create_time : null,
         userDigged: aweme.user_digged ? 1 : 0,
         isCollect: (aweme.is_collect || aweme.is_collected || aweme.collect_stat === 1) ? 1 : 0
       };
     };
+    const itemPlayable = item => !!(item && item.play);
     """#
 
     static let feed = #"""
     const params = Object.assign({}, base, {
-      count: '12',
+      count: '10',
       refresh_index: refresh,
       video_type_select: '1',
       aweme_pc_rec_raw_data: JSON.stringify({
@@ -156,12 +162,29 @@ enum DouyinScripts {
     const items = (decoded.aweme_list || [])
       .filter(aweme => aweme && aweme.video && !aweme.cell_room)
       .map(mapAweme)
-      .filter(aweme => aweme.play);
+      .filter(itemPlayable);
     return JSON.stringify({
       status: businessStatus(decoded, response),
       items,
       hasMore: !!decoded.has_more,
       msg: decoded.status_msg || null
+    });
+    """#
+
+    static let playbackStats = #"""
+    const response = await req(
+      'POST',
+      '/aweme/v2/web/aweme/stats/?' + q({}),
+      new URLSearchParams({
+        aweme_type: type,
+        item_id: id,
+        source: '0',
+        play_delta: '1'
+      }).toString()
+    );
+    return JSON.stringify({
+      status: response.s,
+      body: response.t || ''
     });
     """#
 
@@ -426,7 +449,7 @@ enum DouyinScripts {
     const items = entries
       .filter(entry => entry && entry.type === 1 && entry.aweme_info)
       .map(entry => mapAweme(entry.aweme_info))
-      .filter(item => item.play);
+      .filter(itemPlayable);
     const users = entries
       .filter(entry => entry && entry.type === 4)
       .flatMap(entry => entry.user_list || [])
@@ -689,7 +712,7 @@ enum DouyinScripts {
       .map(entry => entry && (entry.aweme || entry.aweme_info))
       .filter(Boolean)
       .map(mapAweme)
-      .filter(item => item.play);
+      .filter(itemPlayable);
     return JSON.stringify({
       status: response.s,
       items,
@@ -942,7 +965,7 @@ enum DouyinScripts {
         return Number(aweme.status && aweme.status.private_status) !== 1;
       })
       .map(mapAweme)
-      .filter(item => item.play);
+      .filter(itemPlayable);
     return JSON.stringify({
       status: response.s,
       code: decoded.status_code ?? null,
@@ -1119,7 +1142,7 @@ enum DouyinScripts {
     const items = (decoded.aweme_list || [])
       .filter(item => item && item.video && !item.is_ads)
       .map(mapAweme)
-      .filter(item => item.play);
+      .filter(itemPlayable);
     return JSON.stringify({
       status: response.s,
       items,
@@ -1240,7 +1263,7 @@ enum DouyinScripts {
     const items = (decoded.aweme_list || [])
       .filter(aweme => aweme && aweme.video && !aweme.is_ads)
       .map(mapAweme)
-      .filter(item => item.play);
+      .filter(itemPlayable);
     return JSON.stringify({
       status: response.s,
       items,
@@ -1273,7 +1296,7 @@ enum DouyinScripts {
     let items = decoded ? (decoded.aweme_list || [])
       .filter(aweme => aweme && aweme.video && !aweme.is_ads)
       .map(mapAweme)
-      .filter(item => item.play) : [];
+      .filter(itemPlayable) : [];
     if (items.length === 0) {
       const alternate = await req(
         'GET',
@@ -1289,7 +1312,7 @@ enum DouyinScripts {
         ? (alternateDecoded.aweme_list || [])
           .filter(aweme => aweme && aweme.video && !aweme.is_ads)
           .map(mapAweme)
-          .filter(item => item.play)
+          .filter(itemPlayable)
         : [];
       if (alternateItems.length > 0) {
         response = alternate;

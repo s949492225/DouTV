@@ -674,3 +674,269 @@ Earlier final-build landscape real-network sample:
 - To regenerate the real-network pair, install the Debug simulator app, launch `app.doutv.client`, select the video, capture immediately, wait at least seven seconds, and capture again. Do not use a fixture URL because `example.invalid` has no decoded video surface.
 - The same focused result can be regenerated with `xcodebuild -only-testing:DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback test`, then exported with `xcrun xcresulttool export attachments`.
 
+## 2026-12-10 - v0.2.44 immediate real-network relaunch and audio-device recovery
+
+### Task goal and completion state
+
+- Goal: launch the released v0.2.44 build again and determine whether the observed playback-failure dialogue was caused by Douyin's interface or by the local runtime.
+- Completion state: resolved. The app initially showed `当前视频无法播放` for the first item and several adjacent items. Simulator logs proved media HTTP/CDN traffic and track inspection succeeded, but CoreAudio failed to create the default output device. Rebooting the tvOS simulator restored audio initialization; the same installed app then played real network content normally.
+
+### OCR confirmed from the failed-state screenshot
+
+```text
+当前视频无法播放
+The operation could not be completed
+重试
+下一条
+```
+
+Successful relaunch OCR:
+
+```text
+@冉十一
+你出现时心动就有了定义...#爱情 #日常vlog #脱单 #遗憾
+@冉十一创作的原声
+2.8万
+1957
+1441
+更多
+```
+
+### Confirmed root cause and facts
+
+- The failure was not a Douyin feed API failure. AVFoundation logs show successful HTTP media reads of roughly 31–32 MB, recognized AAC audio and H.264 video tracks, valid duration and bitrate metadata, and repeated CDN read-ahead activity.
+- The local CoreAudio pipeline repeatedly reported `AQMEIO.cpp:364 error -66680 finding/initializing Default-InputOutput`, `HALC_ProxyObjectMap.cpp:538 there is no system object`, and `AVFoundationErrorDomain -11800` with underlying status `-12746`.
+- Those errors occurred while AVFoundation tried to build the audio render pipeline; the player then posted `FailedToBecomeReadyForPlayback` and removed the media item before the active video could become ready.
+- Multiple adjacent items changed their ambient background but inherited the same simulator audio-device failure.
+- Shutting down and booting the tvOS simulator restored the audio system. Relaunching the unchanged v0.2.44 app then loaded and played the real recommendation video shown in the successful screenshot.
+
+### Local screenshots
+
+- Initial failed launch: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.44-run-now/current.png`
+- Repeated failed launch: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.44-run-now/relaunched.png`
+- Last sampled adjacent-item failure: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.44-run-now/latest.png`
+- Successful real-network playback after simulator reboot: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.44-run-now/after-simulator-reboot.png`
+- All are simulator-native 1920×1080 PNG screenshots with top-left origin, scale factor 1, and no crop.
+
+### Decisions, uncertainty, and follow-up
+
+- No source or release artifact was changed during this diagnostic run.
+- The generic user-facing error remains intentionally compact, but the retained logs identify the local audio-device failure precisely.
+- If the same `-12746` failure recurs, reboot the simulator or restart the host audio service before treating it as a network/API regression.
+
+## 2026-12-10 - v0.2.45 live prewarm and danmaku top alignment
+
+### Task goal and completion state
+
+- Goal: finish the remaining preload parity, keep the next live room continuously decoding, and correct the danmaku band so it starts immediately below the canonical top safe-area offset.
+- Completion state: complete for the verified code paths. The next live room reaches `已预热出画` before selection, its existing `AVPlayer` is handed to the visible page, the switched live frame is actually visible, and the real-network danmaku band now begins near screen `y=160` rather than the previous double-inset position near `y=220`.
+
+### Interface facts confirmed from images and tests
+
+- The first live-room capture is intentionally mid-connect: it shows the live title and metadata over the ambient image with a centered spinner. Its transition into the second capture proves the later visible frame is not simply the first frame left onscreen.
+- Before the second live capture, the accessibility status element read `已预热出画`. After selecting the forward channel, the title changed, the footer remained open, and the actual portrait live video was visible in the upper player surface. The selected footer card used the white focus outline.
+- The live page now observes `PlaybackController`. Without that observation, the warmed player had been adopted in state but `TVPlayerSurface` retained the previous layer, leaving only the ambient background visible.
+- The live warm player originally started with the unverified feed HLS and then ignored the resolver's H.264 URL because the room ID was unchanged. Matching both room ID and final source URL fixed the no-frame warm path.
+- In the real-network danmaku capture, OCR text boxes begin at `y=159–162` and occupy the upper band down to approximately `y=279`. The first lane is visibly near `y=170`, matching the intended `60 pt` safe-area offset plus `100 pt` top origin.
+- The previous implementation was inside a safe-area-constrained container whose top was already around `y=60`, then added `topInset(60)+100`; that produced an effective top near `y=220`. Making the overlay ignore the safe area and fill the physical screen removed the duplicate inset.
+- The focused danmaku panel test still passes after the geometry change, so panel focus isolation and Menu return were preserved.
+
+### OCR confirmed from the live preload first capture
+
+```text
+•LIVE
+苗族生活
+乡村苗小妹： 2310
+```
+
+### OCR confirmed from the live preload second capture
+
+The `28` fragment in the second line is an OCR artifact around the viewer icon; it is not treated as interface copy.
+
+```text
+• LIVE
+实体失败落魄老板娘转战抖音直播
+大米姐15:20新 28
+3687
+切换直播
+LIVE
+LIVE
+LIVE
+LIVE
+LIVE
+实体失败洛晛老板娘转战抖音直播
+LIVE
+苗族生活
+乡村苗小妹•2310・赞
+实体失败落魄老板娘转战
+抖音直播
+大米姐15:20新・3687•赞
+新号开播咋这么多人？
+二姐来了・9320・赞
+172脸居然长这样…
+椰・25・赞
+宜州哥
+宜州哥・522・赞
+136场跑山黑猪
+山与白｜我是老
+```
+
+### OCR confirmed from the real-network danmaku capture
+
+```text
+匹夫
+红色
+好看
+和糖米［戳手手］
+为啥不是黑狗血
+超杀女演过
+礼堂顶针
+魔女嘉莉
+吃血旺了
+霸之意志［咒骂］
+祖国人制造中
+？换演员了
+嘉丽
+开刀作
+26.4万
+4.2万
+3642
+＠郭郭剧场
+一场毕业典礼，变成千人葬礼，现代惊悚小说大师斯蒂芬，金处女作 惊悚剧
+魔女嘉莉第一到第五集精讲合集#斯蒂芬金#惊悚悬疑#魔女嘉莉#新片速递#
+抖音精选
+＠郭郭剧场创作原声
+更多
+自己的举动即将害死自
+```
+
+### OCR confirmed from the focused danmaku fixture capture
+
+```text
+晚风真的有画面感
+@城市漫游
+在城市的夜色里慢下来，看看晚风经过的地方。
+「 DouTV•原声
+♥
+12.8万
+8600
+1240
+•••
+更多
+```
+
+### Coordinates, dimensions, and image metadata
+
+- Every retained PNG below is `1920×1080`, 8-bit simulator-native output, 72 DPI metadata, scale factor 1, top-left coordinate origin, with no crop or resize applied by this inspection.
+- Real danmaku boxes include `匹夫` at approximately `x=343..379, y=162..184`, `为啥不是黑狗血` at `x=1281..1407, y=159..184`, and the lower visible lane sample `吃血旺了` at `x=1429..1499, y=256..279`.
+- In the focused fixture, `晚风真的有画面感` is at approximately `x=438..578, y=162..184`; metadata begins near `y=898`, confirming the danmaku overlay is using the full physical screen while the persistent bottom band keeps its own safe-area anchor.
+- Live first-capture labels: LIVE at approximately `x=70..151, y=75..98`; title at `x=181..296, y=61..95`; owner/viewers at `x=181..438, y=103..131`.
+- Live second-capture labels: title at approximately `x=181..600, y=61..95`; footer heading `切换直播` at `x=61..203, y=714..751`; the focused second card title begins near `x=393, y=954`.
+- The second live player surface occupies the upper approximately `0..691` px in footer-open state; the live portrait content itself is visible and centered, not replaced by the blurred ambient layer.
+
+### Local screenshots and result bundles
+
+- Live preload first room: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.45-live-warm-e2e7/attachments/314C4490-E63C-4C13-A5A9-FFBF6CDA3782.png`
+- Live preload switched room with visible video: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.45-live-warm-e2e7/attachments/AB168B37-96D5-494A-9AEF-7E75204D5ACD.png`
+- Live preload result bundle: `/tmp/doutv-v0.2.45-live-warm-e2e7-20261210.xcresult`
+- Real-network danmaku full-screen capture: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.45-danmaku-position/danmaku-full-screen.png`
+- Focused danmaku capture: `/Users/songlintao/Documents/appleProjects/DouTV/.build/v0.2.45-danmaku-final-ui/attachments/BC0A3912-C4FD-40D5-9FB8-86B8BF924F32.png`
+- Focused danmaku result bundle: `/tmp/doutv-v0.2.45-danmaku-final-ui-20261210.xcresult`
+- Focused playback/danmaku/author result bundle: `/tmp/doutv-v0.2.45-final-focused-ui-20261210.xcresult`
+- Account-scoped preload-cache test bundle: `/tmp/doutv-v0.2.45-preload-cache-20261210.xcresult`
+
+### Decisions, uncertainty, and relocation
+
+- Always preload means no low-power, cellular, or thermal downgrade for the three-video player window or the full next-live decoder. Background and memory-pressure release remain process-safety behavior; foreground/current-context presentation rebuilds the window.
+- The real live test requires public content and a network-connected simulator. It uses the full warm player and asserts both the warm-ready accessibility state and actual visible video after switching.
+- The real Messages prewarm test requires a signed-in simulator session. With a guest session, the app correctly shows `请先登录抖音再查看消息`; the automated test skips that path rather than claiming a guest prewarm succeeded.
+- To regenerate the live images, run `TEST_RUNNER_DOUTV_UI_LIVE_WARM_E2E=1` with `testLiveNeighborPreloadUsesDecodedPlayerWhenEnabled`, then export attachments with `xcrun xcresulttool export attachments`.
+- To regenerate the danmaku image, install `.build/DerivedData/Build/Products/Debug-appletvsimulator/DouTV.app`, launch `app.doutv.client`, wait for real danmaku, and run `xcrun simctl io 14771020-0E6A-4277-AF5E-BC6AB0E154B6 screenshot <path>`. Reopen the absolute paths above; no raw image is required after this handoff.
+
+## v0.2.45 author-page overflow, player margins, direction, and return focus
+
+### Task goal and completion state
+
+- Goal: stop author works from overflowing the rounded panel, restore physical-screen margins on the standalone author-work player, verify author-scoped Up/Down movement against DouDuo's list-player logic, and restore home-video focus after closing both the secondary player and source author page.
+- Completion: resolved and verified on the real network. All four cards in the first two author-grid rows remain inside the 1000 pt panel, the standalone player uses physical-screen 60 pt side margins, repeated Down/Down/Up/Up stays within the author queue, and the final Menu returns to focused home playback.
+
+### OCR confirmed from the latest real-network captures
+
+Author panel:
+
+```text
+郭郭剧场
+关注
+2914万 获赞
+30 关注
+174万 粉丝
+专注讲全网最细节与深度的新剧与电影
+ps:每个视频都是自己的声音～...
+作品
+相关
+刚刚看过
+如果有一种生物进化出完美隐藏技能...
+为了复仇 两个母亲复活了仇人，一口...
+14.4万 赞
+169万 赞
+炸泰剧午夜规则最新集来啦，男主...
+什么才叫做悲壮与真实，什么才叫做演...
+3446 赞
+750 赞
+```
+
+Standalone author-work player:
+
+```text
+神秘博士S8-4《倾听细听》如果有一种生物进化出完美隐藏技能
+@郭郭剧场
+如果有一种生物进化出完美隐藏技能 #神秘博士 #科幻剧 #宅家dou剧场
+@郭郭剧场创作的原声
+14.4万
+2.1万
+2583
+更多
+```
+
+The small text embedded near the top-right of the video frame is content from the source video, not app-owned chrome; its exact wording is uncertain and is not used as an implementation fact.
+
+### Confirmed layout and focus facts
+
+- Simulator coordinate origin is top-left. Captures are `1920×1080` pixels at scale factor 1, so image pixels equal simulator points for these measurements.
+- Author panel outer bounds are approximately `x=1320..1880`, `y=40..1040`, matching the required 560×1000 pt floating panel with 40 pt clearance.
+- The second author-work row ends around `y=1016`, leaving roughly 24 px above the rounded panel bottom. The focused fourth card is also asserted above the required 12 pt panel-bottom boundary.
+- Standalone-player back mark starts at approximately `x=60`; its visible circle occupies about `x=60..120`, `y=120..180`.
+- The standalone action rail remains at the physical trailing safe margin: the accessibility focus target’s right edge is `screen width - 60`, approximately `x=1860`, rather than the previous roughly 120 pt inset.
+- The transparent full-screen video focus target is `1920×1080`. After the covered author route closes, a fresh focus-surface generation is inserted and the home playback target regains `hasFocus`.
+
+### Local screenshots and result bundles
+
+- Latest author panel with prefetched works: `/tmp/doutv-author-e2e3-attachments.XGKM53/1E98628A-BE84-4C97-92CB-362D4178EC02.png`
+- Latest standalone author-work player: `/tmp/doutv-author-e2e3-attachments.XGKM53/5749AB4A-12FE-4F76-A85A-3E6C1FE87C52.png`
+- Latest author return with “刚刚看过”: `/tmp/doutv-author-e2e3-attachments.XGKM53/69E9E6E1-DF71-44AB-9679-34AAB7CE2BDF.png`
+- Latest standalone-player comments panel: `/tmp/doutv-author-e2e3-attachments.XGKM53/429DF81B-4085-4E62-A6BB-73AC8D6E7CA4.png`
+- Latest real-network result bundle with repeated Up/Down verification: `/tmp/doutv-v0.2.45-author-e2e4-20261210.xcresult`
+- Earlier real-network result bundle used for the extracted images above: `/tmp/doutv-v0.2.45-author-e2e3-20261210.xcresult`
+- Focused author-grid/player result bundle: `/tmp/doutv-v0.2.45-author-focus-layout-2-20261210.xcresult`
+- Author-direction unit result bundle: `/tmp/doutv-v0.2.45-author-direction-unit-2-20261210.xcresult`
+
+### Reference-app logic applied
+
+- DouDuo's `DYAuthorScreen` opens `DYListPlayback(items: posts, start: selectedIndex)`.
+- `DYListPlayer` starts pagination when the current item is within four items of the loaded tail, merges deduplicated author works from `loadPosts()`, and keeps vertical movement inside that list.
+- The tvOS implementation mirrors that with a filtered `FeedSequencer`, a three-item forward preload window, a four-item pagination threshold, author-ID filtering, work-ID deduplication, cursor progression guards, and an exit snapshot merged back into the source author grid.
+- Platform-specific differences remain intentional: Menu replaces the visible iOS back action, panels use focus-isolated tvOS trailing surfaces, touch paging is replaced by discrete Up/Down, and sharing remains absent per the user's product decision.
+
+### Verification and uncertainty
+
+- Fixture UI passed for author-panel bounds, both cards in the second row, standalone 60 pt side margins, author-player panels, and two-layer Menu return.
+- Real-network UI passed author prefetch (`works:0,profile:0`), first-work focus, scoped playback, Down/Down/Up/Up movement, comments, More, “刚刚看过,” and final home-focus restoration.
+- The direction unit passed repeated next/previous movement, the first-work Up boundary, author-ID containment, and restoration of the underlying feed item.
+- Real Messages prewarm still requires a signed-in simulator session; guest behavior is expected to stop at the login message and is not claimed as a successful prewarm.
+- Increase Contrast remains unavailable in the tvOS 27.2 simulator as previously documented; no new visual claim depends on it.
+
+### Relocation
+
+- The original PNGs can be reopened from the absolute paths above. The e2e3 attachments directory is temporary; regenerate through `TEST_RUNNER_DOUTV_UI_AUTHOR_E2E=1` and `xcrun xcresulttool export attachments` if the directory is removed.
+- No Base64 or complete image payload is stored here. Continue from this textual handoff unless a new visual task explicitly requires reopening a capture.
+

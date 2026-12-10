@@ -1,0 +1,168 @@
+import Foundation
+import XCTest
+@testable import DouTVCore
+
+@MainActor
+final class RecommendationSeenHistoryTests: XCTestCase {
+    func testSeenHistoryIsAccountScopedDeduplicatedAndPersistent() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let history = RecommendationSeenHistory(directory: directory)
+        history.activate(scope: "guest")
+        history.mark("a")
+        history.mark("b")
+        history.mark("a")
+
+        XCTAssertEqual(history.count, 2)
+        XCTAssertTrue(history.contains("a"))
+        XCTAssertTrue(history.contains("b"))
+        history.flush()
+
+        let reloaded = RecommendationSeenHistory(directory: directory)
+        reloaded.activate(scope: "guest")
+        XCTAssertTrue(reloaded.contains("a"))
+        XCTAssertTrue(reloaded.contains("b"))
+
+        reloaded.activate(scope: "account-1")
+        XCTAssertFalse(reloaded.contains("a"))
+        reloaded.mark("c")
+        reloaded.flush()
+
+        let accountReloaded = RecommendationSeenHistory(directory: directory)
+        accountReloaded.activate(scope: "account-1")
+        XCTAssertTrue(accountReloaded.contains("c"))
+        XCTAssertFalse(accountReloaded.contains("a"))
+    }
+
+    func testSeenHistoryCapsOldestEntries() {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let history = RecommendationSeenHistory(
+            directory: directory,
+            capacity: 3
+        )
+        history.activate(scope: "guest")
+        history.mark("a")
+        history.mark("b")
+        history.mark("c")
+        history.mark("d")
+
+        XCTAssertEqual(history.count, 3)
+        XCTAssertFalse(history.contains("a"))
+        XCTAssertTrue(history.contains("b"))
+        XCTAssertTrue(history.contains("c"))
+        XCTAssertTrue(history.contains("d"))
+    }
+
+    func testRecommendationEligibilityRemovesSeenAndCurrentIDs() {
+        let candidates = [
+            item("seen"),
+            item("current"),
+            item("fresh"),
+            item("fresh"),
+            item("")
+        ]
+
+        let eligible = RecommendationFeedPolicy.eligible(
+            candidates,
+            excluding: ["seen", "current"]
+        )
+
+        XCTAssertEqual(eligible.map(\.id), ["fresh"])
+    }
+
+    func testRecommendationFetchStopsAfterStableFooterOrFreshTarget() {
+        XCTAssertTrue(
+            RecommendationFeedPolicy.shouldContinueFetching(
+                pagesFetched: 1,
+                collectedCount: 2,
+                targetCount: 6,
+                pageItemCount: 12,
+                pageHasMore: true,
+                consecutivePagesWithoutFreshItems: 0
+            )
+        )
+        XCTAssertFalse(
+            RecommendationFeedPolicy.shouldContinueFetching(
+                pagesFetched: 2,
+                collectedCount: 6,
+                targetCount: 6,
+                pageItemCount: 12,
+                pageHasMore: true,
+                consecutivePagesWithoutFreshItems: 0
+            )
+        )
+        XCTAssertFalse(
+            RecommendationFeedPolicy.shouldContinueFetching(
+                pagesFetched: 4,
+                collectedCount: 1,
+                targetCount: 6,
+                pageItemCount: 12,
+                pageHasMore: true,
+                consecutivePagesWithoutFreshItems: 3
+            )
+        )
+        XCTAssertFalse(
+            RecommendationFeedPolicy.shouldContinueFetching(
+                pagesFetched: 1,
+                collectedCount: 1,
+                targetCount: 6,
+                pageItemCount: 12,
+                pageHasMore: false,
+                consecutivePagesWithoutFreshItems: 0
+            )
+        )
+    }
+
+    func testFollowingPagingRequiresContentAndCursorProgress() {
+        XCTAssertTrue(
+            FollowingFeedPolicy.hasMore(
+                requestedCursor: "0",
+                nextCursor: "20",
+                pageItemCount: 20,
+                serverHasMore: true
+            )
+        )
+        XCTAssertFalse(
+            FollowingFeedPolicy.hasMore(
+                requestedCursor: "20",
+                nextCursor: "20",
+                pageItemCount: 20,
+                serverHasMore: true
+            )
+        )
+        XCTAssertFalse(
+            FollowingFeedPolicy.hasMore(
+                requestedCursor: "0",
+                nextCursor: "20",
+                pageItemCount: 0,
+                serverHasMore: true
+            )
+        )
+    }
+
+    func testDanmakuDensityMatchesReplicaLimits() {
+        XCTAssertEqual(FeedDanmakuDensity.light.maxLanes, 2)
+        XCTAssertEqual(FeedDanmakuDensity.light.maxPerSecond, 3)
+        XCTAssertEqual(FeedDanmakuDensity.standard.maxLanes, 4)
+        XCTAssertEqual(FeedDanmakuDensity.standard.maxPerSecond, 6)
+        XCTAssertEqual(FeedDanmakuDensity.high.maxLanes, 6)
+        XCTAssertEqual(FeedDanmakuDensity.high.maxPerSecond, 12)
+    }
+
+    private func item(_ id: String) -> FeedItem {
+        FeedItem(
+            id: id,
+            desc: id,
+            width: 1_080,
+            height: 1_920,
+            duration: 20,
+            play: id.isEmpty ? nil : "https://example.com/\(id).mp4",
+            author: FeedAuthor(name: "author")
+        )
+    }
+}

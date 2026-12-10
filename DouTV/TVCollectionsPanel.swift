@@ -244,15 +244,18 @@ struct TVCollectionsPanel: View {
         loading = true
         defer { loading = false }
         do {
+            let requestedCursor = cursor
             let page = try await model.fetchCollectionTopics(
                 requestedKind,
-                cursor: cursor
+                cursor: requestedCursor
             )
             guard requestedKind == selectedKind else { return }
             var seen = Set(topics.map(\.id))
             topics.append(contentsOf: page.items.filter { seen.insert($0.id).inserted })
             cursor = page.cursor
             hasMore = page.hasMore
+                && page.cursor != requestedCursor
+                && !page.items.isEmpty
             errorMessage = nil
             if reset {
                 await focusFirstTopic()

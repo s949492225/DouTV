@@ -110,6 +110,21 @@
 | 直播间页面 DOM 只读轮询 | `DouyinWebKitCrawler.pollLiveChat` / `DouyinScripts.liveChatPoll` | 复用单个不可交互的隐藏 WebView 加载真实直播间，按 1 秒间隔读取聊天条目；页面保持 0.01 alpha 活跃渲染，避免隐藏视图节流 WebSocket 和定时器 |
 | 聊天加载与失败恢复 | `FeedViewModel.prepareLiveChat` / `TVLiveChatPanel` | 进入直播即预取聊天，最多保留 200 条；首条消息到达前显示加载态，失败时只保留重试焦点，新消息在用户仍停留输入区时自动滚到最新 |
 
+### v0.2.45 作者页与二级播放页对照
+
+本版直接对照仓库内 DouDuo 的 `DYAuthorScreen`、`DYListPlayback`、`DYListPlayer` 与 `DYPreloader` 复核二级播放页，不再只验证“能打开”：
+
+| 复刻 App 行为 | DouTV v0.2.45 落点 | 验证 |
+| --- | --- | --- |
+| 作者网格以当前作品数组和选中索引创建 `DYListPlayback`，列表页独立于来源页面 | `TVAuthorPanel.play` 调用 `FeedViewModel.beginAuthorPlayback`，保存来源推荐序列后建立作者作品 `FeedSequencer` | 单测确认只保留同作者可播放作品，返回后恢复原推荐项 |
+| `DYListPlayer` 的上下切换只移动列表当前项；当前项变化后同步预加载和分页 | 电视端上/下逐条调用 `advance(.previous/.next)`，焦点保持在视频；作者上下文不借用推荐流 `advance` | 真实网络连续下两条、再连续上两条；首条向上保持边界 |
+| `DYPreloader` 从当前项预加载后 3 条，紧邻下一条优先 preroll | `PlaybackController` 使用同一后 3 条窗口，下一条低延迟并 preroll，后续条目 15 秒缓冲 | 预热缓存单测与现有播放 UI 用例 |
+| `loadPosts()` 复用作者游标，要求非空、游标前进并按作品 ID 去重 | `requestMoreAuthorWorks` 在剩余不足 4 条时请求下一页，按作者过滤、按作品 ID 合并，空页/停滞游标/无新项终止 | `FeedSequencer`、`AuthorWorksPager` 与作者页 UI 用例 |
+| `DYListPlayer` 返回后由 `DYNowPlaying` 在来源作者网格中定位最后观看项 | `authorPlaybackExitSnapshot` 合并当前队列、光标和 hasMore，返回聚焦最后观看作品并标记“刚刚看过” | 真实网络作者页全链路 |
+| 复刻 App 使用可见返回按钮；全屏列表页保留同一播放/评论上下文 | tvOS 以 Menu 作为唯一返回键，左上只保留 60×60 pt 非抢焦点返回标识；评论、更多和作者页均在当前二级播放页内打开 | 焦点/边距断言和真实网络运行 |
+
+仍未迁移的手机差异仅为平台输入与几何：复刻 App 的触摸上下滑、评论底部 sheet、分享入口不进入 tvOS。电视端使用上下键单步切换、右侧焦点隔离开关面板，并继续按用户要求不提供分享。
+
 ### v0.2.35 请求、缓存与兜底迁移
 
 本轮不新增手机型功能，重点把复刻 App 中已经验证过的稳定性策略迁入 tvOS：
@@ -123,7 +138,7 @@
 | 搜索排队与安全验证恢复 | `DouyinSearchRequestGate` / `retryingSearchVerification` | 保留 1.2 秒串行间隔与 3/6 秒验证退避，同时不再吞掉 Task 取消；快速切换分类后不会继续占用搜索额度发送过期请求 |
 | 搜索分类结果对象缓存 | `loadedSearchScopes` | 空结果也会标记分类已加载，不再因为数组为空而在每次焦点切换时重复请求；新关键词才清空分类结果 |
 | 原生读取失败后回退网页 | `DouyinClient` | 延续 JavaScriptCore → Swift `URLSession` → 隐藏 WebKit 的读路径；只读请求遇到超时、连接中断或 408/429/5xx 时短退避重试一次，写请求保持单次发送，避免重复评论或互动 |
-| 相邻播放器预加载与失败兜底 | `PlaybackController` | 保留最多两个预热播放器；正常状态预热下一条，系统 Serious 时降为一条，Critical 或内存告警时释放；预热项失败后重建一次 |
+| 相邻播放器预加载与失败兜底 | `PlaybackController` | 始终保留后 3 条预热播放器；下一条系统低延迟缓冲并 preroll，更远条目约 15 秒缓冲；低电量、网络类型和热状态不降级；内存告警时释放，预热项失败后重建一次 |
 | 直播启动超时后切换线路 | `DouyinLiveRoom.orderedHLSURLs` / `PlaybackController` | 优先原画/蓝光，再依次尝试其余互不重复的 HLS；8 秒未起播或当前线路失败时自动切下一条；全部失败才显示“重新连接” |
 | 关注流刷新安全替换 | `FeedViewModel.loadFollowing` | 关注流刷新失败时恢复同一账号最近成功页和当前逻辑项，不再用错误页覆盖可播放内容；账号名、作者资料和账号库写入都增加请求作用域校验，防止切号后旧响应回写 |
 | 评论与消息错误态焦点 | `TVCommentsPanel` / `TVNoticesPanel` | 目标面板出现即持有焦点；消息空态/失败态禁用分类标签焦点，只保留“重新加载”；关闭评论或作者页后回到视频焦点，不重新展开播放控件 |

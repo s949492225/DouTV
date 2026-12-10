@@ -10,6 +10,7 @@ struct TVSettingsScreen: View {
 
     private enum SettingsFocus: Hashable {
         case quality(FeedVideoQuality)
+        case danmakuEnabled
         case danmaku(FeedDanmakuDensity)
         case startsMuted
         case ambient
@@ -183,6 +184,19 @@ struct TVSettingsScreen: View {
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
+                    settingsAction(
+                        title: model.danmakuEnabled
+                            ? "关闭视频弹幕"
+                            : "显示视频弹幕",
+                        detail: "控制视频画面上方的滚动弹幕",
+                        symbol: model.danmakuEnabled
+                            ? "captions.bubble.fill"
+                            : "captions.bubble",
+                        focus: .danmakuEnabled,
+                        identifier: "doutv.settings.danmaku-enabled"
+                    ) {
+                        model.toggleDanmaku()
+                    }
                     Text("弹幕显示")
                         .font(.system(size: TVDesign.secondarySize, weight: .semibold))
                         .foregroundStyle(TVDesign.secondaryText)
@@ -213,6 +227,7 @@ struct TVSettingsScreen: View {
                                 )
                             )
                             .focused($focused, equals: .danmaku(density))
+                            .disabled(!model.danmakuEnabled)
                             .accessibilityIdentifier(
                                 "doutv.settings.danmaku.\(density.rawValue)"
                             )

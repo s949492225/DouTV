@@ -4,6 +4,8 @@ import UIKit
 
 struct TVLivePlayerScreen: View {
     @ObservedObject var model: FeedViewModel
+    @ObservedObject private var playback: PlaybackController
+    @ObservedObject private var liveWarm = TVLiveWarmController.shared
     let room: DouyinLiveRoom
     let onReturn: () -> Void
 
@@ -16,6 +18,17 @@ struct TVLivePlayerScreen: View {
     @State private var focusGeneration = 0
     @State private var menuDismissGuardUntil: TimeInterval = 0
     @Namespace private var liveFocusScope
+
+    init(
+        model: FeedViewModel,
+        room: DouyinLiveRoom,
+        onReturn: @escaping () -> Void
+    ) {
+        _model = ObservedObject(wrappedValue: model)
+        _playback = ObservedObject(wrappedValue: model.playback)
+        self.room = room
+        self.onReturn = onReturn
+    }
 
     private enum LivePlayerFocus: Hashable {
         case player
@@ -204,8 +217,18 @@ struct TVLivePlayerScreen: View {
                 coverURL: activeRoom.cover.flatMap(URL.init(string:))
             )
 
-            TVPlayerSurface(player: model.playback.player)
+            TVPlayerSurface(player: playback.player)
                 .ignoresSafeArea()
+
+            Color.clear
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("下一间直播预热")
+                .accessibilityValue(
+                    liveWarm.nextRoomReady ? "已预热出画" : "预热中"
+                )
+                .accessibilityIdentifier("doutv.live.warm.status")
 
             if !footerVisible,
                !chatVisible,
@@ -291,7 +314,9 @@ struct TVLivePlayerScreen: View {
         }
         switch item.status {
         case .readyToPlay:
-            return "直播已就绪"
+            return model.playback.usedLivePreload
+                ? "直播已就绪，已预热"
+                : "直播已就绪"
         case .failed:
             return "播放失败"
         case .unknown:
@@ -321,6 +346,15 @@ struct TVLivePlayerScreen: View {
                     Text(activeRoom.title.isEmpty ? "\(activeRoom.owner) 正在直播" : activeRoom.title)
                         .font(.system(size: TVDesign.itemTitleSize, weight: .semibold))
                         .lineLimit(2)
+                        .accessibilityValue(
+                            model.playback.usedLivePreload
+                                ? (
+                                    model.playback.livePreloadHadFrame
+                                        ? "已预热出画"
+                                        : "已连接预热流"
+                                )
+                                : "现场连接"
+                        )
                         .accessibilityIdentifier("doutv.live.player.title")
                     HStack(spacing: 12) {
                         Text(activeRoom.owner)

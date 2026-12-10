@@ -25,6 +25,8 @@ final class JavaScriptBridgeTests: XCTestCase {
               "sec_uid": "sec-fixture",
               "avatar_thumb": {"url_list": ["https://cdn.example/avatar.jpg"]}
             },
+            "text_extra": [{"hashtag_name": "bridge-tag"}],
+            "cha_list": [{"cha_name": "fixture-tag"}],
             "statistics": {
               "digg_count": 42,
               "comment_count": 7,
@@ -46,6 +48,7 @@ final class JavaScriptBridgeTests: XCTestCase {
                 XCTAssertTrue(request.path.contains("browser_name=Safari"))
                 XCTAssertTrue(request.path.contains("browser_platform=MacIntel"))
                 XCTAssertTrue(request.path.contains("version_code=170400"))
+                XCTAssertTrue(request.path.contains("count=10"))
                 return DouyinJSResponse(
                     status: 200,
                     body: fixture,
@@ -62,6 +65,153 @@ final class JavaScriptBridgeTests: XCTestCase {
         XCTAssertEqual(page.items.first?.duration, 32)
         XCTAssertEqual(page.items.first?.author.name, "bridge-author")
         XCTAssertEqual(page.items.first?.play, "https://cdn.example/video.mp4")
+        XCTAssertEqual(
+            page.items.first?.hashtags,
+            ["bridge-tag", "fixture-tag"]
+        )
+    }
+
+    func testFeedScriptRejectsGalleryAndRecommendationLiveCards() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let room: [String: Any] = [
+            "id_str": "live-100",
+            "web_rid": "web-100",
+            "title": "海边直播",
+            "stream_url": [
+                "hls_pull_url_map": [
+                    "HD1": "https://cdn.example/live.m3u8"
+                ],
+                "stream_orientation": 1
+            ],
+            "owner": [
+                "nickname": "海风电台",
+                "avatar_thumb": [
+                    "url_list": ["https://cdn.example/live-avatar.jpg"]
+                ]
+            ],
+            "cover": [
+                "url_list": ["https://cdn.example/live-cover.jpg"]
+            ]
+        ]
+        let roomText = try XCTUnwrap(
+            String(
+                data: JSONSerialization.data(withJSONObject: room),
+                encoding: .utf8
+            )
+        )
+        let fixtureObject: [String: Any] = [
+            "status_code": 0,
+            "has_more": 0,
+            "aweme_list": [
+                [
+                    "aweme_id": "gallery-1",
+                    "desc": "图文作品",
+                    "images": [
+                        [
+                            "url_list": ["https://cdn.example/1.jpg"],
+                            "width": 1080,
+                            "height": 1920
+                        ],
+                        [
+                            "url_list": ["https://cdn.example/2.jpg"],
+                            "width": 1080,
+                            "height": 1920
+                        ]
+                    ],
+                    "music": [
+                        "title": "背景音乐",
+                        "play_url": [
+                            "url_list": ["https://cdn.example/music.m4a"]
+                        ]
+                    ],
+                    "author": ["nickname": "图集作者"]
+                ],
+                [
+                    "aweme_id": "live-card-1",
+                    "desc": "推荐直播",
+                    "cell_room": [
+                        "web_rid": "web-100",
+                        "rawdata": roomText
+                    ]
+                ],
+                [
+                    "aweme_id": "video-only-1",
+                    "desc": "普通视频",
+                    "video": [
+                        "width": 1080,
+                        "height": 1920,
+                        "duration": 12000,
+                        "play_addr": [
+                            "url_list": ["https://cdn.example/video-only.mp4"]
+                        ],
+                        "origin_cover": [
+                            "url_list": ["https://cdn.example/video-only.jpg"]
+                        ]
+                    ],
+                    "author": ["nickname": "视频作者"]
+                ]
+            ]
+        ]
+        let fixture = try XCTUnwrap(
+            String(
+                data: JSONSerialization.data(withJSONObject: fixtureObject),
+                encoding: .utf8
+            )
+        )
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.feed,
+            arguments: ["refresh": "0", "pull": "0"],
+            requestHandler: { request in
+                DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let page = try JSONDecoder().decode(FeedPage.self, from: data)
+
+        XCTAssertEqual(page.items.count, 1)
+        XCTAssertEqual(page.items.first?.id, "video-only-1")
+        XCTAssertEqual(
+            page.items.first?.play,
+            "https://cdn.example/video-only.mp4"
+        )
+    }
+
+    func testPlaybackStatsScriptBuildsStartEvent() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.playbackStats,
+            arguments: [
+                "id": "video-100",
+                "type": "0"
+            ],
+            requestHandler: { request in
+                XCTAssertEqual(request.method, "POST")
+                XCTAssertTrue(
+                    request.path.hasPrefix("/aweme/v2/web/aweme/stats/?")
+                )
+                XCTAssertEqual(
+                    request.body,
+                    "aweme_type=0&item_id=video-100&source=0&play_delta=1"
+                )
+                return DouyinJSResponse(
+                    status: 200,
+                    body: "",
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+
+        XCTAssertEqual(object["status"] as? Int, 200)
     }
 
     func testBlockedEmptyReadDoesNotMasqueradeAsSuccessfulComments() async throws {
@@ -1416,6 +1566,17 @@ final class JavaScriptBridgeTests: XCTestCase {
         XCTAssertFalse(page.items.isEmpty)
         XCTAssertNotNil(page.items.first?.playbackURL)
         XCTAssertFalse(page.items.first?.id.isEmpty ?? true)
+        XCTAssertTrue(page.items.allSatisfy(\.isPlayable))
+        XCTAssertFalse(page.items.contains { $0.id.hasPrefix("live_") })
+        if let first = page.items.first {
+            await client.reportWatch(first)
+            XCTAssertTrue(
+                client.requestLatencies.contains {
+                    $0.path == "/aweme/v2/web/aweme/stats"
+                        && $0.statusCode == 200
+                }
+            )
+        }
         if client.isLoggedIn, let first = page.items.first {
             let comments = try await client.fetchComments(first)
             XCTAssertEqual(comments.status, 200)

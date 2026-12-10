@@ -1404,6 +1404,88 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testDanmakuLoadsAutomaticallyAndCanBeDisabled() async {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: "doutv.danmaku_enabled")
+        defer {
+            if let previous {
+                defaults.set(previous, forKey: "doutv.danmaku_enabled")
+            } else {
+                defaults.removeObject(forKey: "doutv.danmaku_enabled")
+            }
+        }
+
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        for _ in 0..<20 where model.danmakuItems.isEmpty {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+
+        XCTAssertTrue(model.danmakuEnabled)
+        XCTAssertFalse(model.danmakuItems.isEmpty)
+
+        model.toggleDanmaku()
+        XCTAssertFalse(model.danmakuEnabled)
+        model.toggleDanmaku()
+        XCTAssertTrue(model.danmakuEnabled)
+    }
+
+    func testDanmakuUsesReplicaRegionLaneAndTravelMetrics() {
+        let region = TVFeedDanmakuLayout.region(
+            height: 1_080,
+            topInset: 60
+        )
+
+        XCTAssertEqual(region.top, 160)
+        XCTAssertEqual(region.bottom, 360)
+        XCTAssertEqual(TVFeedDanmakuLayout.laneHeight, 32)
+        XCTAssertEqual(TVFeedDanmakuLayout.fontSize, 17)
+        XCTAssertEqual(
+            TVFeedDanmakuLayout.travelSeconds(
+                width: 0,
+                screen: 1_920
+            ),
+            8.5,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(
+            TVFeedDanmakuLayout.travelSeconds(
+                width: 1_152,
+                screen: 1_920
+            ),
+            6,
+            accuracy: 0.001
+        )
+    }
+
+    @MainActor
+    func testBlockedKeywordImmediatelyRemovesMatchingCurrentVideo() async {
+        let defaults = UserDefaults.standard
+        let previous = defaults.stringArray(
+            forKey: "doutv.blocked_keywords"
+        )
+        defaults.removeObject(forKey: "doutv.blocked_keywords")
+        defer {
+            if let previous {
+                defaults.set(previous, forKey: "doutv.blocked_keywords")
+            } else {
+                defaults.removeObject(forKey: "doutv.blocked_keywords")
+            }
+        }
+
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        let blockedID = try! XCTUnwrap(model.current?.id)
+        let blockedTitle = try! XCTUnwrap(model.current?.desc)
+        let keyword = String(blockedTitle.prefix(4))
+
+        model.addBlockedKeyword(keyword)
+
+        XCTAssertNotEqual(model.current?.id, blockedID)
+        XCTAssertFalse(model.current?.desc.contains(keyword) == true)
+    }
+
+    @MainActor
     func testProgressAutoHideRestartsWhenPlaybackResumes() async {
         let model = FeedViewModel(
             usesFixture: true,
@@ -1572,9 +1654,64 @@ final class FeedViewModelTests: XCTestCase {
             playback.preparedPlayerObjectIdentifiersForTesting[third.id],
             thirdIdentity
         )
-        XCTAssertLessThanOrEqual(playback.preparedPlaybackItemIDs.count, 2)
+        XCTAssertLessThanOrEqual(playback.preparedPlaybackItemIDs.count, 3)
         playback.cancelPreloading()
         XCTAssertTrue(playback.preparedPlaybackItemIDs.isEmpty)
+        playback.pause()
+    }
+
+    @MainActor
+    func testPreloaderPrefillsThreeUpcomingVideosAndPrerollsOnlyNext() {
+        let playback = PlaybackController()
+        let current = FeedItem(
+            id: "preload-current",
+            desc: "Current",
+            width: 1_080,
+            height: 1_920,
+            duration: 10,
+            author: FeedAuthor(name: "Fixture")
+        )
+        let sources = (1...4).map { index in
+            PlaybackSource(
+                itemID: "preload-window-\(index)",
+                url: URL(
+                    fileURLWithPath:
+                        "/tmp/doutv-preload-window-\(index).mp4"
+                )
+            )
+        }
+
+        playback.load(
+            current,
+            playbackURL: URL(
+                fileURLWithPath: "/tmp/doutv-preload-current.mp4"
+            ),
+            autoplay: false,
+            upcomingSources: sources
+        )
+
+        XCTAssertEqual(
+            playback.preparedPlaybackItemIDs,
+            Set(sources.prefix(3).map(\.itemID))
+        )
+        XCTAssertEqual(
+            playback.preparedForwardBufferDurationsForTesting,
+            [
+                sources[0].itemID: 0,
+                sources[1].itemID: 15,
+                sources[2].itemID: 15
+            ]
+        )
+        XCTAssertEqual(
+            playback.preparedPrerollEligibilityForTesting,
+            [
+                sources[0].itemID: true,
+                sources[1].itemID: false,
+                sources[2].itemID: false
+            ]
+        )
+
+        playback.cancelPreloading()
         playback.pause()
     }
 
@@ -1890,6 +2027,8 @@ final class FeedViewModelTests: XCTestCase {
         await model.start()
         let original = try XCTUnwrap(model.current)
         let page = try await model.fetchAuthorWorks(for: original)
+        let firstWorkID = try XCTUnwrap(page.items.first?.id)
+        let authorWorkIDs = Set(page.items.map(\.id))
         let start = try XCTUnwrap(page.items.dropFirst().first)
         let otherAuthor = FeedItem(
             id: "other-author-work",
@@ -1930,9 +2069,31 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertEqual(model.authorPlaybackPanelSeed?.hasMore, false)
 
         model.advance(.next)
-        XCTAssertNotEqual(model.current?.id, original.id)
-        let watchedID = try XCTUnwrap(model.current?.id)
-        XCTAssertTrue(model.sequence.items.contains { $0.id == watchedID })
+        let firstNextID = try XCTUnwrap(model.current?.id)
+        XCTAssertNotEqual(firstNextID, start.id)
+        XCTAssertTrue(authorWorkIDs.contains(firstNextID))
+
+        model.advance(.next)
+        let secondNextID = try XCTUnwrap(model.current?.id)
+        if secondNextID != firstNextID {
+            XCTAssertTrue(authorWorkIDs.contains(secondNextID))
+        }
+
+        model.advance(.previous)
+        if secondNextID != firstNextID {
+            XCTAssertEqual(model.current?.id, firstNextID)
+            model.advance(.previous)
+        }
+        XCTAssertEqual(model.current?.id, start.id)
+
+        // Start is the second fixture work. One additional Up reaches the first
+        // author work; another Up remains there instead of escaping the queue.
+        model.advance(.previous)
+        XCTAssertEqual(model.current?.id, firstWorkID)
+        XCTAssertTrue(authorWorkIDs.contains(try XCTUnwrap(model.current?.id)))
+        model.advance(.previous)
+        XCTAssertEqual(model.current?.id, firstWorkID)
+        XCTAssertTrue(authorWorkIDs.contains(try XCTUnwrap(model.current?.id)))
 
         model.endAuthorPlayback()
 

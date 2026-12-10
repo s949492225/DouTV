@@ -18,6 +18,7 @@ struct TVAuthorPlaybackScreen: View {
             onExitRoot: onClose,
             uiState: uiState
         )
+        .ignoresSafeArea(.container, edges: .horizontal)
         .focusScope(focusScope)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(
