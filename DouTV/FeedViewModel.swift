@@ -149,6 +149,7 @@ final class FeedViewModel: ObservableObject {
     private var followRecoveryItems: [FeedItem] = []
     private var followRecoveryCurrentID: String?
     private var followRecoveryScope = ""
+    private var playbackRetryTask: Task<Void, Never>?
     private var liveRoomsLoaded = false
     private var fixturePlaybackStatusInjected = false
     private var preserveSequenceOnNextRecommendationSelection = false
@@ -1100,11 +1101,41 @@ final class FeedViewModel: ObservableObject {
 
     func primaryPlaybackAction() {
         if playback.playbackError != nil {
-            playback.retryCurrent()
-            playerState.playingDidChange(true)
+            retryCurrentPlayback()
             hidePlayerProgress()
         } else {
             togglePlayback()
+        }
+    }
+
+    func retryCurrentPlayback() {
+        guard let target = current else { return }
+        playbackRetryTask?.cancel()
+        playbackRetryTask = Task { [weak self] in
+            guard let self else { return }
+            var refreshed = target
+            if !self.usesFixture, self.client.isLoggedIn {
+                if let detail = try? await self.client.fetchVideoDetail(
+                    id: target.id
+                ) {
+                    refreshed = detail
+                }
+            }
+            guard
+                !Task.isCancelled,
+                self.current?.id == target.id
+            else {
+                return
+            }
+            if refreshed != target {
+                self.sequence.append([refreshed])
+            }
+            self.loadPlayback(
+                refreshed,
+                restartPreparedItem: true
+            )
+            self.hidePlayerProgress()
+            self.playbackRetryTask = nil
         }
     }
 
@@ -3578,15 +3609,17 @@ final class FeedViewModel: ObservableObject {
                 await self?.loadDanmaku()
             }
         }
-        let sourceURL = item.playbackURL(
+        let playbackURLs = item.playbackURLs(
             maxResolution: videoQuality.maxResolution
         )
+        let sourceURL = playbackURLs.first
         let upcomingSources = upcomingPlaybackSources()
         prefetchUpcomingMedia()
         playback.load(
             item,
             playbackURL: sourceURL,
             upcomingSources: upcomingSources,
+            fallbackPlaybackURLs: Array(playbackURLs.dropFirst()),
             reusePreparedItem: reusePreparedItem,
             restartPreparedItem: restartPreparedItem
         )

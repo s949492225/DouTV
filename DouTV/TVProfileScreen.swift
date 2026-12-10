@@ -108,9 +108,14 @@ struct TVProfileScreen: View {
             guard model.isLoggedIn else { return }
             Task {
                 await model.loadLibrary(kind)
-                if kind == .collections {
-                    focused = .collectionTopics
-                }
+            }
+        }
+        .onChange(of: focused) { _, target in
+            guard case let .libraryTab(kind) = target else {
+                return
+            }
+            if selectedLibraryKind != kind {
+                selectedLibraryKind = kind
             }
         }
         .alert("退出抖音账号？", isPresented: $confirmLogout) {
@@ -432,6 +437,7 @@ struct TVProfileScreen: View {
         VStack(alignment: .leading, spacing: 24) {
             Text("内容库")
                 .font(.system(size: TVDesign.sectionTitleSize, weight: .bold))
+                .accessibilityIdentifier("profile.library.title")
             libraryTabBar
             libraryShelf(selectedLibraryKind)
         }
@@ -464,11 +470,28 @@ struct TVProfileScreen: View {
                     .padding(.horizontal, 16)
                     .frame(minHeight: 58)
                     .contentShape(Rectangle())
+                    .scaleEffect(
+                        focused == .libraryTab(kind)
+                            ? 1.02
+                            : 1
+                    )
+                    .animation(
+                        .easeOut(duration: 0.14),
+                        value: focused == .libraryTab(kind)
+                    )
                 }
                 .buttonStyle(TVProfileLibraryTabStyle())
                 .focused($focused, equals: .libraryTab(kind))
+                .zIndex(
+                    focused == .libraryTab(kind)
+                        ? 1
+                        : 0
+                )
                 .accessibilityAddTraits(
                     selectedLibraryKind == kind ? .isSelected : []
+                )
+                .accessibilityValue(
+                    selectedLibraryKind == kind ? "已选择" : "未选择"
                 )
                 .accessibilityIdentifier(
                     "profile.library.tab.\(kind.rawValue)"
@@ -476,6 +499,11 @@ struct TVProfileScreen: View {
             }
             Spacer(minLength: 0)
         }
+        .padding(.vertical, TVDesign.focusClearance)
+        .zIndex(1)
+        .focusSection()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("profile.library.tabs")
     }
 
     @ViewBuilder
@@ -485,6 +513,9 @@ struct TVProfileScreen: View {
             HStack(alignment: .firstTextBaseline, spacing: 18) {
                 Text(kind.title)
                     .font(.system(size: TVDesign.itemTitleSize, weight: .bold))
+                    .accessibilityIdentifier(
+                        "profile.library.shelf.title.\(kind.rawValue)"
+                    )
                 Spacer()
                 Text(libraryStatusText(kind, items: items))
                     .font(.system(size: TVDesign.secondarySize, weight: .medium))
@@ -783,14 +814,11 @@ private struct TVProfileLibraryTabBody: View {
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .tvStrokeInside(
-                        isFocused
-                            ? Color.white.opacity(0.92)
-                            : Color.clear,
-                        lineWidth: isFocused ? 3 : 1
+                    .strokeBorder(
+                        Color.white.opacity(isFocused ? 0.92 : 0),
+                        lineWidth: 3
                     )
             }
-            .scaleEffect(isFocused ? 1.035 : 1)
             .shadow(
                 color: isFocused ? .white.opacity(0.16) : .clear,
                 radius: 12

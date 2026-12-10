@@ -225,6 +225,10 @@ struct TVFeedScreen: View {
                     videoGravity: videoGravity
                 )
                 .ignoresSafeArea()
+                .transaction { transaction in
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
 
                 playbackFocusSurface
             }
@@ -926,6 +930,9 @@ struct TVFeedScreen: View {
                     .overlay {
                         Text(String(item.author.name.prefix(1)))
                             .font(.system(size: 26, weight: .bold))
+                            .accessibilityIdentifier(
+                                "doutv.action.author.initial"
+                            )
                     }
             }
             .frame(width: 64, height: 64)

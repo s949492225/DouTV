@@ -194,3 +194,31 @@ Section 10 was reviewed item by item. Playback-specific and affected cross-layer
   positioned from physical screen `y=60`, while metadata remains anchored
   60 pt above the physical bottom edge. This removes the double vertical
   inset without moving content outside the overscan-safe area.
+
+### v0.2.47 focus, image, and playback stability
+
+- Remote artwork keeps the decoded image while the request key is unchanged
+  and initializes from the shared decoded-image cache. Re-entering the same
+  image view therefore does not flicker through the text placeholder.
+- Content-library tabs select on focus without a second Select press, matching
+  the search scope contract. The selection underline, rendered content, and
+  focus border therefore stay in sync. Tabs reserve
+  `TVDesign.focusClearance` above and below their focus targets; the stable
+  border is raised above adjacent controls while only the inner label scales
+  by 1.02.
+- On-demand playback receives an ordered fallback list containing eligible
+  quality gear URLs and the item's default playback URL. An active
+  `AVPlayerItem` failure advances to the next distinct source before showing
+  the failure surface.
+- A video that remains unready for ten seconds advances to its next fallback
+  or presents an actionable timeout state. Retry refreshes the current video
+  detail when logged in, replaces the sequence record, and reloads with the
+  newest signed playback source.
+- `TVPlayerSurface` is isolated from SwiftUI animation transactions. Its
+  `AVPlayerLayer` clears existing animations before and after player, gravity,
+  and frame updates, while layout also runs inside a disabled Core Animation
+  transaction. This protects the complete aspect-fit frame during switches.
+- Focused verification passed for tab focus clearance, repeated avatar pixel
+  stability, current-video retry recovery, author playback restoration, and
+  player-layer animation absence. The visual geometry was also confirmed in a
+  1920 x 1080 tvOS 27.2 simulator capture.

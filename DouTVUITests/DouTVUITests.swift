@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class DouTVUITests: XCTestCase {
     private var app: XCUIApplication!
@@ -2295,6 +2296,30 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    func testPlaybackFailureRetryReloadsCurrentVideo() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_PLAYBACK_ERROR"] = "1"
+        app.launch()
+
+        let failure = app.descendants(matching: .any)[
+            "doutv.playback.failure"
+        ]
+        let retry = app.buttons["doutv.playback.retry"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(retry, timeout: 3))
+
+        press(.select)
+
+        XCTAssertTrue(failure.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(
+            waitUntilFocused(app.buttons["doutv.playback"], timeout: 3)
+        )
+        XCTAssertTrue(app.staticTexts["doutv.title"].exists)
+        attach("playback-retry-recovers-current-video")
+    }
+
+    @MainActor
     func testVideoSelectFocusesProgressWithoutChangingPlayback() {
         enterVideo()
         let playback = app.buttons["doutv.playback"]
@@ -3363,6 +3388,83 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    func testProfileLibraryTabFocusClearanceAndPlaybackAvatarStability() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_AUTHENTICATED"] = "1"
+        app.launchEnvironment["DOUTV_UI_START_SECTION"] = "profile"
+        app.launch()
+
+        XCTAssertTrue(
+            app.staticTexts["profile.header.title"]
+                .waitForExistence(timeout: 8)
+        )
+        let libraryTitle = app.staticTexts["profile.library.title"]
+        let postsTab = app.buttons["profile.library.tab.posts"]
+        let likesTab = app.buttons["profile.library.tab.likes"]
+        let postsShelfTitle = app.staticTexts[
+            "profile.library.shelf.title.posts"
+        ]
+        XCTAssertTrue(libraryTitle.waitForExistence(timeout: 3))
+        XCTAssertTrue(postsTab.waitForExistence(timeout: 3))
+        XCTAssertTrue(postsShelfTitle.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(postsTab, timeout: 3))
+        assertLibraryTabFocusClearance(
+            postsTab,
+            below: libraryTitle,
+            above: postsShelfTitle
+        )
+        attach("profile-library-tab-focus-clearance")
+
+        for _ in 0..<2 where !likesTab.hasFocus {
+            press(.right)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(likesTab, timeout: 3))
+        let likesShelfTitle = app.staticTexts[
+            "profile.library.shelf.title.likes"
+        ]
+        XCTAssertTrue(likesShelfTitle.waitForExistence(timeout: 5))
+        XCTAssertEqual(likesTab.value as? String, "已选择")
+        assertLibraryTabFocusClearance(
+            likesTab,
+            below: libraryTitle,
+            above: likesShelfTitle
+        )
+        attach("profile-library-likes-tab-focus")
+
+        press(.menu)
+        XCTAssertTrue(
+            app.buttons["doutv.navigation.搜索"]
+                .waitForExistence(timeout: 5)
+        )
+        selectLiveSidebarItem("doutv.navigation.推荐")
+        enterVideo()
+
+        let author = app.buttons["doutv.action.author"]
+        press(.right)
+        XCTAssertTrue(waitUntilFocused(author, timeout: 3))
+        pause(0.3)
+        let avatarRegion = author.frame.insetBy(dx: 6, dy: 6)
+        let stablePixels = croppedPixelData(
+            from: app.screenshot(),
+            in: avatarRegion
+        )
+        XCTAssertNotNil(stablePixels)
+        for _ in 0..<12 {
+            pause(0.05)
+            XCTAssertEqual(
+                croppedPixelData(
+                    from: app.screenshot(),
+                    in: avatarRegion
+                ),
+                stablePixels
+            )
+        }
+        attach("playback-author-avatar-stable")
+    }
+
+    @MainActor
     func testAuthenticatedProfileExposesLogoutConfirmation() {
         relaunchAuthenticated()
         enterVideo()
@@ -3731,6 +3833,22 @@ final class DouTVUITests: XCTestCase {
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
+    @MainActor
+    private func assertLibraryTabFocusClearance(
+        _ tab: XCUIElement,
+        below previousContent: XCUIElement,
+        above nextContent: XCUIElement
+    ) {
+        XCTAssertGreaterThanOrEqual(
+            tab.frame.minY - previousContent.frame.maxY,
+            10
+        )
+        XCTAssertGreaterThanOrEqual(
+            nextContent.frame.minY - tab.frame.maxY,
+            10
+        )
+    }
+
     private func waitUntilAnyExisting(
         _ elements: [XCUIElement],
         timeout: TimeInterval
@@ -3746,6 +3864,47 @@ final class DouTVUITests: XCTestCase {
 
     private func pause(_ duration: TimeInterval = 0.25) {
         Thread.sleep(forTimeInterval: duration)
+    }
+
+    private func croppedPixelData(
+        from screenshot: XCUIScreenshot,
+        in rect: CGRect
+    ) -> Data? {
+        let image = screenshot.image
+        guard let source = image.cgImage else { return nil }
+        let scaleX = CGFloat(source.width) / image.size.width
+        let scaleY = CGFloat(source.height) / image.size.height
+        let cropRect = CGRect(
+            x: rect.minX * scaleX,
+            y: rect.minY * scaleY,
+            width: rect.width * scaleX,
+            height: rect.height * scaleY
+        ).integral
+        guard let cropped = source.cropping(to: cropRect) else {
+            return nil
+        }
+        let width = cropped.width
+        let height = cropped.height
+        var bytes = [UInt8](
+            repeating: 0,
+            count: width * height * 4
+        )
+        guard let context = CGContext(
+            data: &bytes,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+        context.draw(
+            cropped,
+            in: CGRect(x: 0, y: 0, width: width, height: height)
+        )
+        return Data(bytes)
     }
 
     private func attach(_ name: String) {

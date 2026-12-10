@@ -84,6 +84,7 @@ enum TVDesign {
     }
 }
 
+@MainActor
 struct TVRemoteImage<Placeholder: View>: View {
     let url: URL?
     let contentMode: ContentMode
@@ -91,6 +92,7 @@ struct TVRemoteImage<Placeholder: View>: View {
     let loadedAccessibilityIdentifier: String?
     let placeholder: () -> Placeholder
     @State private var image: UIImage?
+    @State private var loadedRequestKey: String?
 
     init(
         url: URL?,
@@ -104,6 +106,17 @@ struct TVRemoteImage<Placeholder: View>: View {
         self.maxPixel = maxPixel
         self.loadedAccessibilityIdentifier = loadedAccessibilityIdentifier
         self.placeholder = placeholder
+        let requestKey = Self.requestKey(for: url, maxPixel: maxPixel)
+        let cachedImage = url.flatMap {
+            TVImageCache.shared.cachedImage(
+                for: $0,
+                maxPixel: maxPixel
+            )
+        }
+        _image = State(initialValue: cachedImage)
+        _loadedRequestKey = State(
+            initialValue: cachedImage == nil ? nil : requestKey
+        )
     }
 
     var body: some View {
@@ -117,20 +130,50 @@ struct TVRemoteImage<Placeholder: View>: View {
                 placeholder()
             }
         }
-        .task(id: url.map {
-            "\($0.absoluteString)#\(maxPixel)"
-        } ?? "none") {
-            image = nil
+        .task(id: requestKey) {
+            let requestedKey = requestKey
+            if loadedRequestKey != requestedKey {
+                image = nil
+                loadedRequestKey = nil
+            }
             guard let url, ["http", "https"].contains(
                 url.scheme?.lowercased() ?? ""
             ) else {
                 return
             }
-            image = await TVImageCache.shared.load(
+            if let cached = TVImageCache.shared.cachedImage(
+                for: url,
+                maxPixel: maxPixel
+            ) {
+                image = cached
+                loadedRequestKey = requestedKey
+                return
+            }
+            let loaded = await TVImageCache.shared.load(
                 url,
                 maxPixel: maxPixel
             )
+            guard !Task.isCancelled, requestKey == requestedKey else {
+                return
+            }
+            if let loaded {
+                image = loaded
+                loadedRequestKey = requestedKey
+            }
         }
+    }
+
+    private var requestKey: String {
+        Self.requestKey(for: url, maxPixel: maxPixel)
+    }
+
+    private static func requestKey(
+        for url: URL?,
+        maxPixel: Int
+    ) -> String {
+        url.map {
+            "\($0.absoluteString)#\(maxPixel)"
+        } ?? "none"
     }
 }
 
@@ -312,6 +355,17 @@ final class TVImageCache {
             )
         }
         return image
+    }
+
+    func cachedImage(
+        for url: URL,
+        maxPixel: Int
+    ) -> UIImage? {
+        let request = TVImageRequest(
+            url: url,
+            maxPixel: max(160, maxPixel)
+        )
+        return memory.object(forKey: request.memoryKey)
     }
 
     func clear() {
