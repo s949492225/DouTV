@@ -1834,6 +1834,12 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertFalse(
             model.sequence.items.contains(where: { $0.id == otherAuthor.id })
         )
+        XCTAssertEqual(
+            model.authorPlaybackPanelSeed?.items.map(\.id),
+            model.sequence.items.map(\.id)
+        )
+        XCTAssertEqual(model.authorPlaybackPanelSeed?.cursor, "10")
+        XCTAssertEqual(model.authorPlaybackPanelSeed?.hasMore, false)
 
         model.advance(.next)
         XCTAssertNotEqual(model.current?.id, original.id)
@@ -1844,6 +1850,39 @@ final class FeedViewModelTests: XCTestCase {
 
         XCTAssertNil(model.authorPlaybackContext)
         XCTAssertEqual(model.current?.id, original.id)
+    }
+
+    @MainActor
+    func testAuthorPanelCacheSeedsCurrentQueueAndPagination() {
+        let author = FeedAuthor(
+            name: "cached-author",
+            secUid: "cached-author-sec"
+        )
+        let works = ["a", "b", "c"].map { id in
+            FeedItem(
+                id: id,
+                desc: id,
+                width: 1080,
+                height: 1920,
+                duration: 15,
+                play: "https://cdn.example/\(id).mp4",
+                author: author
+            )
+        }
+        let cache = TVAuthorPanelCache(
+            item: works[1],
+            initialWorks: works,
+            initialCursor: "20",
+            initialHasMore: true
+        )
+
+        XCTAssertTrue(cache.matches(works[2]))
+        XCTAssertEqual(cache.pager.items.map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(cache.pager.cursor, "20")
+        XCTAssertTrue(cache.pager.hasMore)
+        XCTAssertTrue(cache.worksLoaded)
+        XCTAssertFalse(cache.relatedLoaded)
+        XCTAssertFalse(cache.profileLoaded)
     }
 
     func testLiveEnterStreamsSelectsHLSURLs() {

@@ -16,6 +16,12 @@ struct AuthorPlaybackExitSnapshot: Equatable {
     let isAuthorScoped: Bool
 }
 
+struct AuthorPlaybackPanelSeed: Equatable {
+    let items: [FeedItem]
+    let cursor: String
+    let hasMore: Bool
+}
+
 struct CachedLibraryRecord: Codable, Equatable {
     let version: Int
     let items: [FeedItem]
@@ -111,6 +117,7 @@ final class FeedViewModel: ObservableObject {
     let client: DouyinClient
     let playback: PlaybackController
     let login: DouyinLoginCoordinator
+    let authorPlaybackUIState = TVFeedUIState()
 
     private let usesFixture: Bool
     private let feedStartupCache: FeedStartupCache
@@ -277,6 +284,14 @@ final class FeedViewModel: ObservableObject {
     var currentIndex: Int? { sequence.currentIndex }
     var currentAccountCacheScope: String { cacheScope }
     var controlsVisible: Bool { playerState.controlsVisible }
+    var authorPlaybackPanelSeed: AuthorPlaybackPanelSeed? {
+        guard authorPlaybackContext?.isAuthorScoped == true else { return nil }
+        return AuthorPlaybackPanelSeed(
+            items: sequence.items,
+            cursor: authorPlaybackCursor,
+            hasMore: authorPlaybackHasMore
+        )
+    }
     var isPlaying: Bool { playback.isPlaying }
     var isFeedContentVisible: Bool {
         guard current != nil else { return false }
@@ -871,6 +886,9 @@ final class FeedViewModel: ObservableObject {
         cursor: String = "0",
         hasMore: Bool = false
     ) {
+        if authorPlaybackContext == nil {
+            authorPlaybackUIState.reset()
+        }
         let scopedWorks = sourceItem.map { source in
             works.filter { Self.item($0, belongsTo: source.author) }
         } ?? works

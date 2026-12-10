@@ -1,7 +1,29 @@
 import AVFoundation
+import Combine
 import DouTVCore
 import SwiftUI
 import UIKit
+
+@MainActor
+final class TVFeedUIState: ObservableObject {
+    @Published var showComments = false
+    @Published var showAuthor = false
+    @Published var showMore = false
+    @Published var showLogin = false
+    @Published var authorPanelItem: FeedItem?
+    @Published var authorPanelActivation = 0
+    var authorPanelCache: TVAuthorPanelCache?
+
+    func reset() {
+        showComments = false
+        showAuthor = false
+        showMore = false
+        showLogin = false
+        authorPanelItem = nil
+        authorPanelActivation = 0
+        authorPanelCache = nil
+    }
+}
 
 enum TVFeedPresentationMode {
     case feed
@@ -11,6 +33,7 @@ enum TVFeedPresentationMode {
 struct TVFeedScreen: View {
     @ObservedObject var model: FeedViewModel
     @ObservedObject private var playback: PlaybackController
+    @ObservedObject var uiState: TVFeedUIState
     let presentationMode: TVFeedPresentationMode
     let preferredFocusNamespace: Namespace.ID
     let prefersDefaultFocus: Bool
@@ -22,10 +45,6 @@ struct TVFeedScreen: View {
     @FocusState private var focused: TVFocusTarget?
     @FocusState private var channelActionFocused: Bool
     @FocusState private var navigationMenuFocused: Bool
-    @State private var showComments = false
-    @State private var showAuthor = false
-    @State private var showMore = false
-    @State private var showLogin = false
     @State private var actionRailActive = false
     @State private var lastActionRailTarget: TVFocusTarget?
     @State private var showBufferingIndicator = false
@@ -72,10 +91,12 @@ struct TVFeedScreen: View {
         navigationVisible: Bool,
         onShowNavigation: @escaping () -> Void,
         onOpenRecommendations: @escaping () -> Void,
-        onExitRoot: (() -> Void)? = nil
+        onExitRoot: (() -> Void)? = nil,
+        uiState: TVFeedUIState
     ) {
         _model = ObservedObject(wrappedValue: model)
         _playback = ObservedObject(wrappedValue: model.playback)
+        self.uiState = uiState
         self.presentationMode = presentationMode
         self.preferredFocusNamespace = preferredFocusNamespace
         self.prefersDefaultFocus = prefersDefaultFocus
@@ -83,6 +104,36 @@ struct TVFeedScreen: View {
         self.onShowNavigation = onShowNavigation
         self.onOpenRecommendations = onOpenRecommendations
         self.onExitRoot = onExitRoot
+    }
+
+    private var showComments: Bool {
+        get { uiState.showComments }
+        nonmutating set { uiState.showComments = newValue }
+    }
+
+    private var showAuthor: Bool {
+        get { uiState.showAuthor }
+        nonmutating set { uiState.showAuthor = newValue }
+    }
+
+    private var showMore: Bool {
+        get { uiState.showMore }
+        nonmutating set { uiState.showMore = newValue }
+    }
+
+    private var showLogin: Bool {
+        get { uiState.showLogin }
+        nonmutating set { uiState.showLogin = newValue }
+    }
+
+    private var authorPanelItem: FeedItem? {
+        get { uiState.authorPanelItem }
+        nonmutating set { uiState.authorPanelItem = newValue }
+    }
+
+    private var authorPanelActivation: Int {
+        get { uiState.authorPanelActivation }
+        nonmutating set { uiState.authorPanelActivation = newValue }
     }
 
     var body: some View {
@@ -94,6 +145,7 @@ struct TVFeedScreen: View {
         ZStack {
             ambientBackdrop
             feedContentLayer
+            authorPlaybackBackIndicatorLayer
             playbackStatusLayer
             sidePanelLayer
             toastLayer
@@ -172,6 +224,46 @@ struct TVFeedScreen: View {
         )
         .ignoresSafeArea()
         .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var authorPlaybackBackIndicatorLayer: some View {
+        if presentationMode == .authorPlayback {
+            HStack {
+                Image(systemName: "chevron.backward")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 60, height: 60)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay {
+                        Circle().stroke(
+                            Color.white.opacity(
+                                TVDesign.glassBorderOpacity
+                            ),
+                            lineWidth: 1
+                        )
+                    }
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, TVDesign.videoOverlayInset)
+            .padding(.top, TVDesign.topInset)
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity,
+                alignment: .topLeading
+            )
+            .opacity(model.controlsVisible ? 1 : 0.76)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("返回作者详情")
+            .accessibilityValue("独立作者作品播放页")
+            .accessibilityHint("使用菜单键关闭当前播放页")
+            .accessibilityIdentifier("doutv.author.player.back")
+            .animation(
+                .easeOut(duration: 0.16),
+                value: model.controlsVisible
+            )
+        }
     }
 
     @ViewBuilder
@@ -270,33 +362,51 @@ struct TVFeedScreen: View {
             .ignoresSafeArea()
             .transition(.move(edge: .trailing).combined(with: .opacity))
             .zIndex(2)
-        } else if showAuthor, let item = model.current {
-            ZStack(alignment: .trailing) {
-                GeometryReader { proxy in
-                    TVAuthorPanel(
-                        model: model,
-                        item: item,
-                        onClose: closeAuthorPanel
-                    )
-                    .frame(
-                        width: TVDesign.trailingPanelWidth,
-                        height: TVDesign.trailingPanelHeight(
-                            for: proxy.size.height
-                        )
-                    )
-                    .padding(TVDesign.trailingPanelScreenInset)
-                    .frame(
-                        maxWidth: .infinity,
-                        maxHeight: .infinity,
-                        alignment: .trailing
-                    )
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-            .ignoresSafeArea()
-            .transition(.move(edge: .trailing).combined(with: .opacity))
-            .zIndex(2)
+        } else if showAuthor,
+                  let item = authorPanelItem,
+                  let cache = uiState.authorPanelCache {
+            authorPanelLayer(item, cache: cache)
         }
+    }
+
+    private func authorPanelLayer(
+        _ item: FeedItem,
+        cache: TVAuthorPanelCache
+    ) -> some View {
+        ZStack(alignment: .trailing) {
+            GeometryReader { proxy in
+                TVAuthorPanel(
+                    model: model,
+                    item: item,
+                    onClose: closeAuthorPanel,
+                    cache: cache,
+                    focusesCurrentWorkOnOpen: presentationMode
+                        == .authorPlayback,
+                    activationToken: authorPanelActivation,
+                    isPresented: showAuthor
+                )
+                .frame(
+                    width: TVDesign.trailingPanelWidth,
+                    height: TVDesign.trailingPanelHeight(
+                        for: proxy.size.height
+                    )
+                )
+                .padding(TVDesign.trailingPanelScreenInset)
+                .frame(
+                    maxWidth: .infinity,
+                    maxHeight: .infinity,
+                    alignment: .trailing
+                )
+            }
+        }
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity,
+            alignment: .trailing
+        )
+        .ignoresSafeArea()
+        .transition(.move(edge: .trailing).combined(with: .opacity))
+        .zIndex(2)
     }
 
     @ViewBuilder
@@ -455,7 +565,10 @@ struct TVFeedScreen: View {
             }
         }
         .fullScreenCover(
-            isPresented: $showLogin,
+            isPresented: Binding(
+                get: { showLogin },
+                set: { showLogin = $0 }
+            ),
             onDismiss: {
                 model.endCover()
                 Task {
@@ -482,7 +595,9 @@ struct TVFeedScreen: View {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             guard !Task.isCancelled, model.current != nil else { return }
-            showAuthor = true
+            if let current = model.current {
+                openAuthorPanel(current)
+            }
         }
         #endif
     }
@@ -491,6 +606,7 @@ struct TVFeedScreen: View {
         feedPresentationLifecycle
         .onChange(of: showComments) { _, shown in
             if shown {
+                model.revealControls(autoHide: false)
                 focused = nil
             } else {
                 restorePlaybackFocus()
@@ -498,6 +614,7 @@ struct TVFeedScreen: View {
         }
         .onChange(of: showAuthor) { _, shown in
             if shown {
+                model.revealControls(autoHide: false)
                 focused = nil
             } else {
                 restorePlaybackFocus()
@@ -505,6 +622,7 @@ struct TVFeedScreen: View {
         }
         .onChange(of: showMore) { _, shown in
             if shown {
+                model.revealControls(autoHide: false)
                 focused = nil
             } else {
                 restorePlaybackFocus()
@@ -704,11 +822,7 @@ struct TVFeedScreen: View {
 
     private func authorButton(_ item: FeedItem) -> some View {
         Button {
-            if presentationMode == .authorPlayback {
-                onExitRoot?()
-            } else {
-                showAuthor = true
-            }
+            openAuthorPanel(item)
         } label: {
             TVRemoteImage(
                 url: item.author.avatar.flatMap(URL.init(string:)),
@@ -737,11 +851,7 @@ struct TVFeedScreen: View {
             handleActionRailMove(from: .author, direction: direction)
         }
         .onExitCommand(perform: leaveActionRail)
-        .accessibilityLabel(
-            presentationMode == .authorPlayback
-                ? "\(item.author.name) 的头像，按下返回作者详情"
-                : "\(item.author.name) 的头像，按下查看作者详情"
-        )
+        .accessibilityLabel("\(item.author.name) 的头像，按下查看作者详情")
         .accessibilityIdentifier("doutv.action.author")
     }
 
@@ -1560,9 +1670,35 @@ struct TVFeedScreen: View {
         navigationReopenBlockedUntil = ProcessInfo.processInfo.systemUptime + 0.35
     }
 
+    private func openAuthorPanel(_ item: FeedItem) {
+        model.revealControls(autoHide: false)
+        if uiState.authorPanelCache?.matches(item) != true {
+            let seed = presentationMode == .authorPlayback
+                ? model.authorPlaybackPanelSeed
+                : nil
+            uiState.authorPanelCache = TVAuthorPanelCache(
+                item: item,
+                initialWorks: seed?.items ?? [],
+                initialCursor: seed?.cursor ?? "0",
+                initialHasMore: seed?.hasMore ?? false,
+                profile: item.author.hasExtendedProfile
+                    ? item.author.profile()
+                    : nil
+            )
+        }
+        authorPanelItem = item
+        authorPanelActivation &+= 1
+        focused = nil
+        withAnimation(.easeInOut(duration: 0.22)) {
+            showAuthor = true
+        }
+    }
+
     private func closeAuthorPanel() {
         blockNavigationReopen()
-        model.endAuthorPlayback()
+        if presentationMode == .feed {
+            model.endAuthorPlayback()
+        }
         withAnimation(.easeInOut(duration: 0.22)) {
             showAuthor = false
         }
