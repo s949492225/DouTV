@@ -65,6 +65,8 @@ enum TVDesign {
     static let actionRailTargetHeight: CGFloat = 96
     static let glassBorderOpacity: Double = 0.09
     static let glassHighlightOpacity: Double = 0.055
+    static let glassSmokeMinimumOpacity: Double = 0.22
+    static let glassSmokeMaximumOpacity: Double = 0.30
     static let modalBackdropOpacity: Double = 0.30
     static let modalSurfaceOpacity: Double = 0.76
 
@@ -517,6 +519,20 @@ struct TVFrostedPanelModifier: ViewModifier {
                         shape
                             .fill(.ultraThinMaterial)
                             .opacity(materialOpacity)
+                        shape.fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.black.opacity(
+                                        TVDesign.glassSmokeMaximumOpacity
+                                    ),
+                                    Color.black.opacity(
+                                        TVDesign.glassSmokeMinimumOpacity
+                                    )
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
                     }
                         .overlay {
                             shape.fill(

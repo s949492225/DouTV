@@ -151,7 +151,7 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testVerticalPagingStillWorksWhenControlsAreHidden" \
             "DouTVUITests/DouTVUITests/testRemotePlayTogglesPlaybackAndShowsState" \
             "DouTVUITests/DouTVUITests/testRemotePlayDoublePressRefreshesCurrentFeed" \
-            "DouTVUITests/DouTVUITests/testVideoLeftMovesToNavigationWithoutSeeking" \
+            "DouTVUITests/DouTVUITests/testVideoLeftDoesNotFocusTopLeadingIndicatorOrSeek" \
             "DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback" \
             "DouTVUITests/DouTVUITests/testProgressAutoHidesAfterFiveSecondsAndRestoresVideoFocus" \
             "DouTVUITests/DouTVUITests/testProgressAndActionRailOwnDirectionsWithoutPaging" \

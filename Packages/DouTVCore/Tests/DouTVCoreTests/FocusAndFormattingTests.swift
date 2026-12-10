@@ -65,10 +65,7 @@ final class FocusAndFormattingTests: XCTestCase {
             router.move(from: .like, direction: .left),
             .playback
         )
-        XCTAssertEqual(
-            router.move(from: .playback, direction: .left),
-            .navigationMenu
-        )
+        XCTAssertNil(router.move(from: .playback, direction: .left))
         XCTAssertEqual(
             router.move(from: .playback, direction: .right),
             .author
@@ -103,38 +100,26 @@ final class FocusAndFormattingTests: XCTestCase {
     func testVideoDirectionsPageVerticallyAndMoveFocusHorizontally() {
         XCTAssertEqual(ShortsRemoteRouter.command(for: .up), .previousShort)
         XCTAssertEqual(ShortsRemoteRouter.command(for: .down), .nextShort)
-        XCTAssertEqual(ShortsRemoteRouter.command(for: .left), .focusLeading)
+        XCTAssertNil(ShortsRemoteRouter.command(for: .left))
         XCTAssertEqual(ShortsRemoteRouter.command(for: .right), .focusTrailing)
     }
 
-    func testNavigationButtonAndVideoHaveDeterministicRoundTrip() {
+    func testVideoLeftHasNoLeadingFocusTarget() {
         let router = FocusRouter()
+        XCTAssertNil(router.move(from: .playback, direction: .left))
         XCTAssertEqual(
-            router.move(from: .navigationMenu, direction: .right),
-            .playback
-        )
-        XCTAssertEqual(
-            router.move(from: .navigationMenu, direction: .down),
-            .playback
-        )
-        XCTAssertEqual(
-            router.move(from: .navigationMenu, direction: .left),
-            .navigationMenu
-        )
-        XCTAssertEqual(
-            router.move(from: .playback, direction: .left),
-            .navigationMenu
+            router.move(from: .playback, direction: .right),
+            .author
         )
     }
 
     func testVideoHorizontalFocusRestoresLastActionWithAuthorDefault() {
-        XCTAssertEqual(
+        XCTAssertNil(
             ShortsVideoFocusRouter.destination(
                 for: .left,
                 scope: .standard,
                 lastActionRailTarget: nil
-            ),
-            .navigationMenu
+            )
         )
         XCTAssertEqual(
             ShortsVideoFocusRouter.destination(

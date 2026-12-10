@@ -29,7 +29,7 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 ### Shorts feed
 
 - Up/down switches exactly one previous/next short and keeps focus on the video.
-- Left on the main player focuses the leading Menu button; Right focuses the persistent action rail's last-used button, defaulting to the author avatar. Author-scoped playback uses both horizontal directions for its action rail. Video-focus Left/Right never seek.
+- Left on the main player is inert because the leading navigation glyph is never focusable; Right focuses the persistent action rail's last-used button, defaulting to the author avatar. Author-scoped playback uses both horizontal directions for its action rail. Video-focus Left/Right never seek.
 - Left/right seek backward/forward by 15 seconds only while the progress track owns focus. A horizontal short press commits 15 seconds after a brief 310 ms debounce; repeated presses inside the debounce window accumulate. Holding left/right enters 2x, 3x, or 4x reverse/forward playback and restores the normal rate on release without moving focus.
 - Select on the video only reveals the progress track and focuses it. It must not toggle playback, change the current video, or hide persistent chrome.
 - Play/Pause toggles playback globally, including when the action rail or a side panel owns focus.
@@ -45,7 +45,7 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 - Recommendation filters new network pages against an account-scoped persisted seen-ID history and the current queue; it keeps fetching only within a bounded page budget to refill fresh items. Following is chronological, ignores seen-history filtering, retains its queue/current work across channel switches, and deduplicates pages while requiring cursor progress.
 - Video danmaku is on by default as a non-focusable upper-third rolling overlay synchronized to playback, with complete list/compose/retry/login access in the right panel and an explicit on/off plus density setting. Danmaku never receives focus or remote input.
 - While a short is playing, prefetch its author profile and first-page works. Opening the main-feed author panel uses that cache and focuses the first work by default; author playback restores the currently playing work.
-- Keep a compact Menu button in the leading safe area on the main playback page at all times, independent of progress visibility; author playback keeps no navigation Menu button. Do not add a TabView bar.
+- Keep a passive navigation glyph in the leading safe area on the main playback page at all times, independent of progress visibility. It must not enter the focus tree or respond to Select; the physical Menu key is the only navigation opener. Author playback keeps a passive, non-focusable back glyph. Do not add a TabView bar.
 
 ### Comments and input
 

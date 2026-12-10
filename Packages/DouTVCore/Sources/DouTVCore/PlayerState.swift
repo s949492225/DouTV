@@ -7,7 +7,6 @@ public enum PlayerCommand: Equatable, Sendable {
     case seekForward(seconds: Double)
     case revealControls
     case hideControls
-    case focusLeading
     case focusTrailing
     case next
     case previous
@@ -40,8 +39,7 @@ public struct PlayerState: Equatable, Sendable {
         switch command {
         case .togglePlayback:
             isPlaying.toggle()
-        case .refreshFeed, .seekBackward, .seekForward, .focusLeading,
-             .focusTrailing:
+        case .refreshFeed, .seekBackward, .seekForward, .focusTrailing:
             break
         case .revealControls:
             progressVisible = true
@@ -76,7 +74,7 @@ public struct PlayerState: Equatable, Sendable {
 public struct RemoteCommandMap: Sendable {
     public init() {}
 
-    public func command(for input: TVInput) -> PlayerCommand {
+    public func command(for input: TVInput) -> PlayerCommand? {
         switch input {
         case .select:
             return .revealControls
@@ -87,7 +85,7 @@ public struct RemoteCommandMap: Sendable {
         case .down:
             return .next
         case .left:
-            return .focusLeading
+            return nil
         case .right:
             return .focusTrailing
         case .swipeUp:

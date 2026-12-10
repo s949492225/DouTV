@@ -415,11 +415,15 @@ final class DouTVUITests: XCTestCase {
     @MainActor
     func testDefaultFeedExposesSidebarContentAndActions() {
         XCTAssertTrue(app.buttons["doutv.playback"].waitForExistence(timeout: 8))
-        let menuButton = app.buttons["doutv.navigation.open"]
-        XCTAssertTrue(menuButton.exists)
-        XCTAssertLessThanOrEqual(menuButton.frame.width, 72)
-        XCTAssertGreaterThanOrEqual(menuButton.frame.height, 52)
-        XCTAssertEqual(menuButton.label, "打开导航菜单")
+        XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
+        let navigationIndicator = app.descendants(matching: .any)[
+            "doutv.navigation.indicator"
+        ]
+        XCTAssertTrue(navigationIndicator.exists)
+        XCTAssertEqual(navigationIndicator.frame.width, 60, accuracy: 2)
+        XCTAssertEqual(navigationIndicator.frame.height, 60, accuracy: 2)
+        XCTAssertEqual(navigationIndicator.label, "导航菜单")
+        XCTAssertFalse(navigationIndicator.hasFocus)
         XCTAssertFalse(app.staticTexts["菜单"].exists)
         XCTAssertTrue(app.buttons["doutv.action.like"].exists)
         XCTAssertTrue(app.buttons["doutv.action.comments"].exists)
@@ -2190,15 +2194,21 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
-    func testVideoLeftMovesToNavigationWithoutSeeking() {
+    func testVideoLeftDoesNotFocusTopLeadingIndicatorOrSeek() {
         enterVideo()
         let playback = app.buttons["doutv.playback"]
         let original = playback.value as? String
+        let navigationIndicator = app.descendants(matching: .any)[
+            "doutv.navigation.indicator"
+        ]
+        XCTAssertTrue(navigationIndicator.exists)
+        XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
+        XCTAssertEqual(navigationIndicator.frame.minY, 60, accuracy: 2)
 
         press(.left)
         pause()
-        let navigation = app.buttons["doutv.navigation.open"]
-        XCTAssertTrue(waitUntilFocused(navigation, timeout: 3))
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+        XCTAssertFalse(navigationIndicator.hasFocus)
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.seek.feedback"].exists
         )
@@ -2206,6 +2216,13 @@ final class DouTVUITests: XCTestCase {
             app.descendants(matching: .any)["doutv.progress"].exists
         )
         XCTAssertEqual(playback.value as? String, original)
+
+        press(.menu)
+        pause()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.sidebar.panel"]
+                .waitForExistence(timeout: 3)
+        )
 
         press(.menu)
         pause()
@@ -3041,7 +3058,11 @@ final class DouTVUITests: XCTestCase {
             app.descendants(matching: .any)["doutv.progress"]
                 .waitForExistence(timeout: 3)
         )
-        XCTAssertTrue(app.buttons["doutv.navigation.open"].exists)
+        XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.navigation.indicator"]
+                .exists
+        )
         attach("author-work-home")
     }
 

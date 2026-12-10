@@ -6,7 +6,7 @@ final class PlayerStateTests: XCTestCase {
         let map = RemoteCommandMap()
         XCTAssertEqual(map.command(for: .up), .previous)
         XCTAssertEqual(map.command(for: .down), .next)
-        XCTAssertEqual(map.command(for: .left), .focusLeading)
+        XCTAssertNil(map.command(for: .left))
         XCTAssertEqual(map.command(for: .right), .focusTrailing)
         XCTAssertEqual(map.command(for: .select), .revealControls)
         XCTAssertEqual(map.command(for: .playPause), .refreshFeed)

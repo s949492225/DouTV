@@ -13,8 +13,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.2.45"
-    CURRENT_PROJECT_VERSION: "47"
+    MARKETING_VERSION: "0.2.46"
+    CURRENT_PROJECT_VERSION: "48"
     DEVELOPMENT_TEAM: ""
     OTHER_SWIFT_FLAGS: "$(inherited) -file-prefix-map $(HOME)=~ -debug-prefix-map $(HOME)=~"
 targets:

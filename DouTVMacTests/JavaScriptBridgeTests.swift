@@ -1726,6 +1726,9 @@ final class JavaScriptBridgeTests: XCTestCase {
         let feed = try await client.fetchFeed()
         var acceptedDanmaku = 0
         var nonemptyDanmaku = 0
+        var positiveOffsetCount = 0
+        var maximumOffset: Double = 0
+        var firstVisibleOffsets: [Double] = []
         var lastError: Error?
 
         for item in feed.items.prefix(6) {
@@ -1740,6 +1743,25 @@ final class JavaScriptBridgeTests: XCTestCase {
                 acceptedDanmaku += 1
                 if !items.isEmpty {
                     nonemptyDanmaku += 1
+                }
+                let positiveOffsets = items
+                    .map(\.offset)
+                    .filter { $0.isFinite && $0 > 0 }
+                positiveOffsetCount += positiveOffsets.count
+                maximumOffset = max(
+                    maximumOffset,
+                    positiveOffsets.max() ?? 0
+                )
+                if firstVisibleOffsets.isEmpty {
+                    firstVisibleOffsets = Array(
+                        items.prefix(60).map(\.offset)
+                    )
+                    print(
+                        "LIVE_DANMAKU_FIRST_60 " +
+                        firstVisibleOffsets.prefix(20).map {
+                            String(format: "%.3f", $0)
+                        }.joined(separator: ",")
+                    )
                 }
             } catch {
                 lastError = error
@@ -1756,9 +1778,23 @@ final class JavaScriptBridgeTests: XCTestCase {
             0,
             "Every accepted danmaku window was empty"
         )
+        XCTAssertGreaterThan(
+            positiveOffsetCount,
+            0,
+            "Danmaku returned without any usable non-zero timing offset"
+        )
+        XCTAssertGreaterThan(
+            Set(firstVisibleOffsets.map {
+                Int($0.rounded(.down))
+            }).count,
+            1,
+            "The first danmaku panel page collapses to one displayed timestamp"
+        )
         print(
             "LIVE_DANMAKU accepted=\(acceptedDanmaku) " +
-            "danmakuNonempty=\(nonemptyDanmaku)"
+            "danmakuNonempty=\(nonemptyDanmaku) " +
+            "positiveOffsets=\(positiveOffsetCount) " +
+            "maxOffset=\(maximumOffset)"
         )
     }
 

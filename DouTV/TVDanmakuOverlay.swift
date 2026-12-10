@@ -38,6 +38,7 @@ enum TVFeedDanmakuLayout {
     static let laneHeight: CGFloat = 32
     static let fontSize: CGFloat = 17
     static let gap: CGFloat = 24
+    static let topSpacing: CGFloat = 28
     static let maxDelay: Double = 2.5
 
     static func make(
@@ -154,7 +155,7 @@ enum TVFeedDanmakuLayout {
         topInset: CGFloat
     ) -> (top: CGFloat, bottom: CGFloat) {
         (
-            top: max(0, topInset + 100),
+            top: max(0, topInset + topSpacing),
             bottom: max(0, height / 3)
         )
     }
@@ -296,7 +297,10 @@ struct TVDanmakuOverlay: View {
     }
 
     private func regionTop(height: CGFloat) -> CGFloat {
-        min(max(0, topInset + 100), height / 3)
+        min(
+            max(0, topInset + TVFeedDanmakuLayout.topSpacing),
+            height / 3
+        )
     }
 
     private func rebuildLayout(size: CGSize) {

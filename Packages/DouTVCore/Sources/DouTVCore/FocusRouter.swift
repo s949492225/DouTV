@@ -20,7 +20,6 @@ public enum TVFocusTarget: Equatable, Hashable, Sendable {
     case search
     case account
     case playback
-    case navigationMenu
     case progress
     case author
     case like
@@ -81,13 +80,9 @@ public struct FocusRouter: Sendable {
             return .playback
 
         case (.playback, .left):
-            return .navigationMenu
+            return nil
         case (.playback, .right):
             return .author
-        case (.navigationMenu, .left), (.navigationMenu, .up):
-            return .navigationMenu
-        case (.navigationMenu, .right), (.navigationMenu, .down):
-            return .playback
 
         case (.progress, .up):
             return .more
@@ -140,7 +135,6 @@ public struct FocusRouter: Sendable {
 public enum ShortsFeedCommand: Equatable, Sendable {
     case previousShort
     case nextShort
-    case focusLeading
     case focusTrailing
 }
 
@@ -151,7 +145,7 @@ public enum ShortsRemoteRouter {
         switch direction {
         case .up: return .previousShort
         case .down: return .nextShort
-        case .left: return .focusLeading
+        case .left: return nil
         case .right: return .focusTrailing
         }
     }
@@ -173,7 +167,7 @@ public enum ShortsVideoFocusRouter {
         case .up, .down:
             return nil
         case .left:
-            return scope == .standard ? .navigationMenu : actionTarget
+            return scope == .standard ? nil : actionTarget
         case .right:
             return actionTarget
         }

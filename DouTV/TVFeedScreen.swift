@@ -147,7 +147,7 @@ struct TVFeedScreen: View {
         ZStack {
             ambientBackdrop
             feedContentLayer
-            authorPlaybackBackIndicatorLayer
+            playbackLeadingIndicatorLayer
             playbackStatusLayer
             sidePanelLayer
             toastLayer
@@ -155,6 +155,10 @@ struct TVFeedScreen: View {
             seekFeedbackLayer
             playbackFeedbackLayer
         }
+        // Playback overlays live in physical-screen coordinates. Applying the
+        // 60 pt overscan margin explicitly here prevents SwiftUI's inherited
+        // tvOS safe area from doubling top and bottom offsets.
+        .ignoresSafeArea()
     }
 
     private var ambientBackdrop: some View {
@@ -260,38 +264,61 @@ struct TVFeedScreen: View {
     }
 
     @ViewBuilder
-    private var authorPlaybackBackIndicatorLayer: some View {
-        if presentationMode == .authorPlayback {
-            HStack {
-                Image(systemName: "chevron.backward")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 60, height: 60)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay {
-                        Circle().stroke(
-                            Color.white.opacity(
-                                TVDesign.glassBorderOpacity
-                            ),
-                            lineWidth: 1
-                        )
-                    }
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, TVDesign.videoOverlayInset)
-            .padding(.top, TVDesign.topInset)
-            .frame(
-                maxWidth: .infinity,
-                maxHeight: .infinity,
-                alignment: .topLeading
+    private var playbackLeadingIndicatorLayer: some View {
+        HStack {
+            Image(
+                systemName: presentationMode == .authorPlayback
+                    ? "chevron.backward"
+                    : "line.3.horizontal"
             )
-            .allowsHitTesting(false)
+            .font(
+                .system(
+                    size: presentationMode == .authorPlayback
+                        ? 26
+                        : TVDesign.bodySize,
+                    weight: .semibold
+                )
+            )
+            .foregroundStyle(.white)
+            .frame(width: 60, height: 60)
+            .background(.ultraThinMaterial, in: Circle())
+            .overlay {
+                Circle().stroke(
+                    Color.white.opacity(TVDesign.glassBorderOpacity),
+                    lineWidth: 1
+                )
+            }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("返回作者详情")
-            .accessibilityValue("独立作者作品播放页")
-            .accessibilityHint("使用菜单键关闭当前播放页")
-            .accessibilityIdentifier("doutv.author.player.back")
+            .accessibilityLabel(
+                presentationMode == .authorPlayback
+                    ? "返回作者详情"
+                    : "导航菜单"
+            )
+            .accessibilityValue(
+                presentationMode == .authorPlayback
+                    ? "独立作者作品播放页"
+                    : "使用遥控器菜单键打开"
+            )
+            .accessibilityHint(
+                presentationMode == .authorPlayback
+                    ? "使用菜单键关闭当前播放页"
+                    : "使用菜单键打开或关闭导航"
+            )
+            .accessibilityIdentifier(
+                presentationMode == .authorPlayback
+                    ? "doutv.author.player.back"
+                    : "doutv.navigation.indicator"
+            )
+            Spacer(minLength: 0)
         }
+        .padding(.leading, TVDesign.videoOverlayInset)
+        .padding(.top, TVDesign.topInset)
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity,
+            alignment: .topLeading
+        )
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder
@@ -721,6 +748,7 @@ struct TVFeedScreen: View {
                             .top,
                             TVPlaybackChromeMetrics.metadataTopPadding
                         )
+                        .padding(.bottom, TVDesign.safeAreaInset)
                         .frame(
                             maxWidth: .infinity,
                             alignment: .leading
@@ -748,16 +776,6 @@ struct TVFeedScreen: View {
                             alignment: .bottomTrailing
                         )
 
-                    if presentationMode == .feed {
-                        playbackNavigationButton
-                            .padding(.leading, TVDesign.videoOverlayInset)
-                            .padding(.top, TVDesign.topInset)
-                            .frame(
-                                maxWidth: .infinity,
-                                maxHeight: .infinity,
-                                alignment: .topLeading
-                            )
-                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -928,34 +946,6 @@ struct TVFeedScreen: View {
         .onExitCommand(perform: handleActionRailMenu)
         .accessibilityLabel("\(item.author.name) 的头像，按下查看作者详情")
         .accessibilityIdentifier("doutv.action.author")
-    }
-
-    private var playbackNavigationButton: some View {
-        Button(action: onShowNavigation) {
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: TVDesign.bodySize, weight: .semibold))
-                .frame(width: 60, height: 60)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay {
-                    Circle().stroke(
-                        Color.white.opacity(TVDesign.glassBorderOpacity),
-                        lineWidth: 1
-                    )
-                }
-        }
-        .buttonStyle(
-            TVFocusedButtonStyle(
-                shape: AnyShape(Circle()),
-                scaleAnchor: .topLeading
-            )
-        )
-        .focused($focused, equals: .navigationMenu)
-        .onMoveCommand(perform: handleNavigationMenuMove)
-        .onExitCommand {
-            returnToVideo(showHint: false)
-        }
-        .accessibilityLabel("打开导航菜单")
-        .accessibilityIdentifier("doutv.navigation.open")
     }
 
     private func actionButton(
@@ -1287,7 +1277,7 @@ struct TVFeedScreen: View {
                 .padding(.horizontal, 24)
                 .padding(.vertical, 14)
                 .background(.ultraThinMaterial, in: Capsule())
-                .padding(.bottom, 36)
+                .padding(.bottom, TVDesign.safeAreaInset)
         }
         .allowsHitTesting(false)
         .accessibilityIdentifier("doutv.toast")
@@ -1449,7 +1439,7 @@ struct TVFeedScreen: View {
         if presentationMode == .authorPlayback {
             return "上下只切换该作者的作品，左右移动到右侧操作按钮；按选择键打开进度条，进度条上左右快退快进，菜单键先返回视频，再次按下返回作者详情"
         }
-        return "上下切换视频，左键进入导航按钮，右键进入右侧操作按钮；按选择键打开进度条，进度条上左右快退快进、上下切换到右侧操作按钮，点按播放暂停键切换播放，快速双击刷新当前视频流"
+        return "上下切换视频，右键进入右侧操作按钮；按选择键打开进度条，进度条上左右快退快进、上下切换到右侧操作按钮，点按播放暂停键切换播放，快速双击刷新当前视频流，菜单键打开导航"
     }
 
     private func restorePlaybackFocus() {
@@ -1666,17 +1656,6 @@ struct TVFeedScreen: View {
         returnToVideo(showHint: true)
     }
 
-    private func handleNavigationMenuMove(
-        _ direction: MoveCommandDirection
-    ) {
-        switch direction {
-        case .right, .down:
-            returnToVideo(showHint: false)
-        default:
-            focused = .navigationMenu
-        }
-    }
-
     private func focusEventually(_ target: TVFocusTarget) {
         DispatchQueue.main.async {
             guard
@@ -1863,14 +1842,13 @@ struct TVFeedScreen: View {
             returnToVideo(showHint: true)
             return
         }
-        if focused == .navigationMenu
-            || focused == .author
+        if focused == .author
             || focused == .like
             || focused == .collect
             || focused == .comments
             || focused == .more {
             blockNavigationReopen()
-            returnToVideo(showHint: focused != .navigationMenu)
+            returnToVideo(showHint: true)
             return
         }
         if presentationMode == .authorPlayback {

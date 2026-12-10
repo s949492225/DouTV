@@ -1436,7 +1436,8 @@ final class FeedViewModelTests: XCTestCase {
             topInset: 60
         )
 
-        XCTAssertEqual(region.top, 160)
+        XCTAssertEqual(TVFeedDanmakuLayout.topSpacing, 28)
+        XCTAssertEqual(region.top, 88)
         XCTAssertEqual(region.bottom, 360)
         XCTAssertEqual(TVFeedDanmakuLayout.laneHeight, 32)
         XCTAssertEqual(TVFeedDanmakuLayout.fontSize, 17)
