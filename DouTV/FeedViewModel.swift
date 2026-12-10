@@ -34,6 +34,7 @@ struct CachedLibraryRecord: Codable, Equatable {
 final class FeedViewModel: ObservableObject {
     @Published private(set) var sequence = FeedSequencer()
     @Published private(set) var playerState = PlayerState()
+    @Published private(set) var progressAutoHideRequest = 0
     @Published private(set) var loading = false
     @Published private(set) var refreshing = false
     @Published private(set) var initialLoadFinished = false
@@ -121,9 +122,12 @@ final class FeedViewModel: ObservableObject {
 
     private let usesFixture: Bool
     private let feedStartupCache: FeedStartupCache
+    private let progressAutoHideDelay: Duration
     private var cancellables = Set<AnyCancellable>()
     private var started = false
     private var hideControlsTask: Task<Void, Never>?
+    private var progressAutoHideTask: Task<Void, Never>?
+    private var progressAutoHideSuspended = false
     private var toastTask: Task<Void, Never>?
     private var danmakuWindowTask: Task<Void, Never>?
     private var shouldResumeAfterInactivity = false
@@ -179,13 +183,20 @@ final class FeedViewModel: ObservableObject {
 
     init(
         usesFixture: Bool? = nil,
-        feedStartupCache: FeedStartupCache = FeedStartupCache()
+        feedStartupCache: FeedStartupCache = FeedStartupCache(),
+        progressAutoHideDelay: Duration = .seconds(5)
     ) {
         let environment = ProcessInfo.processInfo.environment
         let resolvedUsesFixture = usesFixture
             ?? (environment["DOUTV_UI_FIXTURE"] == "1")
         self.usesFixture = resolvedUsesFixture
         self.feedStartupCache = feedStartupCache
+        self.progressAutoHideDelay = environment[
+            "DOUTV_UI_PROGRESS_AUTO_HIDE_MS"
+        ]
+        .flatMap(Int.init)
+        .map(Duration.milliseconds)
+        ?? progressAutoHideDelay
         let client = DouyinClient()
         if self.usesFixture {
             client.sessionCookies.clear()
@@ -283,6 +294,7 @@ final class FeedViewModel: ObservableObject {
     var current: FeedItem? { sequence.current }
     var currentIndex: Int? { sequence.currentIndex }
     var currentAccountCacheScope: String { cacheScope }
+    var progressVisible: Bool { playerState.progressVisible }
     var controlsVisible: Bool { playerState.controlsVisible }
     var authorPlaybackPanelSeed: AuthorPlaybackPanelSeed? {
         guard authorPlaybackContext?.isAuthorScoped == true else { return nil }
@@ -326,7 +338,7 @@ final class FeedViewModel: ObservableObject {
             applyInitialItems(TVDemoData.items)
             comments = Self.fixtureComments
             initialLoadFinished = true
-            revealControls()
+            hidePlayerProgress()
             if client.isLoggedIn {
                 await loadAccountProfile()
             }
@@ -452,7 +464,7 @@ final class FeedViewModel: ObservableObject {
                 Task { await loadFollowing(reset: true) }
             } else {
                 channelMessage = "关注流需要先登录抖音"
-                revealControls(autoHide: false)
+                hidePlayerProgress()
             }
         case .live:
             if previous == .recommended {
@@ -467,7 +479,7 @@ final class FeedViewModel: ObservableObject {
     func dismissChannelMessage() {
         channelMessage = nil
         selectedChannel = .recommended
-        revealControls()
+        hidePlayerProgress()
     }
 
     func retryFollowing() async {
@@ -670,7 +682,7 @@ final class FeedViewModel: ObservableObject {
         guard next.select(id: id), let item = next.current else { return }
         sequence = next
         loadPlayback(item)
-        revealControls()
+        hidePlayerProgress()
         rememberFeedStartupSnapshot()
     }
 
@@ -781,7 +793,7 @@ final class FeedViewModel: ObservableObject {
         sequence = FeedSequencer(items: [item])
         preserveSequenceOnNextRecommendationSelection = true
         loadPlayback(item)
-        revealControls()
+        hidePlayerProgress()
     }
 
     func fetchAuthorProfile(for item: FeedItem) async throws -> FeedUserProfile {
@@ -920,7 +932,7 @@ final class FeedViewModel: ObservableObject {
         liked.formUnion(next.items.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
         collected.formUnion(next.items.filter { ($0.isCollect ?? 0) == 1 }.map(\.id))
         loadPlayback(item)
-        revealControls()
+        hidePlayerProgress()
         if authorPlaybackHasMore, sequence.needsMore {
             requestMoreAuthorWorks(autoAdvance: false)
         }
@@ -970,14 +982,19 @@ final class FeedViewModel: ObservableObject {
             playback.pause()
             playerState.playingDidChange(false)
         }
-        revealControls()
+        hidePlayerProgress()
         authorPlaybackExitSnapshot = exitSnapshot
     }
 
     func togglePlayback() {
         playback.togglePlayback()
         playerState.playingDidChange(playback.isPlaying)
-        revealControls()
+        if playback.isPlaying {
+            scheduleProgressAutoHide()
+        } else {
+            progressAutoHideTask?.cancel()
+            progressAutoHideTask = nil
+        }
     }
 
     func toggleLivePlayback() {
@@ -995,7 +1012,7 @@ final class FeedViewModel: ObservableObject {
         if playback.playbackError != nil {
             playback.retryCurrent()
             playerState.playingDidChange(true)
-            revealControls()
+            hidePlayerProgress()
         } else {
             togglePlayback()
         }
@@ -1175,7 +1192,7 @@ final class FeedViewModel: ObservableObject {
                 )
             )
         }
-        revealControls()
+        hidePlayerProgress()
         showToast("将减少此类推荐")
         Task {
             if sequence.needsMore {
@@ -1239,8 +1256,6 @@ final class FeedViewModel: ObservableObject {
         } else {
             liked.remove(item.id)
         }
-        playerState.apply(.revealControls)
-        revealControls()
         guard !usesFixture else { return }
         Task {
             do {
@@ -1264,7 +1279,6 @@ final class FeedViewModel: ObservableObject {
         } else {
             collected.remove(item.id)
         }
-        revealControls()
         guard !usesFixture else { return }
         Task {
             do {
@@ -2229,7 +2243,7 @@ final class FeedViewModel: ObservableObject {
         sequence = FeedSequencer(items: items, currentID: item.id)
         preserveSequenceOnNextRecommendationSelection = true
         loadPlayback(item)
-        revealControls()
+        hidePlayerProgress()
     }
 
     func libraryItems(for kind: DouyinLibraryKind) -> [FeedItem] {
@@ -2401,7 +2415,7 @@ final class FeedViewModel: ObservableObject {
         sequence = FeedSequencer(items: items, currentID: item.id)
         preserveSequenceOnNextRecommendationSelection = true
         loadPlayback(item)
-        revealControls()
+        hidePlayerProgress()
     }
 
     func fetchCollectionTopics(
@@ -2461,7 +2475,7 @@ final class FeedViewModel: ObservableObject {
         sequence = FeedSequencer(items: items, currentID: item.id)
         preserveSequenceOnNextRecommendationSelection = true
         loadPlayback(item)
-        revealControls()
+        hidePlayerProgress()
     }
 
     func clearSearchHistory() {
@@ -2495,7 +2509,7 @@ final class FeedViewModel: ObservableObject {
             if let item = sequence.current {
                 loadPlayback(item)
             }
-            revealControls()
+            hidePlayerProgress()
         } catch {
             if followRecoveryScope == cacheScope,
                let recoveredID = followRecoveryCurrentID,
@@ -2512,12 +2526,12 @@ final class FeedViewModel: ObservableObject {
                 if let item = recovered.current {
                     loadPlayback(item)
                 }
-                revealControls(autoHide: false)
+                hidePlayerProgress()
                 showToast("关注流刷新失败，继续显示上次内容")
                 return
             }
             channelMessage = error.localizedDescription
-            revealControls(autoHide: false)
+            hidePlayerProgress()
         }
     }
 
@@ -2686,7 +2700,7 @@ final class FeedViewModel: ObservableObject {
             speed: speed,
             restoreRate: playbackRate
         )
-        playerState.apply(.revealControls)
+        playerProgressUserInteracted()
     }
 
     func endSeekHold() {
@@ -2817,19 +2831,77 @@ final class FeedViewModel: ObservableObject {
         playLive(liveRooms[next])
     }
 
+    func showPlayerProgress(autoHide: Bool = true) {
+        progressAutoHideSuspended = false
+        playerState.apply(.revealControls)
+        scheduleProgressAutoHide(autoHide: autoHide)
+    }
+
+    func hidePlayerProgress() {
+        progressAutoHideTask?.cancel()
+        progressAutoHideTask = nil
+        progressAutoHideSuspended = false
+        playerState.dismissControls()
+    }
+
+    func playerProgressInteractionDidBegin() {
+        progressAutoHideSuspended = true
+        progressAutoHideTask?.cancel()
+        progressAutoHideTask = nil
+    }
+
+    func playerProgressInteractionDidEnd() {
+        progressAutoHideSuspended = false
+        scheduleProgressAutoHide()
+    }
+
+    func playerProgressUserInteracted() {
+        guard playerState.progressVisible else { return }
+        scheduleProgressAutoHide()
+    }
+
+    private func scheduleProgressAutoHide(autoHide: Bool = true) {
+        progressAutoHideTask?.cancel()
+        progressAutoHideTask = nil
+        guard
+            autoHide,
+            playerState.progressVisible,
+            playback.isPlaying,
+            !progressAutoHideSuspended
+        else {
+            return
+        }
+        let delay = progressAutoHideDelay
+        progressAutoHideTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard
+                let self,
+                !Task.isCancelled,
+                ShortsProgressTiming.shouldAutoHide(
+                    isPlaying: self.playback.isPlaying,
+                    isInteracting: self.progressAutoHideSuspended,
+                    hasPresentedOverlay: false
+                ),
+                self.playerState.progressVisible
+            else {
+                return
+            }
+            self.progressAutoHideRequest &+= 1
+        }
+    }
+
     func revealControls(autoHide: Bool = true) {
         playerState.apply(.revealControls)
         scheduleControlHide(autoHide: autoHide)
     }
 
     func userInteracted() {
-        if !playerState.controlsVisible {
-            playerState.apply(.revealControls)
-        }
+        guard playerState.controlsVisible else { return }
         scheduleControlHide()
     }
 
     func registerPlaybackInteraction() {
+        guard playerState.controlsVisible else { return }
         scheduleControlHide()
     }
 
@@ -2850,6 +2922,9 @@ final class FeedViewModel: ObservableObject {
 
     func dismissControls() {
         hideControlsTask?.cancel()
+        progressAutoHideTask?.cancel()
+        progressAutoHideTask = nil
+        progressAutoHideSuspended = false
         playerState.dismissControls()
     }
 
@@ -2858,7 +2933,7 @@ final class FeedViewModel: ObservableObject {
         playback.pause()
         playback.cancelPreloading()
         playerState.playingDidChange(false)
-        revealControls(autoHide: false)
+        hidePlayerProgress()
     }
 
     func beginCover() {
@@ -2866,7 +2941,7 @@ final class FeedViewModel: ObservableObject {
         playback.pause()
         playback.cancelPreloading()
         playerState.playingDidChange(false)
-        revealControls(autoHide: false)
+        hidePlayerProgress()
     }
 
     func endCover() {
@@ -2878,7 +2953,6 @@ final class FeedViewModel: ObservableObject {
             shouldResumeAfterInactivity = false
             playback.resume()
             playerState.playingDidChange(playback.isPlaying)
-            revealControls()
         }
         guard
             feedPresentationActive,
@@ -2998,7 +3072,7 @@ final class FeedViewModel: ObservableObject {
             return
         }
         loadPlayback(item)
-        revealControls()
+        hidePlayerProgress()
     }
 
     private func restoreFeedStartupSnapshot() {
@@ -3017,7 +3091,7 @@ final class FeedViewModel: ObservableObject {
         initialLoadFinished = true
         if let item = restored.current {
             loadPlayback(item)
-            revealControls()
+            hidePlayerProgress()
         }
     }
 
@@ -3048,7 +3122,7 @@ final class FeedViewModel: ObservableObject {
 
     private func loadPlayback(
         _ item: FeedItem,
-        revealingControls: Bool = true,
+        revealingControls: Bool = false,
         reusePreparedItem: Bool = false,
         restartPreparedItem: Bool = false
     ) {
@@ -3069,6 +3143,9 @@ final class FeedViewModel: ObservableObject {
             playbackRate > 0,
             revealingControls: revealingControls
         )
+        if !revealingControls {
+            playerState.dismissControls()
+        }
         revealFixturePlaybackStatusIfNeeded()
         Task {
             await client.reportWatch(item)

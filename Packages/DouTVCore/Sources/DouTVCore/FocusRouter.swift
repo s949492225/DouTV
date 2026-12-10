@@ -20,6 +20,7 @@ public enum TVFocusTarget: Equatable, Hashable, Sendable {
     case search
     case account
     case playback
+    case navigationMenu
     case progress
     case author
     case like
@@ -39,6 +40,18 @@ public struct FocusRouter: Sendable {
     public init() {}
 
     public func move(from target: TVFocusTarget, direction: TVMoveDirection) -> TVFocusTarget? {
+        move(
+            from: target,
+            direction: direction,
+            progressVisible: true
+        )
+    }
+
+    public func move(
+        from target: TVFocusTarget,
+        direction: TVMoveDirection,
+        progressVisible: Bool
+    ) -> TVFocusTarget? {
         switch (target, direction) {
         case (.channel(let channel), .left):
             guard let previous = FeedChannel(rawValue: channel.rawValue - 1) else { return nil }
@@ -67,45 +80,56 @@ public struct FocusRouter: Sendable {
         case (.account, .down):
             return .playback
 
+        case (.playback, .left):
+            return .navigationMenu
+        case (.playback, .right):
+            return .author
+        case (.navigationMenu, .left), (.navigationMenu, .up):
+            return .navigationMenu
+        case (.navigationMenu, .right), (.navigationMenu, .down):
+            return .playback
+
         case (.progress, .up):
             return .more
         case (.progress, .down):
             return nil
+        case (.progress, .left), (.progress, .right):
+            return .progress
 
         case (.author, .down):
             return .like
         case (.author, .left):
-            return .progress
+            return .playback
         case (.author, .up):
-            return .progress
+            return .author
 
         case (.like, .up):
             return .author
         case (.like, .down):
             return .collect
         case (.like, .left):
-            return .progress
+            return .playback
 
         case (.collect, .up):
             return .like
         case (.collect, .down):
             return .comments
         case (.collect, .left):
-            return .progress
+            return .playback
 
         case (.comments, .up):
             return .collect
         case (.comments, .down):
             return .more
         case (.comments, .left):
-            return .progress
+            return .playback
 
         case (.more, .up):
             return .comments
         case (.more, .left):
-            return .progress
+            return .playback
         case (.more, .down):
-            return .progress
+            return progressVisible ? .progress : nil
 
         default:
             return nil
@@ -116,8 +140,8 @@ public struct FocusRouter: Sendable {
 public enum ShortsFeedCommand: Equatable, Sendable {
     case previousShort
     case nextShort
-    case seekBackward(seconds: Double)
-    case seekForward(seconds: Double)
+    case focusLeading
+    case focusTrailing
 }
 
 public enum ShortsRemoteRouter {
@@ -127,8 +151,42 @@ public enum ShortsRemoteRouter {
         switch direction {
         case .up: return .previousShort
         case .down: return .nextShort
-        case .left: return .seekBackward(seconds: seekInterval)
-        case .right: return .seekForward(seconds: seekInterval)
+        case .left: return .focusLeading
+        case .right: return .focusTrailing
+        }
+    }
+}
+
+public enum ShortsPlaybackScope: Equatable, Sendable {
+    case standard
+    case authorOnly
+}
+
+public enum ShortsVideoFocusRouter {
+    public static func destination(
+        for direction: TVMoveDirection,
+        scope: ShortsPlaybackScope,
+        lastActionRailTarget: TVFocusTarget?
+    ) -> TVFocusTarget? {
+        let actionTarget = actionRailTarget(lastActionRailTarget)
+        switch direction {
+        case .up, .down:
+            return nil
+        case .left:
+            return scope == .standard ? .navigationMenu : actionTarget
+        case .right:
+            return actionTarget
+        }
+    }
+
+    public static func actionRailTarget(
+        _ target: TVFocusTarget?
+    ) -> TVFocusTarget {
+        switch target {
+        case .like, .collect, .comments, .more:
+            return target ?? .author
+        default:
+            return .author
         }
     }
 }

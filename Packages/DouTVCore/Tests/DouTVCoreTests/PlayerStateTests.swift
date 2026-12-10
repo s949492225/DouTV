@@ -2,84 +2,127 @@ import XCTest
 @testable import DouTVCore
 
 final class PlayerStateTests: XCTestCase {
-    func testRemoteMapUsesVerticalFeedNavigationAndHorizontalSeeking() {
+    func testRemoteMapUsesVerticalPagingAndHorizontalFocusNavigation() {
         let map = RemoteCommandMap()
         XCTAssertEqual(map.command(for: .up), .previous)
         XCTAssertEqual(map.command(for: .down), .next)
-        XCTAssertEqual(map.command(for: .left), .seekBackward(seconds: 15))
-        XCTAssertEqual(map.command(for: .right), .seekForward(seconds: 15))
+        XCTAssertEqual(map.command(for: .left), .focusLeading)
+        XCTAssertEqual(map.command(for: .right), .focusTrailing)
         XCTAssertEqual(map.command(for: .select), .revealControls)
         XCTAssertEqual(map.command(for: .playPause), .refreshFeed)
     }
 
-    func testControlsOnlyHideWhilePlaying() {
+    func testProgressDefaultsHiddenAndExplicitlyHidesWhilePaused() {
         var state = PlayerState()
-        state.apply(.hideControls)
-        XCTAssertTrue(state.controlsVisible)
+        XCTAssertFalse(state.progressVisible)
 
-        state.playingDidChange(true)
         state.apply(.hideControls)
-        XCTAssertFalse(state.controlsVisible)
+        XCTAssertFalse(state.progressVisible)
 
+        state.playingDidChange(false)
         state.apply(.revealControls)
-        XCTAssertTrue(state.controlsVisible)
+        XCTAssertTrue(state.progressVisible)
+
+        state.apply(.hideControls)
+        XCTAssertFalse(state.progressVisible)
     }
 
-    func testRefreshFeedShowsControlsWithoutTogglingPlayback() {
+    func testRefreshFeedPreservesProgressVisibility() {
         var state = PlayerState()
         state.playingDidChange(true)
-        state.dismissControls()
 
         state.apply(.refreshFeed)
 
         XCTAssertTrue(state.isPlaying)
-        XCTAssertTrue(state.controlsVisible)
+        XCTAssertFalse(state.progressVisible)
+
+        state.apply(.revealControls)
+        state.apply(.refreshFeed)
+        XCTAssertTrue(state.progressVisible)
     }
 
-    func testSeekingDoesNotRevealHiddenControls() {
+    func testSeekingDoesNotRevealHiddenProgress() {
         var state = PlayerState()
         state.playingDidChange(true)
         state.dismissControls()
 
         state.apply(.seekForward(seconds: 15))
-        XCTAssertFalse(state.controlsVisible)
+        XCTAssertFalse(state.progressVisible)
 
         state.apply(.seekBackward(seconds: 15))
-        XCTAssertFalse(state.controlsVisible)
+        XCTAssertFalse(state.progressVisible)
     }
 
-    func testPagingPreservesHiddenPlaybackControls() {
+    func testPagingPreservesHiddenProgress() {
         var state = PlayerState()
-        state.dismissControls()
         state.playingDidChange(true, revealingControls: false)
 
         state.apply(.next)
-        XCTAssertFalse(state.controlsVisible)
+        XCTAssertFalse(state.progressVisible)
 
         state.apply(.previous)
-        XCTAssertFalse(state.controlsVisible)
+        XCTAssertFalse(state.progressVisible)
     }
 
-    func testPlaybackReloadCanPreserveHiddenControls() {
+    func testPlaybackReloadPreservesHiddenProgressByDefault() {
         var state = PlayerState()
-        state.dismissControls()
-
-        state.playingDidChange(true, revealingControls: false)
+        state.playingDidChange(true)
 
         XCTAssertTrue(state.isPlaying)
-        XCTAssertFalse(state.controlsVisible)
+        XCTAssertFalse(state.progressVisible)
     }
 
-    func testMenuDismissesVisibleControls() {
+    func testMenuDismissesVisibleProgress() {
         var state = PlayerState()
+        state.apply(.revealControls)
         state.apply(.dismiss)
-        XCTAssertFalse(state.controlsVisible)
+        XCTAssertFalse(state.progressVisible)
     }
 
-    func testExplicitFocusExitDismissesControlsEvenWhilePaused() {
+    func testTogglePlaybackPreservesProgressVisibility() {
         var state = PlayerState()
-        state.dismissControls()
-        XCTAssertFalse(state.controlsVisible)
+        state.playingDidChange(true)
+        state.apply(.togglePlayback)
+        XCTAssertFalse(state.isPlaying)
+        XCTAssertFalse(state.progressVisible)
+
+        state.apply(.revealControls)
+        state.apply(.togglePlayback)
+        XCTAssertTrue(state.isPlaying)
+        XCTAssertTrue(state.progressVisible)
+    }
+
+    func testShortsAutoHidePolicyRequiresPlayingAndNoInteractionOrOverlay() {
+        XCTAssertTrue(
+            ShortsProgressTiming.shouldAutoHide(
+                isPlaying: true,
+                isInteracting: false,
+                hasPresentedOverlay: false
+            )
+        )
+        XCTAssertFalse(
+            ShortsProgressTiming.shouldAutoHide(
+                isPlaying: false,
+                isInteracting: false,
+                hasPresentedOverlay: false
+            )
+        )
+        XCTAssertFalse(
+            ShortsProgressTiming.shouldAutoHide(
+                isPlaying: true,
+                isInteracting: true,
+                hasPresentedOverlay: false
+            )
+        )
+        XCTAssertFalse(
+            ShortsProgressTiming.shouldAutoHide(
+                isPlaying: true,
+                isInteracting: false,
+                hasPresentedOverlay: true
+            )
+        )
+        XCTAssertEqual(ShortsProgressTiming.autoHideSeconds, 5)
+        XCTAssertEqual(ShortsProgressTiming.hintSeconds, 1.8)
     }
 
     func testShortsRepeatByDefault() {

@@ -113,6 +113,8 @@ case "$scope" in
         run_tv_tests \
             "DouTVTests/FeedViewModelTests/testFixtureAuthorWorksArePlayableAndUnique" \
             "DouTVTests/FeedViewModelTests/testAuthorPlaybackRestoresUnderlyingFeed" \
+            "DouTVTests/FeedViewModelTests/testPlayPausePreservesShortsProgressVisibility" \
+            "DouTVTests/FeedViewModelTests/testPagingAndPlaybackReloadDoNotRevealProgress" \
             "DouTVTests/FeedViewModelTests/testAuthorPanelCacheSeedsCurrentQueueAndPagination"
         ;;
     tv-author-panel-ui)
@@ -149,18 +151,19 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testVerticalPagingStillWorksWhenControlsAreHidden" \
             "DouTVUITests/DouTVUITests/testRemotePlayTogglesPlaybackAndShowsState" \
             "DouTVUITests/DouTVUITests/testRemotePlayDoublePressRefreshesCurrentFeed" \
-            "DouTVUITests/DouTVUITests/testHorizontalSeekKeepsCurrentVideo" \
+            "DouTVUITests/DouTVUITests/testVideoLeftMovesToNavigationWithoutSeeking" \
             "DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback" \
+            "DouTVUITests/DouTVUITests/testProgressAutoHidesAfterFiveSecondsAndRestoresVideoFocus" \
             "DouTVUITests/DouTVUITests/testProgressAndActionRailOwnDirectionsWithoutPaging" \
-            "DouTVUITests/DouTVUITests/testLongHorizontalPressDoesNotChangeFocusOrVideo"
+            "DouTVUITests/DouTVUITests/testLongHorizontalPressOnVideoDoesNotSeek"
         ;;
     tv-feed-seek-ui)
         run_core_tests --filter FocusAndFormattingTests
         run_core_tests --filter PlayerStateTests
         run_tv_tests \
-            "DouTVUITests/DouTVUITests/testHorizontalSeekKeepsCurrentVideo" \
             "DouTVUITests/DouTVUITests/testDoubleHorizontalPressAccumulatesSeeks" \
-            "DouTVUITests/DouTVUITests/testLongHorizontalPressDoesNotChangeFocusOrVideo" \
+            "DouTVUITests/DouTVUITests/testLongHorizontalPressOnVideoDoesNotSeek" \
+            "DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback" \
             "DouTVUITests/DouTVUITests/testProgressAndActionRailOwnDirectionsWithoutPaging"
         ;;
     tv-feed-chrome-ui)

@@ -7,6 +7,8 @@ public enum PlayerCommand: Equatable, Sendable {
     case seekForward(seconds: Double)
     case revealControls
     case hideControls
+    case focusLeading
+    case focusTrailing
     case next
     case previous
     case openComments
@@ -15,18 +17,22 @@ public enum PlayerCommand: Equatable, Sendable {
 
 public struct PlayerState: Equatable, Sendable {
     public private(set) var isPlaying = false
-    public private(set) var controlsVisible = true
+    public private(set) var progressVisible = false
     public private(set) var playlistVisible = false
+
+    /// Legacy alias retained for live playback, where this value represents
+    /// the visible control layer rather than a short-video timeline.
+    public var controlsVisible: Bool { progressVisible }
 
     public init() {}
 
     public mutating func playingDidChange(
         _ isPlaying: Bool,
-        revealingControls: Bool = true
+        revealingControls: Bool = false
     ) {
         self.isPlaying = isPlaying
         if revealingControls {
-            controlsVisible = true
+            progressVisible = true
         }
     }
 
@@ -34,31 +40,28 @@ public struct PlayerState: Equatable, Sendable {
         switch command {
         case .togglePlayback:
             isPlaying.toggle()
-            controlsVisible = true
-        case .refreshFeed:
-            controlsVisible = true
-        case .seekBackward, .seekForward:
+        case .refreshFeed, .seekBackward, .seekForward, .focusLeading,
+             .focusTrailing:
             break
         case .revealControls:
-            controlsVisible = true
+            progressVisible = true
         case .hideControls:
-            if isPlaying { controlsVisible = false }
+            progressVisible = false
         case .next, .previous:
             break
         case .openComments:
-            controlsVisible = true
+            break
         case .dismiss:
             if playlistVisible {
                 playlistVisible = false
-            } else if controlsVisible {
-                controlsVisible = false
+            } else {
+                progressVisible = false
             }
         }
     }
 
     public mutating func togglePlaylist() {
         playlistVisible.toggle()
-        controlsVisible = true
     }
 
     public mutating func closePlaylist() {
@@ -66,7 +69,7 @@ public struct PlayerState: Equatable, Sendable {
     }
 
     public mutating func dismissControls() {
-        controlsVisible = false
+        progressVisible = false
     }
 }
 
@@ -84,9 +87,9 @@ public struct RemoteCommandMap: Sendable {
         case .down:
             return .next
         case .left:
-            return .seekBackward(seconds: ShortsRemoteRouter.seekInterval)
+            return .focusLeading
         case .right:
-            return .seekForward(seconds: ShortsRemoteRouter.seekInterval)
+            return .focusTrailing
         case .swipeUp:
             return .revealControls
         case .menu:
@@ -126,5 +129,18 @@ public struct HoldSeekSpeed: Equatable, Sendable {
 
     public mutating func advance() {
         value = value >= 4 ? 2 : value + 1
+    }
+}
+
+public enum ShortsProgressTiming {
+    public static let autoHideSeconds: Double = 5
+    public static let hintSeconds: Double = 1.8
+
+    public static func shouldAutoHide(
+        isPlaying: Bool,
+        isInteracting: Bool,
+        hasPresentedOverlay: Bool
+    ) -> Bool {
+        isPlaying && !isInteracting && !hasPresentedOverlay
     }
 }

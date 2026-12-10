@@ -90,8 +90,12 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(app.buttons["doutv.action.comments"].exists)
         XCTAssertTrue(app.buttons["doutv.action.collect"].exists)
         XCTAssertTrue(app.buttons["doutv.action.more"].exists)
+        XCTAssertTrue(app.staticTexts["doutv.title"].exists)
+        XCTAssertTrue(app.staticTexts["doutv.music"].exists)
         XCTAssertFalse(app.buttons["doutv.video.options"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["doutv.progress"].exists)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.progress"].exists
+        )
         XCTAssertFalse(app.buttons["doutv.channel.0"].exists)
         openSidebar()
         XCTAssertTrue(app.buttons["doutv.sidebar.profile"].exists)
@@ -257,6 +261,9 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         let playback = app.buttons["doutv.playback"]
         XCTAssertTrue(playback.hasFocus)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.progress"].exists
+        )
 
         press(.playPause)
 
@@ -269,6 +276,9 @@ final class DouTVUITests: XCTestCase {
         pause(0.5)
         press(.playPause)
         XCTAssertTrue(waitUntilLabel(state, "正在播放", timeout: 2))
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.progress"].exists
+        )
     }
 
     @MainActor
@@ -331,7 +341,8 @@ final class DouTVUITests: XCTestCase {
         pause(0.6)
 
         XCTAssertEqual(app.state, .runningForeground)
-        XCTAssertTrue(author.waitForNonExistence(timeout: 2))
+        XCTAssertTrue(author.exists)
+        XCTAssertTrue(progress.waitForNonExistence(timeout: 2))
         XCTAssertTrue(playback.hasFocus)
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.sidebar.panel"].exists
@@ -969,8 +980,13 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         press(.select)
         pause()
-        press(.down)
-        pause()
+        for _ in 0..<4 {
+            press(.up)
+            pause()
+        }
+        XCTAssertTrue(
+            waitUntilFocused(app.buttons["doutv.action.like"], timeout: 3)
+        )
         press(.select)
 
         XCTAssertTrue(app.images["doutv.login.qr"].waitForExistence(timeout: 5))
@@ -983,6 +999,9 @@ final class DouTVUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
         XCTAssertTrue(app.images["doutv.login.qr"].waitForNonExistence(timeout: 1))
         XCTAssertTrue(app.buttons["doutv.playback"].waitForExistence(timeout: 3))
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.progress"].exists
+        )
     }
 
     @MainActor
@@ -994,8 +1013,13 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         press(.select)
         pause()
-        press(.down)
-        pause()
+        for _ in 0..<4 {
+            press(.up)
+            pause()
+        }
+        XCTAssertTrue(
+            waitUntilFocused(app.buttons["doutv.action.like"], timeout: 3)
+        )
         press(.select)
 
         let name = app.staticTexts["doutv.login.account.name"]
@@ -1010,6 +1034,9 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(
             app.buttons["doutv.playback"]
                 .waitForExistence(timeout: 3)
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.progress"].exists
         )
     }
 
@@ -1111,10 +1138,8 @@ final class DouTVUITests: XCTestCase {
 
         let more = app.buttons["doutv.action.more"]
         XCTAssertTrue(more.waitForExistence(timeout: 5))
-        for _ in 0..<5 where !more.hasFocus {
-            press(.down)
-            pause()
-        }
+        press(.up)
+        pause()
         XCTAssertTrue(waitUntilFocused(more, timeout: 3))
         press(.select)
 
@@ -1251,7 +1276,7 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.progress"].exists
         )
-        XCTAssertFalse(app.buttons["doutv.action.author"].exists)
+        XCTAssertTrue(app.buttons["doutv.action.author"].exists)
 
         press(.up)
         pause()
@@ -1262,13 +1287,13 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.progress"].exists
         )
-        XCTAssertFalse(app.buttons["doutv.action.author"].exists)
+        XCTAssertTrue(app.buttons["doutv.action.author"].exists)
     }
 
     @MainActor
     func testVerticalPagingStillWorksWhenControlsAreHidden() {
         enterVideo()
-        XCTAssertTrue(app.staticTexts["doutv.title"].waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["doutv.title"].waitForExistence(timeout: 8))
         let playback = app.buttons["doutv.playback"]
 
         press(.down)
@@ -1280,7 +1305,7 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.progress"].exists
         )
-        XCTAssertFalse(app.buttons["doutv.action.author"].exists)
+        XCTAssertTrue(app.buttons["doutv.action.author"].exists)
 
         press(.up)
         pause()
@@ -1307,21 +1332,29 @@ final class DouTVUITests: XCTestCase {
             app.buttons["doutv.navigation.搜索"]
                 .waitForExistence(timeout: 5)
         )
+        XCTAssertTrue(
+            waitUntilFocused(
+                app.buttons["doutv.navigation.推荐"],
+                timeout: 3
+            )
+        )
         XCTAssertEqual(app.state, .runningForeground)
         pause(0.8)
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.progress"].exists
         )
-        XCTAssertFalse(app.buttons["doutv.action.author"].exists)
+        press(.down)
+        pause()
+        XCTAssertFalse(app.buttons["doutv.action.author"].hasFocus)
+        XCTAssertFalse(app.buttons["doutv.playback"].hasFocus)
         XCTAssertTrue(
-            app.descendants(matching: .any)["doutv.progress"]
-                .waitForNonExistence(timeout: 5)
+            app.buttons["doutv.navigation.关注"].hasFocus
+                || app.buttons["doutv.navigation.推荐"].hasFocus
+                || app.buttons["doutv.navigation.直播"].hasFocus
+                || app.buttons["doutv.navigation.搜索"].hasFocus
+                || app.buttons["doutv.navigation.消息"].hasFocus
         )
-        XCTAssertTrue(
-            app.buttons["doutv.action.author"]
-                .waitForNonExistence(timeout: 5)
-        )
-        attach("sidebar-without-playback-chrome")
+        attach("sidebar-exclusive-focus")
 
         press(.menu)
         pause(0.8)
@@ -1333,7 +1366,7 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.progress"].exists
         )
-        XCTAssertFalse(app.buttons["doutv.action.author"].exists)
+        XCTAssertTrue(app.buttons["doutv.action.author"].exists)
         XCTAssertTrue(
             waitUntilFocused(app.buttons["doutv.playback"], timeout: 3)
         )
@@ -1814,18 +1847,44 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
-    func testHorizontalSeekKeepsCurrentVideo() {
+    func testVideoLeftMovesToNavigationWithoutSeeking() {
         enterVideo()
         let playback = app.buttons["doutv.playback"]
         let original = playback.value as? String
 
         press(.left)
         pause()
-        let feedback = app.descendants(matching: .any)["doutv.seek.feedback"]
-        XCTAssertTrue(feedback.waitForExistence(timeout: 2))
-        XCTAssertTrue(feedback.label.contains("15 秒"))
+        let navigation = app.buttons["doutv.navigation.open"]
+        XCTAssertTrue(waitUntilFocused(navigation, timeout: 3))
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.seek.feedback"].exists
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.progress"].exists
+        )
         XCTAssertEqual(playback.value as? String, original)
+
+        press(.menu)
+        pause()
         XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.sidebar.panel"].exists
+        )
+
+        press(.right)
+        pause()
+        let author = app.buttons["doutv.action.author"]
+        XCTAssertTrue(waitUntilFocused(author, timeout: 3))
+        press(.down)
+        pause()
+        let like = app.buttons["doutv.action.like"]
+        XCTAssertTrue(waitUntilFocused(like, timeout: 3))
+        press(.left)
+        pause()
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+        press(.right)
+        pause()
+        XCTAssertTrue(waitUntilFocused(like, timeout: 3))
     }
 
     @MainActor
@@ -1878,11 +1937,18 @@ final class DouTVUITests: XCTestCase {
     @MainActor
     func testVideoSelectFocusesProgressWithoutChangingPlayback() {
         enterVideo()
+        let playback = app.buttons["doutv.playback"]
+        let title = app.staticTexts["doutv.title"]
+        let originalTitle = title.label
+        let hiddenTitleY = title.frame.minY
+        let originalPlaybackValue = playback.value as? String
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.progress"].exists
+        )
+
         press(.select)
         pause()
 
-        let title = app.staticTexts["doutv.title"]
-        let originalTitle = title.label
         let progress = app.descendants(matching: .any)["doutv.progress"]
         let author = app.buttons["doutv.action.author"]
         XCTAssertTrue(progress.waitForExistence(timeout: 3))
@@ -1903,6 +1969,39 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(app.buttons["doutv.action.like"].exists)
         XCTAssertTrue(app.buttons["doutv.action.comments"].exists)
         XCTAssertEqual(title.label, originalTitle)
+        XCTAssertEqual(playback.value as? String, originalPlaybackValue)
+        XCTAssertLessThan(
+            title.frame.minY,
+            hiddenTitleY - 40,
+            "Persistent metadata should reclaim the progress area"
+        )
+    }
+
+    @MainActor
+    func testProgressAutoHidesAfterFiveSecondsAndRestoresVideoFocus() {
+        enterVideo()
+        let playback = app.buttons["doutv.playback"]
+        let progress = app.descendants(matching: .any)["doutv.progress"]
+        let startedAt = Date()
+
+        press(.select)
+        XCTAssertTrue(progress.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
+
+        XCTAssertTrue(progress.waitForNonExistence(timeout: 7))
+        let elapsed = Date().timeIntervalSince(startedAt)
+        XCTAssertGreaterThanOrEqual(elapsed, 4.8)
+        let hint = app.descendants(matching: .any)["doutv.progress.hint"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 1))
+        XCTAssertEqual(hint.label, "上下键切换视频")
+        XCTAssertFalse(hint.hasFocus)
+        attach("progress-hint-visible")
+        XCTAssertGreaterThanOrEqual(
+            playback.frame.height,
+            app.frame.height - 2
+        )
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+        attach("progress-auto-hidden")
     }
 
     @MainActor
@@ -1912,6 +2011,7 @@ final class DouTVUITests: XCTestCase {
         pause()
         let title = app.staticTexts["doutv.title"]
         let originalTitle = title.label
+        let playback = app.buttons["doutv.playback"]
         let progress = app.descendants(matching: .any)["doutv.progress"]
         XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
 
@@ -1962,12 +2062,17 @@ final class DouTVUITests: XCTestCase {
 
         press(.down)
         pause()
-        XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
+        let more = app.buttons["doutv.action.more"]
+        XCTAssertTrue(waitUntilFocused(more, timeout: 3))
+        XCTAssertFalse(progress.exists)
 
         press(.left)
         pause()
-        XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
 
+        press(.select)
+        pause()
+        XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
         press(.left)
         pause()
         XCTAssertTrue(
@@ -1979,10 +2084,24 @@ final class DouTVUITests: XCTestCase {
 
         press(.menu)
         pause()
+        let hint = app.descendants(matching: .any)["doutv.progress.hint"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 1))
         XCTAssertTrue(
             waitUntilFocused(app.buttons["doutv.playback"], timeout: 3)
         )
+        XCTAssertFalse(progress.exists)
+        XCTAssertTrue(app.buttons["doutv.action.author"].exists)
+        XCTAssertFalse(
+            app.buttons["doutv.navigation.搜索"].exists
+        )
         XCTAssertEqual(app.state, .runningForeground)
+
+        press(.menu)
+        pause(0.6)
+        XCTAssertTrue(
+            app.buttons["doutv.navigation.搜索"]
+                .waitForExistence(timeout: 3)
+        )
     }
 
     @MainActor
@@ -2294,14 +2413,51 @@ final class DouTVUITests: XCTestCase {
             ]
         XCTAssertTrue(backIndicator.waitForExistence(timeout: 3))
         XCTAssertEqual(backIndicator.label, "返回作者详情")
+        XCTAssertTrue(authorPlayer.staticTexts["doutv.title"].exists)
+        XCTAssertTrue(authorPlayer.staticTexts["doutv.music"].exists)
+        XCTAssertTrue(authorPlayer.buttons["doutv.action.author"].exists)
+        XCTAssertTrue(authorPlayer.buttons["doutv.action.like"].exists)
+        XCTAssertTrue(authorPlayer.buttons["doutv.action.collect"].exists)
+        XCTAssertTrue(authorPlayer.buttons["doutv.action.comments"].exists)
+        XCTAssertTrue(authorPlayer.buttons["doutv.action.more"].exists)
 
         let authorProgress =
             authorPlayer.descendants(matching: .any)["doutv.progress"]
-        if !authorProgress.waitForExistence(timeout: 2) {
-            press(.select)
-            pause(0.5)
-        }
+        XCTAssertFalse(authorProgress.exists)
+        let authorPlaybackValue = playback.value as? String
+        press(.select)
         XCTAssertTrue(authorProgress.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(authorProgress, timeout: 3))
+        XCTAssertEqual(playback.value as? String, authorPlaybackValue)
+        XCTAssertTrue(authorProgress.waitForNonExistence(timeout: 7))
+        let authorHint =
+            authorPlayer.descendants(matching: .any)["doutv.progress.hint"]
+        XCTAssertTrue(authorHint.waitForExistence(timeout: 1))
+        XCTAssertEqual(authorHint.label, "上下键切换视频")
+        attach("author-progress-hint-visible")
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+        attach("author-progress-auto-hidden")
+
+        press(.left)
+        pause()
+        XCTAssertTrue(
+            waitUntilFocused(
+                authorPlayer.buttons["doutv.action.author"],
+                timeout: 3
+            )
+        )
+        press(.right)
+        pause()
+        XCTAssertTrue(
+            authorPlayer.buttons["doutv.action.author"].hasFocus
+        )
+        press(.left)
+        pause()
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+
+        press(.select)
+        XCTAssertTrue(authorProgress.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(authorProgress, timeout: 3))
 
         let playerAuthorPanel =
             authorPlayer.descendants(matching: .any)["doutv.author.panel"]
@@ -2484,7 +2640,7 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
-    func testLongHorizontalPressDoesNotChangeFocusOrVideo() {
+    func testLongHorizontalPressOnVideoDoesNotSeek() {
         enterVideo()
         let playback = app.buttons["doutv.playback"]
         let originalValue = playback.value as? String
@@ -2493,7 +2649,20 @@ final class DouTVUITests: XCTestCase {
         pause(0.15)
 
         XCTAssertEqual(playback.value as? String, originalValue)
-        XCTAssertTrue(playback.hasFocus)
+        XCTAssertFalse(playback.hasFocus)
+        XCTAssertTrue(
+            app.buttons["doutv.action.author"].hasFocus
+                || app.buttons["doutv.action.like"].hasFocus
+                || app.buttons["doutv.action.collect"].hasFocus
+                || app.buttons["doutv.action.comments"].hasFocus
+                || app.buttons["doutv.action.more"].hasFocus
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.seek.feedback"].exists
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.progress"].exists
+        )
         XCTAssertEqual(app.state, .runningForeground)
     }
 

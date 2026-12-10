@@ -570,7 +570,7 @@ struct TVCommentsPanel: View {
                     ForEach(visibleDanmakuItems) { item in
                         Button {
                             model.playback.seek(to: item.offset)
-                            model.revealControls()
+                            model.playerProgressUserInteracted()
                         } label: {
                             HStack(spacing: 16) {
                                 Text(FeedFormatting.duration(item.offset))
