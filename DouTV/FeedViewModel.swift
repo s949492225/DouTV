@@ -123,7 +123,6 @@ final class FeedViewModel: ObservableObject {
     let authorPlaybackUIState = TVFeedUIState()
 
     private let usesFixture: Bool
-    private let feedStartupCache: FeedStartupCache
     private let recommendationSeenHistory: RecommendationSeenHistory
     private let progressAutoHideDelay: Duration
     private var mediaPrefetchTask: Task<Void, Never>?
@@ -196,7 +195,6 @@ final class FeedViewModel: ObservableObject {
 
     init(
         usesFixture: Bool? = nil,
-        feedStartupCache: FeedStartupCache = FeedStartupCache(),
         recommendationSeenHistory: RecommendationSeenHistory? = nil,
         progressAutoHideDelay: Duration = .seconds(5)
     ) {
@@ -204,7 +202,6 @@ final class FeedViewModel: ObservableObject {
         let resolvedUsesFixture = usesFixture
             ?? (environment["DOUTV_UI_FIXTURE"] == "1")
         self.usesFixture = resolvedUsesFixture
-        self.feedStartupCache = feedStartupCache
         self.recommendationSeenHistory =
             recommendationSeenHistory ?? RecommendationSeenHistory()
         self.progressAutoHideDelay = environment[
@@ -235,7 +232,13 @@ final class FeedViewModel: ObservableObject {
         self.startsMuted = startsMuted
         self.isMuted = defaults.bool(forKey: "doutv.muted")
             || startsMuted
-        self.autoNext = defaults.bool(forKey: "doutv.auto_next")
+        let autoNextMigrationKey = "doutv.auto_next.default_on_v1"
+        if defaults.object(forKey: autoNextMigrationKey) == nil {
+            defaults.set(true, forKey: "doutv.auto_next")
+            defaults.set(true, forKey: autoNextMigrationKey)
+        }
+        self.autoNext = defaults.object(forKey: "doutv.auto_next")
+            as? Bool ?? true
         let savedRate = defaults.float(forKey: "doutv.playback_rate")
         self.playbackRate = savedRate > 0 ? savedRate : 1
         self.videoQuality = defaults.string(
@@ -279,6 +282,7 @@ final class FeedViewModel: ObservableObject {
             }
             .store(in: &cancellables)
         client.$isLoggedIn
+            .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] value in
                 guard let self else { return }
@@ -291,7 +295,6 @@ final class FeedViewModel: ObservableObject {
                     self.followRecoveryCurrentID = nil
                     self.followRecoveryScope = ""
                     self.removeAccountProfileCache(scope: self.cacheScope)
-                    self.feedStartupCache.remove(scope: self.cacheScope)
                     self.cacheScope = nextScope
                     self.recommendationSeenHistory.activate(
                         scope: nextScope
@@ -328,7 +331,6 @@ final class FeedViewModel: ObservableObject {
             restoreLibraryCache()
             restoreAccountProfileCache()
         }
-        restoreFeedStartupSnapshot()
         if !resolvedUsesFixture {
             sessionWarmupTask = Task { [weak client] in
                 guard let client else { return }
@@ -472,7 +474,6 @@ final class FeedViewModel: ObservableObject {
         accountProfile = nil
         removeLibraryCache(scope: previousScope)
         removeAccountProfileCache(scope: previousScope)
-        feedStartupCache.remove(scope: previousScope)
         cacheScope = client.sessionCookies.accountCacheScope
         recommendationSeenHistory.activate(scope: cacheScope)
         showToast("已退出抖音")
@@ -510,7 +511,6 @@ final class FeedViewModel: ObservableObject {
                 sequence = recommendationSequence
                 if let item = sequence.current {
                     loadPlayback(item)
-                    rememberFeedStartupSnapshot()
                 }
             } else if current == nil {
                 Task { await refresh() }
@@ -580,7 +580,6 @@ final class FeedViewModel: ObservableObject {
             previousItemCompleted: previousItemCompleted
         )
         persistLikeState()
-        rememberFeedStartupSnapshot()
         Task {
             if sequence.needsMore {
                 if selectedChannel == .following {
@@ -768,7 +767,6 @@ final class FeedViewModel: ObservableObject {
             previousItemCompleted: previousItemCompleted
         )
         hidePlayerProgress()
-        rememberFeedStartupSnapshot()
     }
 
     func fetchAuthorWorks(
@@ -1179,7 +1177,7 @@ final class FeedViewModel: ObservableObject {
         playbackRate = 1
         isMuted = false
         startsMuted = false
-        autoNext = false
+        autoNext = true
         videoQuality = .auto
         ambientEnabled = true
         danmakuEnabled = true
@@ -2695,11 +2693,7 @@ final class FeedViewModel: ObservableObject {
         var next = reset
             ? FeedSequencer()
             : (followingSequence ?? sequence)
-        var requestedCursor = reset ? "0" : followCursor
-        var nextCursor = requestedCursor
-        var pageHasMore = false
-        var freshCount = 0
-        var pagesFetched = 0
+        let requestedCursor = reset ? "0" : followCursor
 
         channelLoading = true
         channelMessage = nil
@@ -2710,49 +2704,32 @@ final class FeedViewModel: ObservableObject {
         }
 
         do {
-            repeat {
-                let page = try await client.fetchFollowing(
-                    cursor: requestedCursor
-                )
-                guard
-                    generation == followRequestGeneration,
-                    selectedChannel == .following
-                else {
-                    return
-                }
-                freshCount += next.append(
-                    FeedSequencer.uniquePlayable(page.items)
-                )
-                nextCursor = page.cursor
-                pageHasMore = FollowingFeedPolicy.hasMore(
-                    requestedCursor: requestedCursor,
-                    nextCursor: page.cursor,
-                    pageItemCount: page.items.count,
-                    serverHasMore: page.hasMore
-                )
-                pagesFetched += 1
-                if freshCount > 0 || !pageHasMore || pagesFetched >= 5 {
-                    break
-                }
-                requestedCursor = page.cursor
-            } while true
-
+            let page = try await client.fetchFollowing(
+                cursor: requestedCursor
+            )
             guard
                 generation == followRequestGeneration,
                 selectedChannel == .following
             else {
                 return
             }
+            next.append(FeedSequencer.uniquePlayable(page.items))
+            let nextCursor = page.cursor
+            let pageHasMore = FollowingFeedPolicy.hasMore(
+                requestedCursor: requestedCursor,
+                nextCursor: page.cursor,
+                pageItemCount: page.items.count,
+                serverHasMore: page.hasMore
+            )
+            if reset,
+               let preservedID,
+               next.select(id: preservedID) {
+                // Keep the current followed work when it survives refresh.
+            }
             guard next.current != nil else {
                 channelMessage = "关注的人暂时没有新作品"
                 followHasMore = false
                 return
-            }
-            if reset,
-               let preservedID,
-               next.select(id: preservedID) {
-                // Keep the currently watched followed work when refresh still
-                // contains it.
             }
             sequence = next
             followingSequence = next
@@ -3362,7 +3339,6 @@ final class FeedViewModel: ObservableObject {
                 next.append(items)
                 sequence = next
             }
-            rememberFeedStartupSnapshot()
             if isRefresh { showToast("推荐已刷新") }
         } catch is CancellationError {
             return
@@ -3421,7 +3397,6 @@ final class FeedViewModel: ObservableObject {
                 return
             }
             sequence = next
-            rememberFeedStartupSnapshot()
             playback.updateUpcoming(upcomingPlaybackSources())
             prefetchUpcomingMedia()
         } catch is CancellationError {
@@ -3534,45 +3509,6 @@ final class FeedViewModel: ObservableObject {
         }
         loadPlayback(item)
         hidePlayerProgress()
-    }
-
-    private func restoreFeedStartupSnapshot() {
-        guard
-            !usesFixture,
-            selectedChannel == .recommended,
-            current == nil,
-            let snapshot = feedStartupCache.load(scope: cacheScope),
-            let restored = snapshot.sequence
-        else {
-            return
-        }
-        sequence = restored
-        liked = Set(restored.items.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
-        collected = Set(restored.items.filter { ($0.isCollect ?? 0) == 1 }.map(\.id))
-        initialLoadFinished = true
-        if let item = restored.current {
-            loadPlayback(item)
-            hidePlayerProgress()
-        }
-    }
-
-    private func rememberFeedStartupSnapshot() {
-        guard
-            !usesFixture,
-            selectedChannel == .recommended,
-            authorPlaybackContext == nil,
-            let current
-        else {
-            return
-        }
-        feedStartupCache.saveInBackground(
-            FeedStartupSnapshot(
-                items: sequence.items,
-                currentID: current.id,
-                cachedAt: Date()
-            ),
-            scope: cacheScope
-        )
     }
 
     private func persistLikeState() {
@@ -3775,7 +3711,6 @@ final class FeedViewModel: ObservableObject {
         }
 
         sequence = next
-        rememberFeedStartupSnapshot()
         if let item = next.current, item.id != oldCurrent?.id {
             loadPlayback(
                 item,

@@ -124,6 +124,64 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertEqual(decoded, profile)
     }
 
+    func testExplicitLoginFailureIsDistinctFromTransientProfileErrors() {
+        XCTAssertTrue(
+            DouyinSessionValidation.isExplicitLoginFailure(
+                status: 401,
+                code: nil,
+                message: nil
+            )
+        )
+        XCTAssertTrue(
+            DouyinSessionValidation.isExplicitLoginFailure(
+                status: 200,
+                code: 8,
+                message: nil
+            )
+        )
+        XCTAssertTrue(
+            DouyinSessionValidation.isExplicitLoginFailure(
+                status: 200,
+                code: nil,
+                message: "请先登录，再查看关注流"
+            )
+        )
+        XCTAssertFalse(
+            DouyinSessionValidation.isExplicitLoginFailure(
+                status: 200,
+                code: 0,
+                message: "服务繁忙"
+            )
+        )
+        XCTAssertFalse(
+            DouyinSessionValidation.isExplicitLoginFailure(
+                status: 500,
+                code: nil,
+                message: nil
+            )
+        )
+    }
+
+    @MainActor
+    func testRefreshAuthStateDoesNotRepublishUnchangedLoginState() {
+        let suite = "FeedViewModelTests.auth.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let cookies = DouyinCookieStore(defaults: defaults)
+        let client = DouyinClient(sessionCookies: cookies)
+        var values: [Bool] = []
+        let cancellable = client.$isLoggedIn
+            .dropFirst()
+            .sink { values.append($0) }
+
+        cookies.set("sessionid", "auth-state-test")
+        client.refreshAuthState()
+        client.refreshAuthState()
+
+        XCTAssertEqual(values, [true])
+        withExtendedLifetime(cancellable) {}
+    }
+
     func testNoticeGroupsFilterInteractiveTypes() {
         XCTAssertEqual(DouyinNoticeGroup.all.rawValue, 700)
         XCTAssertTrue(DouyinNoticeGroup.comments.includes(31))
@@ -1811,32 +1869,63 @@ final class FeedViewModelTests: XCTestCase {
         let keys = [
             "doutv.playback_rate",
             "doutv.muted",
-            "doutv.auto_next"
+            "doutv.auto_next",
+            "doutv.auto_next.default_on_v1"
         ]
+        for key in keys {
+            defaults.removeObject(forKey: key)
+        }
         defer {
             for key in keys {
                 defaults.removeObject(forKey: key)
             }
         }
+        defaults.set(false, forKey: "doutv.auto_next")
 
         let model = FeedViewModel(usesFixture: true)
+        XCTAssertTrue(model.autoNext)
         await model.start()
         model.setPlaybackRate(1.5)
         if !model.isMuted {
             model.toggleMuted()
-        }
-        if !model.autoNext {
-            model.toggleAutoNext()
         }
 
         model.resetPlaybackSettings()
 
         XCTAssertEqual(model.playbackRate, 1)
         XCTAssertFalse(model.isMuted)
-        XCTAssertFalse(model.autoNext)
+        XCTAssertTrue(model.autoNext)
         XCTAssertEqual(defaults.float(forKey: "doutv.playback_rate"), 1)
         XCTAssertFalse(defaults.bool(forKey: "doutv.muted"))
-        XCTAssertFalse(defaults.bool(forKey: "doutv.auto_next"))
+        XCTAssertTrue(defaults.bool(forKey: "doutv.auto_next"))
+    }
+
+    @MainActor
+    func testCompletedPlaybackAdvancesToNextByDefault() async {
+        let defaults = UserDefaults.standard
+        let keys = [
+            "doutv.auto_next",
+            "doutv.auto_next.default_on_v1"
+        ]
+        for key in keys {
+            defaults.removeObject(forKey: key)
+        }
+        defer {
+            for key in keys {
+                defaults.removeObject(forKey: key)
+            }
+        }
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        let firstID = try! XCTUnwrap(model.current?.id)
+        let nextID = try! XCTUnwrap(
+            model.sequence.items.first(where: { $0.id != firstID })?.id
+        )
+
+        XCTAssertTrue(model.autoNext)
+        model.playback.onEnded?()
+
+        XCTAssertEqual(model.current?.id, nextID)
     }
 
     @MainActor

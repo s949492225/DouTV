@@ -132,13 +132,11 @@ struct TVRemoteImage<Placeholder: View>: View {
         }
         .task(id: requestKey) {
             let requestedKey = requestKey
-            if loadedRequestKey != requestedKey {
-                image = nil
-                loadedRequestKey = nil
-            }
             guard let url, ["http", "https"].contains(
                 url.scheme?.lowercased() ?? ""
             ) else {
+                image = nil
+                loadedRequestKey = nil
                 return
             }
             if let cached = TVImageCache.shared.cachedImage(
