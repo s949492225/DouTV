@@ -53,6 +53,34 @@ final class FeedSequencerTests: XCTestCase {
         XCTAssertTrue(sequence.needsMore)
     }
 
+    func testPlaybackCompletionUsesNinetyFivePercentThreshold() {
+        XCTAssertFalse(
+            PlaybackCompletionPolicy.didComplete(
+                currentTime: 18.9,
+                duration: 20
+            )
+        )
+        XCTAssertTrue(
+            PlaybackCompletionPolicy.didComplete(
+                currentTime: 19,
+                duration: 20
+            )
+        )
+        XCTAssertTrue(
+            PlaybackCompletionPolicy.didComplete(
+                currentTime: 19,
+                duration: 0,
+                fallbackDuration: 20
+            )
+        )
+        XCTAssertFalse(
+            PlaybackCompletionPolicy.didComplete(
+                currentTime: 20,
+                duration: 0
+            )
+        )
+    }
+
     func testQualityUsesHighestGearAtOrBelowPreference() {
         let item = FeedItem(
             id: "quality",

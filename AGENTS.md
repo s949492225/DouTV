@@ -38,10 +38,13 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 - Menu closes the topmost system/app panel first, then closes the sidebar when visible, and otherwise opens the sidebar at a content root. It must not leak to the system and exit the app.
 - Do not use long press except the specified horizontal hold-to-seek gesture. Do not infer paging from scroll inertia.
 - Only the progress track may take horizontal Seek input; it must never steal the video's up/down paging semantics.
-- Shorts and live playback must be edge-to-edge, immersive surfaces. No persistent sidebar handle, top navigation bar, or browser chrome may remain over the player; controls are floating overlays only.
+- Shorts and live playback must use edge-to-edge full-screen surfaces. No persistent sidebar handle, top navigation bar, or browser chrome may remain over the player; controls are floating overlays only.
 - Mirror the Douyin web playback composition on shorts pages: a bottom information band, an unframed lightweight right-side interaction rail with no large container, and bottom playback transport/progress. Active short-video content always uses aspect-fit so the complete frame remains visible; the ambient derived background fills unused edges. The author-detail browsing backdrop is the explicit aspect-fill exception.
 - Search is a top-level sidebar destination. Do not put search in the video action rail.
 - The video action rail starts with the author avatar, followed by Like, Collect, and Comment. The avatar label appears only inside the author panel, not under the rail avatar. Selecting the avatar opens a focus-isolated right author panel. Playback, loop, mute, and refresh settings are reached through the first-level `设置` entry in the leading navigation.
+- Recommendation filters new network pages against an account-scoped persisted seen-ID history and the current queue; it keeps fetching only within a bounded page budget to refill fresh items. Following is chronological, ignores seen-history filtering, retains its queue/current work across channel switches, and deduplicates pages while requiring cursor progress.
+- Video danmaku is on by default as a non-focusable upper-third rolling overlay synchronized to playback, with complete list/compose/retry/login access in the right panel and an explicit on/off plus density setting. Danmaku never receives focus or remote input.
+- While a short is playing, prefetch its author profile and first-page works. Opening the main-feed author panel uses that cache and focuses the first work by default; author playback restores the currently playing work.
 - Keep a compact Menu button in the leading safe area on the main playback page at all times, independent of progress visibility; author playback keeps no navigation Menu button. Do not add a TabView bar.
 
 ### Comments and input
@@ -62,7 +65,7 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 
 ### Global navigation
 
-- Render root sections directly and present a controlled, leading-anchored navigation panel that fills the vertical safe area. Match the TV app's floating, four-corner-rounded dark-glass treatment while keeping it narrow and left anchored rather than becoming a centered dialog. Do not use tvOS `TabView` for top-level navigation: `.sidebarAdaptable` can let Menu escape to the system, while `.tabBarOnly` can retain visible top navigation over immersive playback.
+- Render root sections directly and present a controlled, leading-anchored navigation panel that fills the vertical safe area. Match the TV app's floating, four-corner-rounded dark-glass treatment while keeping it narrow and left anchored rather than becoming a centered dialog. Do not use tvOS `TabView` for top-level navigation: `.sidebarAdaptable` can let Menu escape to the system, while `.tabBarOnly` can retain visible top navigation over full-screen playback.
 - Place the current profile entry first, followed by 关注、推荐、直播、搜索, then the first-level `设置` and `关于` utility entries after a separator. Settings opens an isolated playback-control panel and About opens version, attribution, and sideload information; neither becomes a content section.
 - Menu must close the topmost layer before the leading navigation closes, and must never escape to the system while an app layer is open.
 

@@ -446,7 +446,7 @@ final class DouyinClient: ObservableObject {
 
     private func fetchFeedUsingSwiftFallback() async throws -> FeedPage {
         var extra: [(String, String)] = [
-            ("count", "12"),
+            ("count", "10"),
             ("refresh_index", String(refreshIndex)),
             ("video_type_select", "1"),
             (
@@ -2521,7 +2521,11 @@ final class DouyinClient: ObservableObject {
         }
     }
 
-    func writeWatchHistory(_ item: FeedItem) async throws {
+    func writeWatchHistory(
+        _ item: FeedItem,
+        previousItemID: String? = nil,
+        previousItemCompleted: Bool = false
+    ) async throws {
         try requireLogin()
         guard let authorID = item.author.uid, !authorID.isEmpty else {
             throw DouyinClientError.malformedResponse
@@ -2532,34 +2536,87 @@ final class DouyinClient: ObservableObject {
             form: [
                 ("aweme_id", item.id),
                 ("author_id", authorID),
-                ("pre_item_seen", "0"),
-                ("pre_item_id", "")
+                (
+                    "pre_item_seen",
+                    previousItemCompleted ? "1" : "0"
+                ),
+                ("pre_item_id", previousItemID ?? "")
             ],
             referer: DouyinQueryBuilder.host + "/video/" + item.id
         )
         try validateAction(data: data, status: status)
     }
 
-    func reportWatch(_ item: FeedItem) async {
-        guard sessionCookies.isLoggedIn else { return }
+    func reportWatch(
+        _ item: FeedItem,
+        previousItem: FeedItem? = nil,
+        previousItemCompleted: Bool = false
+    ) async {
         do {
-            try await writeWatchHistory(item)
+            let data = try await scriptEngine.run(
+                prelude: DouyinScripts.prelude,
+                body: DouyinScripts.playbackStats,
+                arguments: [
+                    "id": item.id,
+                    "type": "0"
+                ],
+                requestHandler: { [weak self] request in
+                    guard let self else {
+                        return DouyinJSResponse(
+                            status: -1,
+                            body: "",
+                            url: "",
+                            headers: ""
+                        )
+                    }
+                    return await self.performScriptRequest(request)
+                }
+            )
+            let page = try JSONDecoder().decode(
+                DouyinPlaybackStatsPage.self,
+                from: data
+            )
+            guard page.status == 200 else {
+                throw DouyinClientError.blocked(page.status)
+            }
+        } catch {
+            // Playback telemetry is best-effort and must not interrupt video.
+        }
+        guard
+            sessionCookies.isLoggedIn,
+            item.author.uid?.isEmpty == false
+        else {
+            return
+        }
+        do {
+            try await writeWatchHistory(
+                item,
+                previousItemID: previousItem?.id,
+                previousItemCompleted: previousItemCompleted
+            )
         } catch {
             // History reporting is best-effort and must not interrupt playback.
         }
     }
 
     /// A deliberately narrow bridge. JavaScript cannot open URLs directly, set
-    /// browser cookies, inspect the DOM, or issue writes. It can submit signed
-    /// relative reads under `/aweme/`, including the one POST-shaped collection
-    /// listing endpoint; this method adds the native signature and URLSession transport.
+    /// browser cookies, inspect the DOM, or issue account writes. It can submit
+    /// signed relative reads under `/aweme/` plus the approved playback-start
+    /// telemetry event; this method adds native signing and URLSession transport.
     private func performScriptRequest(_ request: DouyinJSRequest) async -> DouyinJSResponse {
         let isGet = request.method == "GET"
         let isCollectionRead = request.method == "POST"
             && request.path.hasPrefix("/aweme/v1/web/aweme/listcollection/")
         let isTranslationRead = request.method == "POST"
             && request.path.hasPrefix("/aweme/v1/web/comment/translate/")
-        guard isGet || isCollectionRead || isTranslationRead else {
+        let isPlaybackStats = request.method == "POST"
+            && request.path.hasPrefix("/aweme/v2/web/aweme/stats/")
+        guard
+            isGet
+                || isCollectionRead
+                || isTranslationRead
+                || isPlaybackStats
+        else {
             return DouyinJSResponse(
                 status: -10,
                 body: "",
@@ -4312,6 +4369,11 @@ private struct RawFeedPage: Decodable {
     }
 }
 
+private struct DouyinPlaybackStatsPage: Decodable {
+    let status: Int
+    let body: String?
+}
+
 private struct RawAweme: Decodable {
     let id: FlexID?
     let desc: String?
@@ -4319,6 +4381,8 @@ private struct RawAweme: Decodable {
     let author: RawAuthor?
     let statistics: RawStatistics?
     let music: RawMusic?
+    let textExtra: [RawAwemeHashtag]?
+    let challengeList: [RawAwemeHashtag]?
     let createTime: Double?
     let userDigged: Int?
     let isCollect: Int?
@@ -4332,6 +4396,8 @@ private struct RawAweme: Decodable {
         case author
         case statistics
         case music
+        case textExtra = "text_extra"
+        case challengeList = "cha_list"
         case createTime = "create_time"
         case userDigged = "user_digged"
         case isCollect = "is_collect"
@@ -4378,8 +4444,28 @@ private struct RawAweme: Decodable {
             publishedAt: createTime,
             userDigged: userDigged,
             isCollect: isCollect ?? isCollected ?? collectStat,
-            gears: video.gears
+            gears: video.gears,
+            hashtags: {
+                let values = (textExtra ?? []).compactMap(\.hashtagName)
+                    + (challengeList ?? []).compactMap(\.challengeName)
+                let unique = values.reduce(into: [String]()) { result, tag in
+                    if !result.contains(tag) {
+                        result.append(tag)
+                    }
+                }
+                return unique.isEmpty ? nil : unique
+            }()
         )
+    }
+}
+
+private struct RawAwemeHashtag: Decodable {
+    let hashtagName: String?
+    let challengeName: String?
+
+    enum CodingKeys: String, CodingKey {
+        case hashtagName = "hashtag_name"
+        case challengeName = "cha_name"
     }
 }
 

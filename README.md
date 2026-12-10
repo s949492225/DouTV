@@ -4,9 +4,9 @@
 
 # DouTV：Apple TV 版抖音
 
-**DouTV 是一个开源的 Apple TV 版抖音客户端。** 在 Apple TV 4K 和 tvOS 上，你可以直接用 Siri Remote 刷推荐、关注、直播、搜索、评论和个人内容。界面围绕电视观看重新设计，支持全屏短视频、遥控器单步切换、长按倍速和沉浸式直播。
+**DouTV 是一个开源的 Apple TV 版抖音客户端。** 在 Apple TV 4K 和 tvOS 上，你可以直接用 Siri Remote 刷推荐、关注、直播、搜索、评论和个人内容。界面围绕电视观看重新设计，支持全屏短视频、遥控器单步切换、长按倍速和全屏直播。
 
-> **English:** DouTV is an unofficial, open-source **Douyin client for Apple TV and tvOS**. It brings a remote-first Douyin experience to Apple TV 4K with immersive short videos, live streaming, search, comments, and account libraries.
+> **English:** DouTV is an unofficial, open-source **Douyin client for Apple TV and tvOS**. It brings a remote-first Douyin experience to Apple TV 4K with full-screen short videos, live streaming, search, comments, and account libraries.
 
 `Apple TV 版抖音` · `Apple TV 抖音` · `抖音 Apple TV 客户端` · `tvOS 抖音` · `Douyin for Apple TV` · `Douyin tvOS` · `Apple TV 短视频` · `Siri Remote`
 

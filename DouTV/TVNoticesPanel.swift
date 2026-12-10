@@ -96,6 +96,7 @@ struct TVNoticesPanel: View {
     @State private var selectedGroup = DouyinNoticeGroup.all
     @State private var lastFocused: NoticeFocus?
     @State private var ignoreFocusChangesUntil: TimeInterval = 0
+    @State private var usedPrefetchedCache = false
     private let columns = [
         GridItem(.flexible(), spacing: TVDesign.controlSpacing),
         GridItem(.flexible(), spacing: TVDesign.controlSpacing)
@@ -166,6 +167,17 @@ struct TVNoticesPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("消息与互动")
         .accessibilityIdentifier("doutv.notices.panel")
+        .overlay {
+            Color.clear
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("消息预加载状态")
+                .accessibilityValue(
+                    usedPrefetchedCache ? "已预热" : "现场加载"
+                )
+                .accessibilityIdentifier("doutv.notices.prewarm.status")
+        }
     }
 
     private var header: some View {
@@ -487,14 +499,17 @@ struct TVNoticesPanel: View {
         if reset {
             guard !loading else { return }
             errorMessage = nil
+            await TVMessagePrewarm.shared.prefetch(model: model)
             if let cached = TVNoticeMemory.shared.entry(
                 scope: cacheScope,
                 group: requestedGroup
             ) {
+                usedPrefetchedCache = true
                 items = cached.items
                 maxTime = cached.maxTime
                 hasMore = cached.hasMore
             } else {
+                usedPrefetchedCache = false
                 items = []
                 maxTime = 0
                 hasMore = false
@@ -558,6 +573,11 @@ struct TVNoticesPanel: View {
             }
             return
         }
+        let scope = model.currentAccountCacheScope
+        if let cached = TVMessagePrewarm.shared.friends(scope: scope) {
+            friends = cached
+            return
+        }
         if model.accountProfile == nil {
             await model.loadAccountProfile()
         }
@@ -568,6 +588,10 @@ struct TVNoticesPanel: View {
                 for: profile
             )
             friends = Array(page.items.prefix(20))
+            TVMessagePrewarm.shared.storeFriends(
+                friends,
+                scope: scope
+            )
         } catch {
             friends = []
         }
@@ -645,7 +669,7 @@ struct TVNoticesPanel: View {
 }
 
 @MainActor
-private final class TVNoticeMemory {
+final class TVNoticeMemory {
     struct Entry {
         let items: [DouyinNoticeItem]
         let maxTime: Double
@@ -699,6 +723,127 @@ private final class TVNoticeMemory {
         group: DouyinNoticeGroup
     ) -> String {
         "\(scope)|\(group.rawValue)"
+    }
+}
+
+/// Starts the read-only Messages work while the feed is already visible.
+/// DouDuo keeps its private-message web session warm at the same point; the
+/// tvOS product surface is Messages plus friends, so those are the data and
+/// artwork resources preloaded here.
+@MainActor
+final class TVMessagePrewarm {
+    static let shared = TVMessagePrewarm()
+
+    private struct FriendEntry {
+        let items: [FeedRelationUser]
+        let storedAt: Date
+    }
+
+    private var friendsByScope: [String: FriendEntry] = [:]
+    private var tasks: [String: Task<Void, Never>] = [:]
+
+    func friends(scope: String) -> [FeedRelationUser]? {
+        guard
+            let entry = friendsByScope[scope],
+            Date().timeIntervalSince(entry.storedAt) < 300
+        else {
+            return nil
+        }
+        return entry.items
+    }
+
+    func storeFriends(
+        _ friends: [FeedRelationUser],
+        scope: String
+    ) {
+        friendsByScope[scope] = FriendEntry(
+            items: friends,
+            storedAt: Date()
+        )
+        if friendsByScope.count > 8 {
+            friendsByScope = friendsByScope.filter {
+                Date().timeIntervalSince($0.value.storedAt) < 300
+            }
+        }
+    }
+
+    func prefetch(model: FeedViewModel) async {
+        let scope = model.currentAccountCacheScope
+        if let running = tasks[scope] {
+            await running.value
+            return
+        }
+        let task = Task { @MainActor [weak self, weak model] in
+            guard let self, let model else { return }
+            await self.read(model: model, scope: scope)
+        }
+        tasks[scope] = task
+        await task.value
+        tasks[scope] = nil
+    }
+
+    private func read(model: FeedViewModel, scope: String) async {
+        do {
+            let page = try await model.fetchNotices(group: .all)
+            guard !Task.isCancelled else { return }
+            TVNoticeMemory.shared.store(
+                scope: scope,
+                group: .all,
+                items: page.items,
+                maxTime: page.maxTime,
+                hasMore: page.hasMore
+            )
+            await preloadArtwork(
+                page.items.prefix(8).flatMap {
+                    [$0.avatar, $0.cover]
+                }
+            )
+        } catch {
+            // Friends can still be useful when the notice feed is unavailable.
+        }
+
+        guard model.isLoggedIn, !Task.isCancelled else { return }
+        if model.accountProfile == nil {
+            await model.loadAccountProfile()
+        }
+        guard
+            !Task.isCancelled,
+            let profile = model.accountProfile
+        else {
+            return
+        }
+        do {
+            let page = try await model.fetchRelationUsers(
+                .following,
+                for: profile
+            )
+            guard !Task.isCancelled else { return }
+            let friends = Array(page.items.prefix(20))
+            storeFriends(friends, scope: scope)
+            await preloadArtwork(friends.map(\.avatar))
+        } catch {
+            return
+        }
+    }
+
+    private func preloadArtwork<S: Sequence>(
+        _ values: S
+    ) async where S.Element == String? {
+        var seen = Set<URL>()
+        for raw in values {
+            guard !Task.isCancelled else { return }
+            guard
+                let raw,
+                let url = URL(string: raw),
+                ["http", "https"].contains(
+                    url.scheme?.lowercased() ?? ""
+                ),
+                seen.insert(url).inserted
+            else {
+                continue
+            }
+            _ = await TVImageCache.shared.load(url, maxPixel: 480)
+        }
     }
 }
 

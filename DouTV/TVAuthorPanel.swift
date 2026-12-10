@@ -18,6 +18,8 @@ final class TVAuthorPanelCache {
     var profileLoaded = false
     var worksLoadCount = 0
     var profileLoadCount = 0
+    var worksPrefetchTask: Task<Void, Never>?
+    var profilePrefetchTask: Task<Void, Never>?
 
     init(
         item: FeedItem,
@@ -164,12 +166,14 @@ struct TVAuthorPanel: View {
                 profileBioSection
                 worksHeader
                 worksContent
+                    .frame(maxHeight: .infinity, alignment: .top)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .tvFrostedPanel(
                 shape: TVDesign.floatingPageShape,
                 elevated: true
             )
+            .clipShape(TVDesign.floatingPageShape)
             .disabled(relationTarget != nil || relationAuthorItem != nil)
             .accessibilityHidden(relationTarget != nil || relationAuthorItem != nil)
             .opacity(relationTarget == nil && relationAuthorItem == nil ? 1 : 0)
@@ -189,19 +193,27 @@ struct TVAuthorPanel: View {
         .onExitCommand(perform: onClose)
         .onAppear {
             scheduleSelectActivation()
-            if focusesCurrentWorkOnOpen,
-               let currentID = model.current?.id,
-               works.contains(where: { $0.id == currentID }) {
-                focused = .work(currentID)
-            } else if let recentWorkID,
-               works.contains(where: { $0.id == recentWorkID }) {
-                focused = .work(recentWorkID)
+            resetFocus(in: panelFocusScope)
+            if let preferredWorkID {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard relationTarget == nil, relationAuthorItem == nil else {
+                        return
+                    }
+                    focused = .work(preferredWorkID)
+                }
             } else {
                 focused = .relation(.following)
             }
-            resetFocus(in: panelFocusScope)
         }
         .task {
+            await cache.worksPrefetchTask?.value
+            pager = cache.pager
+            relatedPager = cache.relatedPager
+            profile = cache.profile ?? profile
+            profileError = cache.profileError
+            worksNeedsLogin = cache.worksNeedsLogin
+            errorMessage = cache.errorMessage
             if profile == nil, item.author.hasExtendedProfile {
                 profile = item.author.profile()
             }
@@ -649,11 +661,7 @@ struct TVAuthorPanel: View {
                             .buttonStyle(TVAuthorWorkButtonStyle())
                             .focused($focused, equals: .work(work.id))
                             .prefersDefaultFocus(
-                                work.id == (
-                                    recentWorkID
-                                        ?? model.current?.id
-                                        ?? item.id
-                                ),
+                                work.id == preferredWorkID,
                                 in: panelFocusScope
                             )
                             .accessibilityLabel(
@@ -861,6 +869,12 @@ struct TVAuthorPanel: View {
     }
 
     private func loadProfile() async {
+        await cache.profilePrefetchTask?.value
+        cache.profilePrefetchTask = nil
+        profile = cache.profile ?? profile
+        if cache.profileLoaded {
+            return
+        }
         guard !profileLoading else { return }
         profileLoading = true
         profileLoadCount += 1
@@ -933,31 +947,46 @@ struct TVAuthorPanel: View {
     }
 
     private func focusInitialControl() async {
-        try? await Task.sleep(for: .milliseconds(80))
+        for _ in 0..<20 where works.isEmpty {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         guard relationTarget == nil, relationAuthorItem == nil else { return }
-        focused = .relation(.following)
         resetFocus(in: panelFocusScope)
+        try? await Task.sleep(for: .milliseconds(120))
+        guard relationTarget == nil, relationAuthorItem == nil else { return }
+        focused = preferredWorkID.map(AuthorPanelFocus.work)
+            ?? .relation(.following)
+    }
+
+    private var preferredWorkID: String? {
+        if let recentWorkID,
+           works.contains(where: { $0.id == recentWorkID }) {
+            return recentWorkID
+        }
+        if focusesCurrentWorkOnOpen,
+           let currentID = model.current?.id,
+           works.contains(where: { $0.id == currentID }) {
+            return currentID
+        }
+        return works.first?.id
     }
 
     private func focusInitialWork(reset: Bool) async {
+        guard relationTarget == nil, relationAuthorItem == nil else { return }
         if reset {
             resetFocus(in: panelFocusScope)
         }
         try? await Task.sleep(for: .milliseconds(220))
-        guard focused == nil else {
+        guard relationTarget == nil, relationAuthorItem == nil else { return }
+        if focused != nil, !reset {
             resetFocus(in: panelFocusScope)
             return
         }
-        let currentID = recentWorkID ?? model.current?.id ?? item.id
-        if let current = works.first(where: { $0.id == currentID }) {
-            focused = .work(current.id)
-        } else if let first = works.first {
-            focused = .work(first.id)
+        if let preferredWorkID {
+            focused = .work(preferredWorkID)
         } else {
             focused = .retry
         }
-        try? await Task.sleep(for: .milliseconds(80))
-        resetFocus(in: panelFocusScope)
     }
 
     private func focusCurrentPlaybackWork(

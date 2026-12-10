@@ -78,6 +78,341 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    func testLiveNeighborPreloadUsesDecodedPlayerWhenEnabled() throws {
+        guard ProcessInfo.processInfo.environment[
+            "DOUTV_UI_LIVE_WARM_E2E"
+        ] == "1" else {
+            throw XCTSkip("Run with TEST_RUNNER_DOUTV_UI_LIVE_WARM_E2E=1")
+        }
+
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_FIXTURE")
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_AUTHENTICATED")
+        app.launchEnvironment["DOUTV_UI_START_SECTION"] = "live"
+        app.launch()
+
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.live.browser.title"]
+                .waitForExistence(timeout: 30)
+        )
+        let roomQuery = app.buttons.matching(
+            NSPredicate(
+                format:
+                    "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@ OR identifier BEGINSWITH %@",
+                "doutv.live.featured.",
+                "doutv.live.followed.",
+                "doutv.live.room."
+            )
+        )
+        XCTAssertTrue(roomQuery.firstMatch.waitForExistence(timeout: 30))
+        let rooms = roomQuery.allElementsBoundByIndex
+        XCTAssertTrue(waitUntilAnyFocused(rooms, timeout: 10))
+        press(.select)
+
+        let surface = app.buttons["doutv.live.player.surface"]
+        let title = app.staticTexts["doutv.live.player.title"]
+        XCTAssertTrue(surface.waitForExistence(timeout: 20))
+        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        XCTAssertTrue(waitUntilFocused(surface, timeout: 10))
+        let firstTitle = title.label
+        attach("live-warm-first-room")
+
+        let warmStatus = app.descendants(matching: .any)[
+            "doutv.live.warm.status"
+        ]
+        XCTAssertTrue(warmStatus.waitForExistence(timeout: 3))
+        let warmReady = XCTNSPredicateExpectation(
+            predicate: NSPredicate(
+                format: "value == %@",
+                "已预热出画"
+            ),
+            object: warmStatus
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [warmReady], timeout: 20),
+            .completed
+        )
+        press(.up)
+        let footerRooms = app.buttons.matching(
+            NSPredicate(
+                format: "identifier BEGINSWITH %@",
+                "doutv.live.footer.room."
+            )
+        )
+        XCTAssertTrue(footerRooms.firstMatch.waitForExistence(timeout: 8))
+        let footerItems = footerRooms.allElementsBoundByIndex
+        XCTAssertTrue(waitUntilAnyFocused(footerItems, timeout: 8))
+        press(.right)
+        pause(0.6)
+        press(.select)
+
+        let switched = XCTNSPredicateExpectation(
+            predicate: NSPredicate(
+                format: "label != %@",
+                firstTitle
+            ),
+            object: title
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [switched], timeout: 12),
+            .completed
+        )
+        pause(1.5)
+        let value = title.value as? String
+        XCTAssertTrue(
+            value?.contains("已预热出画") == true,
+            "Expected the second live room to adopt the decoded warm player, got \(value ?? "nil")"
+        )
+        attach("live-warm-second-room")
+    }
+
+    @MainActor
+    func testMessagesPreloadUsesPreparedDataWhenEnabled() throws {
+        guard ProcessInfo.processInfo.environment[
+            "DOUTV_UI_MESSAGE_PREWARM_E2E"
+        ] == "1" else {
+            throw XCTSkip("Run with TEST_RUNNER_DOUTV_UI_MESSAGE_PREWARM_E2E=1")
+        }
+
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_FIXTURE")
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_AUTHENTICATED")
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_START_SECTION")
+        app.launch()
+
+        let playback = app.buttons["doutv.playback"]
+        XCTAssertTrue(playback.waitForExistence(timeout: 30))
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 10))
+        pause(8)
+        selectLiveSidebarItem("doutv.navigation.消息")
+
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.messages.screen"]
+                .waitForExistence(timeout: 20)
+        )
+        if app.staticTexts["请先登录抖音再查看消息"].exists {
+            throw XCTSkip(
+                "Messages prewarm verification requires a signed-in simulator session"
+            )
+        }
+        let status = app.descendants(matching: .any)[
+            "doutv.notices.prewarm.status"
+        ]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        let prepared = XCTNSPredicateExpectation(
+            predicate: NSPredicate(
+                format: "value == %@",
+                "已预热"
+            ),
+            object: status
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [prepared], timeout: 5),
+            .completed
+        )
+        XCTAssertFalse(app.buttons["doutv.notices.retry"].exists)
+        attach("messages-prewarmed")
+    }
+
+    @MainActor
+    func testAuthorPanelAndScopedPlaybackWithRealNetworkWhenEnabled() throws {
+        guard ProcessInfo.processInfo.environment[
+            "DOUTV_UI_AUTHOR_E2E"
+        ] == "1" else {
+            throw XCTSkip("Run with TEST_RUNNER_DOUTV_UI_AUTHOR_E2E=1")
+        }
+
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_FIXTURE")
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_AUTHENTICATED")
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_START_SECTION")
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_OPEN_AUTHOR")
+        app.launch()
+
+        let homePlayback = app.buttons["doutv.playback"]
+        XCTAssertTrue(homePlayback.waitForExistence(timeout: 30))
+        XCTAssertTrue(waitUntilFocused(homePlayback, timeout: 10))
+
+        var works: XCUIElementQuery!
+        var authorPanel: XCUIElement!
+        for attempt in 0..<3 {
+            pause(3)
+            press(.select)
+            focusAuthorFromPlaybackControls()
+            press(.select)
+
+            authorPanel = app.descendants(matching: .any)[
+                "doutv.author.panel"
+            ]
+            XCTAssertTrue(authorPanel.waitForExistence(timeout: 20))
+            works = app.buttons.matching(identifier: "doutv.author.work")
+            XCTAssertTrue(works.firstMatch.waitForExistence(timeout: 15))
+            XCTAssertTrue(
+                waitUntilFocused(works.firstMatch, timeout: 8)
+            )
+            if works.count >= 2 {
+                break
+            }
+            if attempt == 2 {
+                break
+            }
+            press(.menu)
+            pause(0.8)
+            XCTAssertTrue(waitUntilFocused(homePlayback, timeout: 5))
+            let oldValue = homePlayback.value as? String
+            press(.down)
+            let changed = XCTNSPredicateExpectation(
+                predicate: NSPredicate(
+                    format: "value != %@",
+                    oldValue ?? ""
+                ),
+                object: homePlayback
+            )
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [changed], timeout: 15),
+                .completed
+            )
+        }
+
+        XCTAssertTrue(authorPanel.exists)
+        XCTAssertGreaterThanOrEqual(works.count, 2)
+        let counts = app.descendants(matching: .any)[
+            "doutv.author.load-counts"
+        ]
+        XCTAssertTrue(counts.waitForExistence(timeout: 3))
+        XCTAssertEqual(counts.value as? String, "works:0,profile:0")
+        attach("author-real-prefetched")
+
+        let firstWork = works.element(boundBy: 0)
+        let selectedDescription =
+            firstWork.label.components(separatedBy: "，").first
+                ?? firstWork.label
+        press(.select)
+        pause(1)
+
+        let authorPlayer = app.descendants(matching: .any)[
+            "doutv.author.player"
+        ]
+        XCTAssertTrue(authorPlayer.waitForExistence(timeout: 15))
+        let playback = authorPlayer.buttons["doutv.playback"].firstMatch
+        XCTAssertTrue(playback.waitForExistence(timeout: 8))
+        XCTAssertTrue(
+            waitUntilValueContains(
+                playback,
+                selectedDescription,
+                timeout: 15
+            )
+        )
+        XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
+        attach("author-real-player")
+
+        let progress = authorPlayer.descendants(matching: .any)[
+            "doutv.progress"
+        ]
+        press(.select)
+        XCTAssertTrue(progress.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
+        press(.menu)
+        XCTAssertTrue(progress.waitForNonExistence(timeout: 3))
+
+        let selectedValue = playback.value as? String ?? ""
+        press(.down)
+        let switchedOnce = XCTNSPredicateExpectation(
+            predicate: NSPredicate(
+                format: "value != %@",
+                selectedValue
+            ),
+            object: playback
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [switchedOnce], timeout: 15),
+            .completed
+        )
+        XCTAssertTrue(authorPlayer.exists)
+        let firstMovedValue = playback.value as? String ?? ""
+        let firstMovedDescription =
+            firstMovedValue.components(separatedBy: "，").first
+                ?? firstMovedValue
+
+        press(.down)
+        let switchedTwice = XCTNSPredicateExpectation(
+            predicate: NSPredicate(
+                format: "NOT (value CONTAINS[c] %@)",
+                firstMovedDescription
+            ),
+            object: playback
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [switchedTwice], timeout: 15),
+            .completed
+        )
+        XCTAssertTrue(authorPlayer.exists)
+        XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
+
+        press(.up)
+        XCTAssertTrue(
+            waitUntilValueContains(
+                playback,
+                firstMovedDescription,
+                timeout: 15
+            )
+        )
+        press(.up)
+        XCTAssertTrue(
+            waitUntilValueContains(
+                playback,
+                selectedDescription,
+                timeout: 15
+            )
+        )
+
+        press(.select)
+        XCTAssertTrue(progress.waitForExistence(timeout: 3))
+        press(.up)
+        press(.up)
+        let comments = authorPlayer.buttons["doutv.action.comments"]
+        XCTAssertTrue(waitUntilFocused(comments, timeout: 5))
+        press(.select)
+        let commentsPanel = authorPlayer.descendants(matching: .any)[
+            "doutv.comments.panel"
+        ]
+        XCTAssertTrue(commentsPanel.waitForExistence(timeout: 20))
+        attach("author-real-comments")
+        press(.menu)
+        pause(0.6)
+        XCTAssertTrue(authorPlayer.exists)
+
+        press(.select)
+        XCTAssertTrue(progress.waitForExistence(timeout: 3))
+        press(.up)
+        let more = authorPlayer.buttons["doutv.action.more"]
+        XCTAssertTrue(waitUntilFocused(more, timeout: 5))
+        press(.select)
+        let morePanel = authorPlayer.descendants(matching: .any)[
+            "doutv.playback.more.panel"
+        ]
+        XCTAssertTrue(morePanel.waitForExistence(timeout: 10))
+        press(.menu)
+        pause(0.6)
+        XCTAssertTrue(authorPlayer.exists)
+
+        press(.menu)
+        pause(0.8)
+        XCTAssertFalse(authorPlayer.exists)
+        XCTAssertTrue(authorPanel.waitForExistence(timeout: 8))
+        let focusedWorks = works.allElementsBoundByIndex.filter(\.hasFocus)
+        XCTAssertEqual(focusedWorks.count, 1)
+        XCTAssertTrue(focusedWorks[0].label.contains("刚刚看过"))
+        attach("author-real-return")
+
+        press(.menu)
+        pause(0.8)
+        XCTAssertFalse(authorPanel.exists)
+        XCTAssertTrue(waitUntilFocused(homePlayback, timeout: 8))
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    @MainActor
     func testDefaultFeedExposesSidebarContentAndActions() {
         XCTAssertTrue(app.buttons["doutv.playback"].waitForExistence(timeout: 8))
         let menuButton = app.buttons["doutv.navigation.open"]
@@ -705,6 +1040,8 @@ final class DouTVUITests: XCTestCase {
         press(.menu)
         pause(0.6)
         XCTAssertTrue(app.buttons["doutv.playback"].waitForExistence(timeout: 3))
+        pause(1.2)
+        attach("danmaku-overlay-position")
     }
 
     @MainActor
@@ -1062,6 +1399,12 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(app.buttons["doutv.seek.back"].exists)
         XCTAssertFalse(app.buttons["doutv.mute"].exists)
         XCTAssertFalse(app.buttons["doutv.settings.share"].exists)
+        XCTAssertTrue(
+            app.buttons["doutv.settings.danmaku-enabled"].exists
+        )
+        XCTAssertTrue(
+            app.buttons["doutv.settings.danmaku.standard"].exists
+        )
         let qualitySection = app.staticTexts["清晰度"]
         let playbackPreferences = app.staticTexts["播放偏好"]
         let recommendationSection = app.staticTexts["推荐"]
@@ -1939,11 +2282,20 @@ final class DouTVUITests: XCTestCase {
         enterVideo()
         let playback = app.buttons["doutv.playback"]
         let title = app.staticTexts["doutv.title"]
+        let music = app.staticTexts["doutv.music"]
+        XCTAssertTrue(music.waitForExistence(timeout: 3))
         let originalTitle = title.label
         let hiddenTitleY = title.frame.minY
+        let hiddenMusicBottomMargin = app.frame.height - music.frame.maxY
         let originalPlaybackValue = playback.value as? String
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.progress"].exists
+        )
+        XCTAssertGreaterThanOrEqual(hiddenMusicBottomMargin, 48)
+        XCTAssertLessThanOrEqual(
+            hiddenMusicBottomMargin,
+            78,
+            "Hidden metadata must sit on the 60 pt system safe-area edge"
         )
 
         press(.select)
@@ -1955,11 +2307,12 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
         XCTAssertFalse(author.hasFocus)
         attach("video-progress-focus")
-        let music = app.staticTexts["doutv.music"]
-        XCTAssertTrue(music.waitForExistence(timeout: 3))
-        XCTAssertGreaterThanOrEqual(
-            progress.frame.minY - music.frame.maxY,
-            16
+        let progressMetadataGap = progress.frame.minY - music.frame.maxY
+        XCTAssertGreaterThanOrEqual(progressMetadataGap, 24)
+        XCTAssertLessThanOrEqual(
+            progressMetadataGap,
+            64,
+            "Visible progress must stay close to the music line"
         )
         let status = app.staticTexts["doutv.progress.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 3))
@@ -2182,21 +2535,16 @@ final class DouTVUITests: XCTestCase {
         let likes = app.descendants(matching: .any)["doutv.author.stat.likes"]
         let avatar = app.otherElements["doutv.author.avatar.image"]
         let following = app.buttons["doutv.author.stat.following"]
-        let followers = app.buttons["doutv.author.stat.followers"]
-        let authorFollow = app.buttons["doutv.author.follow"]
         let modeToggle = app.buttons["doutv.author.mode.toggle"]
+        let works = app.buttons.matching(identifier: "doutv.author.work")
         XCTAssertTrue(likes.waitForExistence(timeout: 5))
         XCTAssertTrue(avatar.exists)
         XCTAssertTrue(following.exists)
+        XCTAssertTrue(works.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilFocused(works.firstMatch, timeout: 3))
         XCTAssertEqual(modeToggle.frame.width, 260, accuracy: 2)
         XCTAssertGreaterThanOrEqual(modeToggle.frame.height, 56)
         XCTAssertLessThanOrEqual(modeToggle.frame.height, 68)
-        XCTAssertTrue(
-            waitUntilAnyFocused(
-                [following, followers, authorFollow, modeToggle],
-                timeout: 3
-            )
-        )
         press(.left)
         pause()
         XCTAssertFalse(app.descendants(matching: .any)["doutv.seek.feedback"].exists)
@@ -2207,9 +2555,7 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.author.stat.works"].exists
         )
-        let works = app.buttons.matching(identifier: "doutv.author.work")
         XCTAssertGreaterThanOrEqual(works.count, 3)
-        XCTAssertTrue(works.firstMatch.waitForExistence(timeout: 5))
         attach("author-panel")
         for _ in 0..<5
         where !works.allElementsBoundByIndex.contains(where: { $0.hasFocus }) {
@@ -2246,16 +2592,22 @@ final class DouTVUITests: XCTestCase {
         let first = works.element(boundBy: 0)
         let second = works.element(boundBy: 1)
         let third = works.element(boundBy: 2)
+        let fourth = works.element(boundBy: 3)
         XCTAssertEqual(first.frame.midY, second.frame.midY, accuracy: 2)
         XCTAssertLessThan(first.frame.maxX, second.frame.minX)
         XCTAssertGreaterThan(third.frame.midY, first.frame.midY)
         XCTAssertEqual(third.frame.minX, first.frame.minX, accuracy: 2)
+        XCTAssertEqual(fourth.frame.midY, third.frame.midY, accuracy: 2)
         XCTAssertGreaterThanOrEqual(
             first.frame.minY - modeToggle.frame.maxY,
             16
         )
         XCTAssertLessThanOrEqual(
             third.frame.maxY,
+            authorPage.frame.maxY - 12
+        )
+        XCTAssertLessThanOrEqual(
+            fourth.frame.maxY,
             authorPage.frame.maxY - 12
         )
 
@@ -2459,9 +2811,17 @@ final class DouTVUITests: XCTestCase {
             ]
         XCTAssertTrue(backIndicator.waitForExistence(timeout: 3))
         XCTAssertEqual(backIndicator.label, "返回作者详情")
+        XCTAssertEqual(backIndicator.frame.minX, 60, accuracy: 2)
+        XCTAssertEqual(backIndicator.frame.width, 60, accuracy: 2)
+        let authorAction = authorPlayer.buttons["doutv.action.author"]
+        XCTAssertEqual(
+            authorAction.frame.maxX,
+            app.frame.width - 60,
+            accuracy: 2
+        )
         XCTAssertTrue(authorPlayer.staticTexts["doutv.title"].exists)
         XCTAssertTrue(authorPlayer.staticTexts["doutv.music"].exists)
-        XCTAssertTrue(authorPlayer.buttons["doutv.action.author"].exists)
+        XCTAssertTrue(authorAction.exists)
         XCTAssertTrue(authorPlayer.buttons["doutv.action.like"].exists)
         XCTAssertTrue(authorPlayer.buttons["doutv.action.collect"].exists)
         XCTAssertTrue(authorPlayer.buttons["doutv.action.comments"].exists)
@@ -2536,7 +2896,7 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(playerCurrentWork.label.contains("正在播放"))
         XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
         let initialLoadCounts = loadCounts.value as? String
-        XCTAssertEqual(initialLoadCounts, "works:0,profile:1")
+        XCTAssertEqual(initialLoadCounts, "works:0,profile:0")
         attach("author-player-author-panel")
 
         press(.menu)

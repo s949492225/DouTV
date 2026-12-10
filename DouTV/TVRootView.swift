@@ -19,6 +19,20 @@ enum TVRootSection: Hashable {
         case .search, .messages, .profile, .settings, .about: nil
         }
     }
+
+    init?(uiStartValue: String?) {
+        switch uiStartValue {
+        case "following": self = .following
+        case "recommended": self = .recommended
+        case "live": self = .live
+        case "search": self = .search
+        case "messages": self = .messages
+        case "profile": self = .profile
+        case "settings": self = .settings
+        case "about": self = .about
+        default: return nil
+        }
+    }
 }
 
 struct TVRootView: View {
@@ -52,8 +66,11 @@ struct TVRootView: View {
         self.model = model
         self.focusResetToken = focusResetToken
         let environment = ProcessInfo.processInfo.environment
-        let startsInSearch = environment["DOUTV_UI_START_SECTION"] == "search"
-        _selection = State(initialValue: startsInSearch ? .search : .recommended)
+        _selection = State(
+            initialValue: TVRootSection(
+                uiStartValue: environment["DOUTV_UI_START_SECTION"]
+            ) ?? .recommended
+        )
     }
 
     var body: some View {
@@ -84,11 +101,19 @@ struct TVRootView: View {
             }
         }
         .task {
-            if selection == .search {
+            if selection != .recommended {
                 model.setFeedPresentationActive(false)
                 model.pauseForInactivity()
             }
             await model.start()
+            switch selection {
+            case .following, .recommended, .live:
+                if let channel = selection.channel {
+                    model.selectChannel(channel)
+                }
+            case .search, .messages, .profile, .settings, .about:
+                break
+            }
         }
         .onChange(of: selection) { _, section in
             model.setFeedPresentationActive(
@@ -446,8 +471,13 @@ struct TVRootView: View {
     }
 
     private func select(_ section: TVRootSection) {
+        let shouldRefreshRecommendation =
+            selection == .recommended && section == .recommended
         selection = section
         closeNavigation()
+        if shouldRefreshRecommendation {
+            Task { await model.refresh() }
+        }
     }
 }
 

@@ -79,3 +79,24 @@ public enum FeedDirection: Equatable, Sendable {
     case next
     case previous
 }
+
+public enum PlaybackCompletionPolicy {
+    public static let completionThreshold = 0.95
+
+    public static func didComplete(
+        currentTime: Double,
+        duration: Double,
+        fallbackDuration: Double = 0
+    ) -> Bool {
+        let effectiveDuration = duration > 0 ? duration : fallbackDuration
+        guard
+            currentTime.isFinite,
+            effectiveDuration.isFinite,
+            currentTime >= 0,
+            effectiveDuration > 0
+        else {
+            return false
+        }
+        return currentTime / effectiveDuration >= completionThreshold
+    }
+}
