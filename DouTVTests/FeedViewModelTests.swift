@@ -2616,7 +2616,6 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertEqual(cache.pager.cursor, "20")
         XCTAssertTrue(cache.pager.hasMore)
         XCTAssertTrue(cache.worksLoaded)
-        XCTAssertFalse(cache.relatedLoaded)
         XCTAssertFalse(cache.profileLoaded)
 
         let prefetchSeed = TVAuthorPanelCache(

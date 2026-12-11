@@ -130,7 +130,8 @@ case "$scope" in
     tv-author-ui)
         run_tv_tests \
             "DouTVUITests/DouTVUITests/testAuthorPanelUsesWorkGridAndMenuReturnsToVideo" \
-            "DouTVUITests/DouTVUITests/testAuthorMetricsAreStaticAndTabsRemainIndependent" \
+            "DouTVUITests/DouTVUITests/testAuthorMetricsAreStaticAndWorksOnlySurfaceRemainsIndependent" \
+            "DouTVUITests/DouTVUITests/testAuthorPanelScrollHandlesDirectionalBoundaries" \
             "DouTVUITests/DouTVUITests/testAuthorPanelMenuClosesWithoutLeavingApp" \
             "DouTVUITests/DouTVUITests/testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage"
         ;;

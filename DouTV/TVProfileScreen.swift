@@ -107,6 +107,7 @@ final class TVProfileRouteController: ObservableObject {
 
 struct TVProfileScreen: View {
     @ObservedObject var model: FeedViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let onShowNavigation: () -> Void
     let onOpenCurrentVideo: () -> Void
     @StateObject private var routeController = TVProfileRouteController()
@@ -241,6 +242,10 @@ struct TVProfileScreen: View {
             relationOverlayLayer
             authorPlaybackOverlayLayer
         }
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.22),
+            value: routeController.current
+        )
         .preferredColorScheme(.dark)
         .disabled(model.libraryPlaybackContext != nil)
         .allowsHitTesting(model.libraryPlaybackContext == nil)
@@ -450,7 +455,9 @@ struct TVProfileScreen: View {
                 },
                 onClose: closeAuthorPlaybackSubroute
             )
-            .transition(.identity)
+            .transition(
+                reduceMotion ? .identity : .opacity
+            )
             .zIndex(30)
             .onExitCommand(perform: handleAuthorPlaybackMenu)
         }

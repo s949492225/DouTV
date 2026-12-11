@@ -55,12 +55,17 @@ enum TVDesign {
     static let floatingPageInset = safeAreaInset
     static let trailingPanelScreenInset: CGFloat = 40
     static let sidebarScreenInset = trailingPanelScreenInset
-    static let trailingPanelWidth: CGFloat = 560
+    static let trailingPanelWidth: CGFloat = 600
     static let authorPageHeight: CGFloat = 1_000
+    static let authorPanelContentInset: CGFloat =
+        panelContentInset
+    static var authorPanelContentWidth: CGFloat {
+        trailingPanelWidth - authorPanelContentInset * 2
+    }
     // Replicated app profile backdrop: 720 x 240 pt.
     static let authorProfileCoverAspectRatio: CGFloat = 3
     static var authorProfileCoverHeight: CGFloat {
-        trailingPanelWidth / authorProfileCoverAspectRatio
+        authorPanelContentWidth / authorProfileCoverAspectRatio
     }
     static let authorProfileAvatarSize: CGFloat = 128
     static let noticesPageWidth: CGFloat = 960
