@@ -1934,3 +1934,207 @@ xcrun xcresulttool export attachments \
   --filter '*.png'
 ```
 
+## 2026-12-11 — v0.3.1 README real-runtime screenshots
+
+### Goal and completion
+
+Regenerate the README screenshots from the current tvOS app after the v0.3
+profile/library/author/progress changes, then update README interaction copy so
+it no longer describes the superseded video-focus Seek and four-button action
+rail. Completed.
+
+### Confirmed interface facts
+
+- Runtime: tvOS 27.2 simulator, 1920×1080 logical and raster coordinates, origin
+  at the top-left.
+- Feed screenshot is a real-network session. The video remains edge-to-edge with
+  aspect-fit content and an ambient filled field.
+- The passive navigation glyph is about 60×60 pt at (60, 60).
+- The persistent trailing action rail begins around x=1700 and uses 160×96 pt
+  targets for Author, Like, Collect, Comments, and More.
+- The metadata band is leading-aligned and persistent; progress is not visible
+  in the screenshot.
+- Sidebar screenshot shows a 320 pt leading panel with 40 pt screen clearance,
+  complete white-capsule focus on “推荐,” and no full-screen TabView chrome.
+- Profile screenshot is the real signed-out state. The glass page keeps the
+  canonical 60 pt physical-screen clearance. The identity header is the only
+  login entry.
+- The content-library row contains exactly: 作品、私密作品、喜欢、收藏、观看历史、
+  稍后再看. Widths are content-driven with horizontal padding. The focused
+  “作品” capsule fully encloses the target and does not change the row geometry.
+
+### OCR content
+
+Feed screenshot:
+
+```text
+《犯罪都市4》上集
+跑什么跑，直接反打
+@Max电影
+怪物刑警马叔再度出击，跨国成功剿灭网络赌博犯罪集团 #犯罪 #动作 #犯罪都市4 #马东锡 #我的观影报告
+@Max电影创作的原声
+5919
+1428
+170
+更多
+```
+
+Profile screenshot:
+
+```text
+尚未登录
+点击登录抖音
+内容库
+作品
+私密作品
+喜欢
+收藏
+观看历史
+稍后再看
+作品
+登录后同步
+登录后显示作品
+```
+
+Sidebar screenshot additionally contains:
+
+```text
+登录抖音
+关注
+推荐
+直播
+搜索
+消息
+工具
+设置
+关于
+```
+
+### Local images
+
+- Feed: `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/readme-v0.3.1/feed-real.png`
+- Sidebar: `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/readme-v0.3.1/sidebar-real.png`
+- Profile tabs: `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/readme-v0.3.1/profile-tabs-real.png`
+- README copies:
+  `/Users/songlintao/Documents/appleProjects/DouTV/docs/screenshots/doutv-feed.png`,
+  `/Users/songlintao/Documents/appleProjects/DouTV/docs/screenshots/doutv-sidebar.png`,
+  `/Users/songlintao/Documents/appleProjects/DouTV/docs/screenshots/doutv-profile.png`
+
+All three source PNGs are 1920×1080 at 1× logical scale. No crop was applied.
+
+### Decisions and uncertainty
+
+- The profile image intentionally uses the real signed-out state because the
+  simulator session was not authenticated. It demonstrates the single login
+  entry and current adaptive library tabs; logged-in relation pages are covered
+  by focused UI tests rather than this README image.
+- Feed/sidebar images contain real third-party Douyin content and counts. They
+  are evidence of current runtime behavior, not bundled media.
+- A transient startup screenshot showed only the ambient field before the real
+  network frame composited. Runtime inspection found the startup focus surface
+  gap; v0.3.1 adds a stable loading focus owner. The README images were captured
+  after the feed reached its stable visible state.
+
+### Follow-up
+
+- Reopen the absolute PNG paths above to inspect the exact captures.
+- Recapture from the same simulator with `xcrun simctl io booted screenshot
+  <absolute-path>` after navigating to the corresponding app state.
+
+### Correction: author panel replaces My content library
+
+- The final README does not include the My/content-library screenshot. Its
+  third image is the author-detail panel opened from the real video surface.
+- Author source:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/readme-v0.3.1/author-panel-real.png`
+- README copy:
+  `/Users/songlintao/Documents/appleProjects/DouTV/docs/screenshots/doutv-author-panel.png`
+- Image size: 1920×1080, no crop.
+- Confirmed author-panel geometry: 560 pt trailing glass surface, 40 pt screen
+  clearance, full 34 pt continuous corners, two complete work columns, and the
+  passive menu indicator in the leading 60×60 pt safe area.
+- OCR confirmed from the image:
+
+```text
+你滴男神
+关注
+1996万 获赞
+400 关注
+12万 粉丝
+用技术支撑我的想法💡（风格不定）
+宣发/音推🚫：NDNSedits（注明来意）...
+作品
+相关
+播放中
+炊烟起，硝烟熄，记得好好吃饭 #了不...
+7.9万 赞
+漫威藏在台词里的一封情书 #了不起的...
+49.2万 赞
+还是救不到吗？#蜘蛛侠崭新之日 #蜘...
+275万 赞
+的钟声即将敲响，送你 26 个祝福！都会应验的！ #年味...
+64.5万 赞
+```
+
+- The previously created `docs/screenshots/doutv-profile.png` was removed after
+  the product decision to omit the My content-library image from README.
+
+### Final author-card border verification
+
+- Final real-network author screenshot:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/readme-v0.3.1/author-panel-real-final.png`
+- Final README asset:
+  `/Users/songlintao/Documents/appleProjects/DouTV/docs/screenshots/doutv-author-panel.png`
+- Size: 1920×1080, no crop.
+- The currently playing card now has a single white rounded focus stroke whose
+  four edges enclose the cover artwork, bottom gradient, title/metadata background,
+  and current-work badge. The stroke corners align with the card's 20 pt
+  continuous clip shape.
+- OCR confirmed from the final image:
+
+```text
+星期三电影
+关注
+24.8万 获赞
+7 关注
+4000 粉丝
+影视解说，多多更新。本人已被拿下，
+感谢平台，感谢观看
+作品
+相关
+播放中
+当人类全部变成吸血鬼会发生什么 #科...
+6.3万 赞
+一个印度奴隶的逆袭
+#白虎 #印度电影
+1548 赞
+一个印度屌丝的逆袭
+#白虎 #人性 #印...
+2353 赞
+一个印度低种姓的逆袭人生 #印度电影...
+176 赞
+```
+
+- The screenshot also confirms the passive menu indicator in the leading safe
+  area and the author panel's 560 pt trailing glass geometry.
+
+### Plain Profile, Settings, and About verification
+
+- Profile:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/readme-v0.3.1/profile-plain.png`
+- Settings:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/readme-v0.3.1/settings-plain.png`
+- About:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/readme-v0.3.1/about-plain.png`
+- All images are 1920×1080, no crop.
+- Confirmed design result: the previous screen-sized rounded glass card is gone.
+  Each page keeps the physical 60 pt boundary and 32 pt content inset. Local
+  identity, settings, version, project, and release modules remain as smaller
+  functional surfaces over the ambient background.
+- The passive menu indicator is visible at the leading edge on all three pages.
+- Settings OCR includes “设置 / 清晰度、播放、推荐与存储 / 清晰度 / 播放偏好 /
+  推荐 / 数据”; About OCR includes “DouTV / 非官方 Apple TV 侧载客户端 /
+  版本 0.3.1 / Build 56 / tvOS 18+ / 侧载 IPA / 项目与许可 / 本版更新”.
+- No unresolved visual collision was found. The change intentionally removes the
+  outer page material rather than restyling every local settings module.
+

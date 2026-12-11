@@ -112,6 +112,16 @@ struct TVLivePlayerScreen: View {
                     .transition(.identity)
                     .zIndex(3)
                 }
+
+                VStack {
+                    HStack {
+                        TVPageMenuIndicator()
+                        Spacer(minLength: 0)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(TVDesign.safeAreaInset)
+                .zIndex(4)
             }
         }
         .ignoresSafeArea()

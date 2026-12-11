@@ -168,7 +168,8 @@ struct TVSearchScreen: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top) {
+        HStack(alignment: .center, spacing: 16) {
+            TVPageMenuIndicator()
             Text("搜索")
                 .font(.system(size: TVDesign.heroSize, weight: .bold))
             Spacer()

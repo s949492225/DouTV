@@ -183,6 +183,7 @@ struct TVNoticesPanel: View {
 
     private var header: some View {
         HStack(spacing: 16) {
+            TVPageMenuIndicator()
             VStack(alignment: .leading, spacing: 5) {
                 Text("消息与互动")
                     .font(.system(size: TVDesign.titleSize, weight: .bold))

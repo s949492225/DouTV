@@ -20,7 +20,8 @@ struct TVAboutScreen: View {
 
     var body: some View {
         TVPageGlassScaffold(
-            accessibilityIdentifier: "doutv.about.page"
+            accessibilityIdentifier: "doutv.about.page",
+            style: .plain
         ) {
             ScrollView {
                 VStack(alignment: .leading, spacing: TVDesign.moduleSpacing) {
@@ -56,6 +57,7 @@ struct TVAboutScreen: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 24) {
+            TVPageMenuIndicator()
             ZStack {
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
                     .fill(.ultraThinMaterial)

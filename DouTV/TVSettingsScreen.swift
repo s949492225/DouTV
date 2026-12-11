@@ -23,7 +23,8 @@ struct TVSettingsScreen: View {
 
     var body: some View {
         TVPageGlassScaffold(
-            accessibilityIdentifier: "doutv.settings.page"
+            accessibilityIdentifier: "doutv.settings.page",
+            style: .plain
         ) {
             ScrollView {
                 VStack(alignment: .leading, spacing: TVDesign.moduleSpacing) {
@@ -69,7 +70,8 @@ struct TVSettingsScreen: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 24) {
+        HStack(alignment: .center, spacing: 24) {
+            TVPageMenuIndicator()
             VStack(alignment: .leading, spacing: 8) {
                 Text("设置")
                     .font(.system(size: TVDesign.heroSize, weight: .bold))

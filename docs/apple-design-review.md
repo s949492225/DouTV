@@ -140,7 +140,7 @@ All user-readable TV text is at least 21 pt for secondary copy, 25 pt for body c
 
 `materials.md > Liquid Glass` and `liquid-glass.md > Layer discipline` distinguish floating functional surfaces from content cards, while the repository's tvOS specification requires one shared panel treatment. Search, Profile, and Live Browser previously sat on page-wide dark scrims, and dialogs used centered strokes that could read as a second outer ring around the glass. Focus surfaces also mixed system focus effects with custom outlines, causing some capsules to highlight the inner text rather than the full control frame.
 
-**Applied:** Search, Profile, Live Browser, Messages, Settings, and About use full-page shells with 60 pt outer clearance. Login and input tasks remain full-screen material surfaces without a system `.sheet` card. All custom button styles disable the system focus effect and draw their own inset outline over the complete padded target. Profile metrics use content-driven single-line slots with horizontal padding so “获赞、关注、粉丝” remain aligned and never wrap. There is no duplicate top “作品” entry; the content-library Works tab is the sole works destination. The signed-in sidebar nickname stays at the 21 pt secondary tier.
+**Applied:** Search and Live Browser use full-page glass shells with 60 pt outer clearance; Profile, Settings, and About use the later plain-page treatment with the same safe boundary but no screen-sized rounded glass card. Login and input tasks remain full-screen material surfaces without a system `.sheet` card. All custom button styles disable the system focus effect and draw their own inset outline over the complete padded target. Profile metrics use content-driven single-line slots with horizontal padding so “获赞、关注、粉丝” remain aligned and never wrap. There is no duplicate top “作品” entry; the content-library Works tab is the sole works destination. The signed-in sidebar nickname stays at the 21 pt secondary tier.
 
 The full-screen dialog material is intentionally more opaque than a playback HUD. `materials.md > Liquid Glass` recommends the regular variant when a surface contains significant text or its background could hurt legibility, so the shared scaffold now uses `.regularMaterial` directly, followed by a 30% black backdrop and a 76% dark panel surface. This keeps only a subdued trace of video context visible while preserving television-distance text contrast; the former near-clear and ultra-thin treatments made dense settings and comment forms harder to read and were rejected.
 
@@ -413,3 +413,48 @@ an action focus target.
 The final review found no new critical or high design issue. Persistent
 full-screen surfaces remain content-first, and adaptive tabs retain stable focus
 and layout geometry at 1920×1080.
+
+### v0.3.1 startup focus recovery
+
+**Summary: Good.** The real-network smoke run found and fixed a focus gap during
+the first seconds of playback. The screen now has a stable focus owner before
+video, metadata, or controls have finished publishing.
+
+`focus-and-selection.md › Best practices` says predictable focus must survive
+content changes and warns against leaving people without a findable focus owner.
+The playback surface temporarily owns focus while initial media is loading;
+actual controls receive focus only after they become available. Menu therefore
+opens the app navigation rather than escaping to the system.
+
+`accessibility.md › Vision` and `feedback.md` support visible loading feedback
+with a non-empty state. The stable loading surface is transparent, labeled for
+accessibility, and does not add a false control or a second loading prompt.
+
+The guest Profile identity header now maps Down to the selected `作品` tab. This
+avoids a geometry-dependent jump to the far-right `稍后再看` tab and keeps focus
+inside the content-library control group.
+
+`layout.md › Visual hierarchy` and the existing passive playback affordance now
+share one menu glyph on every navigation-capable root. The glyph is a restrained
+60×60 pt circular control placed in the leading safe area; it is non-focusable
+and non-interactive, so it communicates where Menu lives without competing with
+the actual content focus path. A six-surface UI test covers Search, Messages,
+Profile, Live, Settings, and About.
+
+The large rounded glass cards on Profile, Settings, and About were removed
+because they competed with the leading navigation surface and made the page
+hierarchy read as stacked dialogs. These pages now keep the 60 pt physical-screen
+clearance and 32 pt content inset while placing modules directly over the
+ambient content layer. Search and Live Browser retain the full-page glass
+treatment because their controls are dense and need a stronger functional
+surface.
+
+`layout.md › Visual guides` treats clipping and offset focus boundaries as
+layout failures. Author work cards now size every layer inside one full card
+GeometryReader; cover artwork, gradient, text background, badges, clipping, and
+the focus stroke therefore share one outer rounded boundary instead of drawing
+the stroke around only an inner artwork layer.
+
+The final review found no critical or high issue. Startup loading, guest Profile
+navigation, real video playback, sidebar navigation, and the adaptive library
+row were visually checked in the current tvOS 27.2 simulator.

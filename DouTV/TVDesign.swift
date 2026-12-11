@@ -672,15 +672,23 @@ struct TVFrostedPanelModifier: ViewModifier {
     }
 }
 
+enum TVPageScaffoldStyle: Equatable {
+    case glass
+    case plain
+}
+
 struct TVPageGlassScaffold<Content: View>: View {
     let accessibilityIdentifier: String
+    let style: TVPageScaffoldStyle
     let content: () -> Content
 
     init(
         accessibilityIdentifier: String,
+        style: TVPageScaffoldStyle = .glass,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.accessibilityIdentifier = accessibilityIdentifier
+        self.style = style
         self.content = content
     }
 
@@ -690,17 +698,24 @@ struct TVPageGlassScaffold<Content: View>: View {
             let surfaceWidth = max(0, proxy.size.width - pageInset * 2)
             let surfaceHeight = max(0, proxy.size.height - pageInset * 2)
 
-            content()
+            let page = content()
                 .padding(TVDesign.pageContentInset)
                 .frame(
                     width: surfaceWidth,
                     height: surfaceHeight,
                     alignment: .topLeading
                 )
-                .tvFrostedPanel(
-                    shape: TVDesign.floatingPageShape,
-                    elevated: true
-                )
+
+            Group {
+                if style == .glass {
+                    page.tvFrostedPanel(
+                        shape: TVDesign.floatingPageShape,
+                        elevated: true
+                    )
+                } else {
+                    page
+                }
+            }
                 .overlay {
                     Color.clear
                         .allowsHitTesting(false)
@@ -715,6 +730,27 @@ struct TVPageGlassScaffold<Content: View>: View {
                 )
         }
         .ignoresSafeArea()
+    }
+}
+
+struct TVPageMenuIndicator: View {
+    var body: some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.system(size: TVDesign.bodySize, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 60, height: 60)
+            .background(.ultraThinMaterial, in: Circle())
+            .overlay {
+                Circle().stroke(
+                    Color.white.opacity(TVDesign.glassBorderOpacity),
+                    lineWidth: 1
+                )
+            }
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("导航菜单")
+            .accessibilityHint("使用菜单键打开导航")
+            .accessibilityIdentifier("doutv.page.menu.indicator")
     }
 }
 

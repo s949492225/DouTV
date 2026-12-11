@@ -282,7 +282,7 @@ struct TVFeedScreen: View {
                 }
 
                 playbackFocusSurface
-            } else if presentationMode != .feed {
+            } else if isInitialLoading || presentationMode != .feed {
                 Button(action: {}) {
                     Color.clear
                         .contentShape(Rectangle())
@@ -295,20 +295,20 @@ struct TVFeedScreen: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
-                .accessibilityLabel(
-                    presentationMode == .libraryPlayback
-                        ? "内容库播放加载状态"
-                        : "作者作品播放加载状态"
-                )
+                .accessibilityLabel(playbackLoadingAccessibilityLabel)
                 .accessibilityHint(
                     presentationMode == .libraryPlayback
                         ? "使用菜单键返回我的"
-                        : "使用菜单键返回关系列表"
+                        : (presentationMode == .authorPlayback
+                            ? "使用菜单键返回关系列表"
+                            : "使用菜单键打开导航")
                 )
                 .accessibilityIdentifier(
                     presentationMode == .libraryPlayback
                         ? "doutv.library.player.loading"
-                        : "doutv.author.player.loading"
+                        : (presentationMode == .authorPlayback
+                            ? "doutv.author.player.loading"
+                            : "doutv.playback.loading")
                 )
             }
         }
@@ -441,6 +441,17 @@ struct TVFeedScreen: View {
         model.authorPlaybackInitialLoading
             || !model.initialLoadFinished
             || (model.current == nil && model.loading)
+    }
+
+    private var playbackLoadingAccessibilityLabel: String {
+        switch presentationMode {
+        case .feed:
+            "短视频播放加载状态"
+        case .authorPlayback:
+            "作者作品播放加载状态"
+        case .libraryPlayback:
+            "内容库播放加载状态"
+        }
     }
 
     @ViewBuilder
