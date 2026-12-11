@@ -1300,7 +1300,6 @@ final class FeedViewModel: ObservableObject {
         if let cache = authorPlaybackUIState.authorPanelCache {
             cache.initialPlaybackLoading = true
             cache.errorMessage = nil
-            cache.worksNeedsLogin = false
             cache.notifyChanged()
         }
         await loadRelationAuthorPlaybackInitialPage(
@@ -1491,7 +1490,6 @@ final class FeedViewModel: ObservableObject {
         }
         cache?.pager = pager
         cache?.worksLoaded = true
-        cache?.worksNeedsLogin = false
         cache?.errorMessage = nil
         cache?.initialPlaybackLoading = false
         cache?.notifyChanged()
@@ -1541,25 +1539,10 @@ final class FeedViewModel: ObservableObject {
         cache?.initialPlaybackLoading = false
         cache?.worksLoaded = true
         cache?.errorMessage = error.localizedDescription
-        cache?.worksNeedsLogin = !isLoggedIn
-            && isAuthorWorksAccessDenied(error)
         cache?.notifyChanged()
         authorPlaybackInitialLoading = false
         authorPlaybackUIState.showAuthor = launch.opensAuthorPanel
         authorPlaybackUIState.authorPanelItem = launch.sourceItem
-    }
-
-    private func isAuthorWorksAccessDenied(_ error: Error) -> Bool {
-        guard let error = error as? DouyinClientError else { return false }
-        switch error {
-        case .blocked(let status):
-            return status == 200 || status == 403
-        case .actionDenied(let reason):
-            return reason.contains("登录")
-        case .timeout, .emptyFeed, .malformedResponse,
-             .searchVerificationRequired, .network:
-            return false
-        }
     }
 
     func beginAuthorPlayback(
@@ -4995,16 +4978,20 @@ final class FeedViewModel: ObservableObject {
                 isCollect: work.isCollect
             )
         }
-        guard ProcessInfo.processInfo.environment[
-            "DOUTV_UI_AUTHOR_LONG_WORKS"
-        ] == "1" else {
+        let environment = ProcessInfo.processInfo.environment
+        let extraWorkCount = environment[
+            "DOUTV_UI_AUTHOR_VERY_LONG_WORKS"
+        ] == "1"
+            ? 8
+            : (environment["DOUTV_UI_AUTHOR_LONG_WORKS"] == "1" ? 2 : 0)
+        guard extraWorkCount > 0 else {
             return works
         }
-        return works + (1...2).map { index in
+        return works + (1...extraWorkCount).map { index in
             let sourceWork = source[(index - 1) % source.count]
             return FeedItem(
                 id: "\(item.id)-author-more-\(index)",
-                desc: sourceWork.desc,
+                desc: "长列表测试作品 \(index)",
                 width: sourceWork.width,
                 height: sourceWork.height,
                 duration: sourceWork.duration,

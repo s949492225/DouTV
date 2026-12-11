@@ -54,6 +54,7 @@ struct TVRootView: View {
     let isCovered: Bool
     @StateObject private var feedUIState = TVFeedUIState()
     @Environment(\.resetFocus) private var resetFocus
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var rootFocusScope
     @State private var selection: TVRootSection = .recommended
     @State private var navigationVisible = false
@@ -95,6 +96,8 @@ struct TVRootView: View {
     var body: some View {
         ZStack {
             rootContent
+                .id(rootContentTransitionID)
+                .transition(rootPageTransition)
                 .ignoresSafeArea(.container, edges: .horizontal)
                 .disabled(
                     navigationVisible || isCovered
@@ -115,6 +118,10 @@ struct TVRootView: View {
             }
 
         }
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.22),
+            value: rootContentTransitionID
+        )
         .focusScope(rootFocusScope)
         .onChange(of: focusResetToken) { _, _ in
             Task { @MainActor in
@@ -161,6 +168,19 @@ struct TVRootView: View {
             to: "route.root.\(section.routeKey)",
             focusScopeID: "root.\(section.routeKey).focus"
         )
+    }
+
+    private var rootContentTransitionID: String {
+        switch selection {
+        case .following, .recommended:
+            "feed"
+        case .live, .search, .messages, .profile, .settings, .about:
+            selection.routeKey
+        }
+    }
+
+    private var rootPageTransition: AnyTransition {
+        reduceMotion ? .identity : .opacity
     }
 
     @ViewBuilder

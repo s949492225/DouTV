@@ -199,8 +199,8 @@ passes through the leading 60 pt column.
 ### Author detail and scoped playback
 
 - Status: Verified in v0.2.45 real-network review.
-- The right author panel uses a 560×1000 pt floating surface with 40 pt outer
-  clearance and complete 34 pt corners.
+- The right author panel uses a 600×1000 pt floating surface with 40 pt outer
+  clearance, complete 34 pt corners, and a fixed 24 pt content inset.
 - Two complete grid rows remain inside the rounded lower boundary.
 - Opening author detail from author playback used the page-scoped cache,
   focused the current work, and labeled it “刚刚看过”.
@@ -224,7 +224,7 @@ passes through the leading 60 pt column.
 ### Comments and danmaku panel shell
 
 - Status: Verified in v0.2.45 real-network review.
-- The panel floats at the trailing edge with 40 pt clearance and a 560 pt
+- The panel floats at the trailing edge with 40 pt clearance and a 600 pt
   width.
 - Focus entered the in-panel comment tab rather than the underlying player.
 - Persistence/loading did not replace the panel with a sheet, and the video

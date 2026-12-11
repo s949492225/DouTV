@@ -68,6 +68,7 @@ struct TVFeedScreen: View {
     @State private var navigationReopenBlockedUntil: TimeInterval = 0
     @State private var feedFocusRequestGeneration = 0
     @State private var playbackFocusSurfaceGeneration = 0
+    @State private var hasEstablishedInitialPlaybackFocus = false
     @State private var playPauseRouter = ShortsPlayPauseRouter()
     @State private var playbackFeedback: PlaybackFeedback?
     @State private var playbackFeedbackTask: Task<Void, Never>?
@@ -763,6 +764,16 @@ struct TVFeedScreen: View {
             if finished, model.current != nil, model.channelMessage == nil {
                 requestFeedFocus()
             }
+        }
+        .onChange(of: model.isFeedContentVisible, initial: true) {
+            _,
+            visible in
+            if visible, !showsStartupPage {
+                requestFeedFocus()
+            }
+        }
+        .onChange(of: model.activeRouteID) { _, _ in
+            requestFeedFocus()
         }
         .onDisappear {
             bufferingIndicatorTask?.cancel()
@@ -1775,6 +1786,13 @@ struct TVFeedScreen: View {
         }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(180))
+            for _ in 0..<16
+            where !routeAllowsPlaybackFocus
+                || sidePanelVisible
+                || showLogin
+                || navigationVisible {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
             guard
                 generation == feedFocusRequestGeneration,
                 routeAllowsPlaybackFocus,
@@ -1795,6 +1813,21 @@ struct TVFeedScreen: View {
                 return
             }
             if model.isFeedContentVisible {
+                if !hasEstablishedInitialPlaybackFocus {
+                    focused = nil
+                    playbackFocusSurfaceGeneration &+= 1
+                    try? await Task.sleep(for: .milliseconds(60))
+                    guard
+                        generation == feedFocusRequestGeneration,
+                        routeAllowsPlaybackFocus,
+                        !sidePanelVisible,
+                        !showLogin,
+                        !navigationVisible
+                    else {
+                        return
+                    }
+                    hasEstablishedInitialPlaybackFocus = true
+                }
                 focused = preferProgressWhenVisible && model.progressVisible
                     ? .progress
                     : .playback

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TVAppRootView: View {
     @ObservedObject var model: FeedViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var authorPlaybackFocusScope
     @Namespace private var libraryPlaybackFocusScope
     @StateObject private var libraryPlaybackUIState = TVFeedUIState()
@@ -48,7 +49,7 @@ struct TVAppRootView: View {
                     },
                     onReturn: model.endLivePlayback
                 )
-                .transition(.identity)
+                .transition(playbackPageTransition)
                 .zIndex(10)
             } else if model.libraryPlaybackContext != nil {
                 TVLibraryPlaybackScreen(
@@ -57,7 +58,7 @@ struct TVAppRootView: View {
                     focusScope: libraryPlaybackFocusScope,
                     onClose: model.endLibraryPlayback
                 )
-                .transition(.identity)
+                .transition(playbackPageTransition)
                 .zIndex(10)
             } else if model.authorPlaybackContext != nil,
                !model.isProfileOwnedAuthorPlayback {
@@ -69,10 +70,14 @@ struct TVAppRootView: View {
                         model.endAuthorPlayback()
                     }
                 )
-                .transition(.opacity)
+                .transition(playbackPageTransition)
                 .zIndex(10)
             }
         }
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.22),
+            value: playbackPageKey
+        )
         .onChange(of: model.authorPlaybackContext) { previous, current in
             guard previous != nil, current == nil else { return }
             if previous?.launchContext?.opensAuthorPanel == true {
@@ -108,6 +113,24 @@ struct TVAppRootView: View {
                 model.authorPlaybackContext != nil
                     && !model.isProfileOwnedAuthorPlayback
             )
+    }
+
+    private var playbackPageTransition: AnyTransition {
+        reduceMotion ? .identity : .opacity
+    }
+
+    private var playbackPageKey: String? {
+        if let context = model.livePlaybackContext {
+            return "live.\(context.routeToken.instanceID)"
+        }
+        if let context = model.libraryPlaybackContext {
+            return "library.\(context.routeToken.instanceID)"
+        }
+        if let context = model.authorPlaybackContext,
+           !model.isProfileOwnedAuthorPlayback {
+            return "author.\(context.routeToken.instanceID)"
+        }
+        return nil
     }
 
     #if DEBUG
