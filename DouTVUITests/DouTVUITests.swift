@@ -3438,6 +3438,20 @@ final class DouTVUITests: XCTestCase {
         let second = works.element(boundBy: 1)
         let third = works.element(boundBy: 2)
         let fourth = works.element(boundBy: 3)
+        let horizontalGap = second.frame.minX - first.frame.maxX
+        let verticalGap =
+            min(third.frame.minY, fourth.frame.minY)
+            - max(first.frame.maxY, second.frame.maxY)
+        XCTAssertGreaterThan(
+            verticalGap,
+            horizontalGap,
+            "horizontal=\(horizontalGap), vertical=\(verticalGap)"
+        )
+        XCTAssertLessThanOrEqual(
+            verticalGap - horizontalGap,
+            8,
+            "horizontal=\(horizontalGap), vertical=\(verticalGap)"
+        )
         attach("author-panel-first-row-focus")
         press(.down)
         pause()
@@ -4118,6 +4132,7 @@ final class DouTVUITests: XCTestCase {
             }
             pause(0.05)
         }
+        attach("author-panel-current-and-recent")
 
         press(.menu)
         XCTAssertTrue(secondaryPanel.waitForNonExistence(timeout: 3))

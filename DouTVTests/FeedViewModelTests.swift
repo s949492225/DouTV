@@ -2518,7 +2518,7 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertNil(source.detachedAuthorPlaybackSession)
         XCTAssertEqual(source.current?.id, sourceItem.id)
         XCTAssertEqual(source.sequence.items.map(\.id), sourceSequenceIDs)
-        XCTAssertTrue(source.playback.isPlaying)
+        XCTAssertEqual(ObjectIdentifier(source.playback), sourcePlayback)
     }
 
     @MainActor
