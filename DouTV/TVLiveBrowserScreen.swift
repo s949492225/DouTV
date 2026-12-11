@@ -50,7 +50,8 @@ struct TVLiveBrowserScreen: View {
                     .flatMap(URL.init(string:))
             )
             TVPageGlassScaffold(
-                accessibilityIdentifier: "doutv.live.browser.page.surface"
+                accessibilityIdentifier: "doutv.live.browser.page.surface",
+                style: .plain
             ) {
                 VStack(
                     alignment: .leading,
@@ -124,14 +125,10 @@ struct TVLiveBrowserScreen: View {
     }
 
     private var browserHeader: some View {
-        HStack(alignment: .center, spacing: 28) {
-            TVPageMenuIndicator()
-            VStack(alignment: .leading, spacing: 10) {
-                Text("正在直播")
-                    .font(.system(size: TVDesign.heroSize, weight: .bold))
-                    .accessibilityIdentifier("doutv.live.browser.title")
-            }
-            Spacer()
+        TVPageMenuTitleRow(
+            title: "正在直播",
+            accessibilityIdentifier: "doutv.live.browser.title"
+        ) {
             Button {
                 Task {
                     await model.loadLiveRooms(reset: true)
@@ -163,7 +160,6 @@ struct TVLiveBrowserScreen: View {
             }
             .accessibilityIdentifier("doutv.live.browser.refresh")
         }
-        .padding(.bottom, 4)
     }
 
     private var featuredShelf: some View {
@@ -200,8 +196,8 @@ struct TVLiveBrowserScreen: View {
                             .accessibilityIdentifier("doutv.live.featured.\(room.id)")
                         }
                     }
-                    .padding(.vertical, 20)
-                    .padding(.horizontal, 4)
+                    .padding(.vertical, 24)
+                    .padding(.horizontal, 32)
                 }
                 .scrollIndicators(.hidden)
                 .focusSection()
@@ -250,8 +246,8 @@ struct TVLiveBrowserScreen: View {
                             )
                         }
                     }
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 2)
+                    .padding(.vertical, 24)
+                    .padding(.horizontal, 32)
                 }
                 .scrollIndicators(.hidden)
                 .focusSection()
@@ -293,7 +289,8 @@ struct TVLiveBrowserScreen: View {
                     .accessibilityIdentifier("doutv.live.room.\(room.id)")
                 }
             }
-            .padding(.vertical, 18)
+            .padding(.vertical, 24)
+            .padding(.horizontal, 32)
             .focusSection()
         }
     }
@@ -362,7 +359,12 @@ struct TVLiveBrowserScreen: View {
             Image(systemName: "wifi.exclamationmark")
                 .font(.system(size: 56, weight: .light))
             Text("暂时无法加载直播")
-                .font(.system(size: TVDesign.titleSize, weight: .bold))
+                .font(
+                    .system(
+                        size: TVDesign.pageContentTitleSize,
+                        weight: .bold
+                    )
+                )
             Text(message)
                 .font(.system(size: TVDesign.bodySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)

@@ -113,18 +113,10 @@ struct TVLivePlayerScreen: View {
                     .zIndex(3)
                 }
 
-                VStack {
-                    HStack {
-                        TVPageMenuIndicator()
-                        Spacer(minLength: 0)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(TVDesign.safeAreaInset)
-                .zIndex(4)
             }
         }
         .ignoresSafeArea()
+        .tvPageMenuOverlay()
         .background(Color.black.ignoresSafeArea())
         .focusScope(liveFocusScope)
         .animation(.easeInOut(duration: 0.22), value: footerVisible)

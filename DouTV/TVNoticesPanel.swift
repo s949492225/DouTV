@@ -10,18 +10,21 @@ struct TVMessagesScreen: View {
     var body: some View {
         ZStack {
             TVAmbientBackdrop(item: model.current)
-            TVNoticesPanel(
-                model: model,
-                isCovered: friendAuthor != nil,
-                onClose: onShowNavigation,
-                onPlay: onOpenCurrentVideo,
-                onOpenFriend: { friendAuthor = $0 }
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(TVDesign.safeAreaInset)
-            .disabled(friendAuthor != nil)
-            .accessibilityHidden(friendAuthor != nil)
-            .opacity(friendAuthor == nil ? 1 : 0)
+            TVPageGlassScaffold(
+                accessibilityIdentifier: "doutv.messages.page.surface",
+                style: .plain
+            ) {
+                TVNoticesPanel(
+                    model: model,
+                    isCovered: friendAuthor != nil,
+                    onClose: onShowNavigation,
+                    onPlay: onOpenCurrentVideo,
+                    onOpenFriend: { friendAuthor = $0 }
+                )
+                .disabled(friendAuthor != nil)
+                .accessibilityHidden(friendAuthor != nil)
+                .opacity(friendAuthor == nil ? 1 : 0)
+            }
 
             if let friendAuthor {
                 GeometryReader { proxy in
@@ -125,7 +128,6 @@ struct TVNoticesPanel: View {
             Divider().overlay(Color.white.opacity(0.1))
             content
         }
-        .tvFrostedPanel(shape: TVDesign.floatingPageShape)
         .focusSection()
         .focusScope(panelFocusScope)
         .defaultFocus($focused, .group(.all))
@@ -182,38 +184,40 @@ struct TVNoticesPanel: View {
     }
 
     private var header: some View {
-        HStack(spacing: 16) {
-            TVPageMenuIndicator()
-            VStack(alignment: .leading, spacing: 5) {
-                Text("消息与互动")
-                    .font(.system(size: TVDesign.titleSize, weight: .bold))
-                Text(headerSubtitle)
-                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
-                    .foregroundStyle(TVDesign.secondaryText)
-            }
-            Spacer()
-            if hasUnread {
-                Button {
-                    Task { await markAllRead() }
-                } label: {
-                    Label(
-                        markingRead ? "正在标记" : "全部标为已读",
-                        systemImage: markingRead
-                            ? "clock.arrow.circlepath"
-                            : "checkmark.circle"
+        VStack(alignment: .leading, spacing: 5) {
+            TVPageMenuTitleRow(
+                title: "消息与互动",
+                accessibilityIdentifier: "doutv.messages.title"
+            ) {
+                if hasUnread {
+                    Button {
+                        Task { await markAllRead() }
+                    } label: {
+                        Label(
+                            markingRead ? "正在标记" : "全部标为已读",
+                            systemImage: markingRead
+                                ? "clock.arrow.circlepath"
+                                : "checkmark.circle"
+                        )
+                        .font(
+                            .system(
+                                size: TVDesign.secondarySize,
+                                weight: .semibold
+                            )
+                        )
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 54)
+                    }
+                    .buttonStyle(
+                        TVFocusedButtonStyle(shape: AnyShape(Capsule()))
                     )
-                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
-                    .padding(.horizontal, 18)
-                    .frame(minHeight: 54)
+                    .focused($focused, equals: .markRead)
+                    .disabled(markingRead || loading)
+                    .accessibilityIdentifier("doutv.notices.mark-read")
                 }
-                .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
-                .focused($focused, equals: .markRead)
-                .disabled(markingRead || loading)
-                .accessibilityIdentifier("doutv.notices.mark-read")
             }
         }
-        .padding(.horizontal, TVDesign.panelHeaderInset)
-        .padding(.top, TVDesign.panelTopInset)
+        .padding(.trailing, TVDesign.panelHeaderInset)
         .padding(.bottom, TVDesign.panelSectionSpacing)
     }
 
@@ -284,15 +288,6 @@ struct TVNoticesPanel: View {
 
     private var hasUnread: Bool {
         !items.isEmpty && items.contains { $0.hasRead != true }
-    }
-
-    private var headerSubtitle: String {
-        if loading, items.isEmpty {
-            return "\(selectedGroup.title) · 正在从网络加载"
-        }
-        return items.isEmpty
-            ? selectedGroup.title
-            : "\(selectedGroup.title) · \(items.count) 条"
     }
 
     private var retryOnlyState: Bool {

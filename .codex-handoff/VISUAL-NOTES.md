@@ -2138,3 +2138,261 @@ All three source PNGs are 1920×1080 at 1× logical scale. No crop was applied.
 - No unresolved visual collision was found. The change intentionally removes the
   outer page material rather than restyling every local settings module.
 
+## 2026-12-11 — v0.3.1 root menu titles, plain pages, and live focus margins
+
+### Goal and completion state
+
+- Goal: make every non-playback menu root use the same menu-adjacent page title,
+  remove page-sized cards and redundant header copy, keep all page typography at
+  or below the title size, center the signed-out Profile chevron, and preserve
+  live-card focus margins.
+- Completion state: code, focused UI tests, real-network UI journey, and simulator
+  visual review complete. The user authorized publishing after a clean real-data
+  run; the real-network test passed.
+
+### Confirmed interface facts
+
+- Runtime: tvOS 27.2 simulator, 1920×1080 logical/raster output, scale factor 1.
+- Coordinate origin is top-left `(0, 0)`.
+- Every tested root menu indicator is `60×60 pt` at `(60, 60)` and does not own
+  focus.
+- Non-playback page titles begin at `x = 156`, exactly 36 pt after the menu's
+  right edge at `x = 120`, and share its vertical center at approximately
+  `y = 90`.
+- Page titles are 32 pt bold. Page content/section titles are 28 pt. No
+  user-readable page text inspected in these captures is larger than the title.
+- Search, Profile, Live Browser, Messages, Settings, and About use the plain-page
+  layout with a 60 pt physical-screen boundary. None has a screen-sized rounded
+  glass card.
+- Settings has no page-title subtitle. Messages has no page card or title
+  subtitle. About has no decorative icon and no `DouTV` brand header; only the
+  menu-adjacent `关于` title remains.
+- The signed-out Profile identity row contains the avatar, “尚未登录 / 点击登录抖音,”
+  and a trailing chevron vertically centered in the full focused row.
+- The Live Browser grid now reserves 32 pt horizontal and 24 pt vertical focus
+  padding around cards. The focused `1.055` scaled last-column card remains at
+  least 12 pt inside the page bounds and above the 60 pt bottom boundary.
+
+### OCR confirmed from the six root captures
+
+Search:
+
+```text
+搜索
+搜索抖音内容
+综合
+视频
+用户
+直播
+搜索历史
+清空
+夜色
+抖音热搜
+1 城市夜景 1092万
+2 海边日落 1074万
+3 深夜食堂 1055万
+4 工作室日常 1037万
+5 测试热搜话题 5 1018万
+6 测试热搜话题 6 1000万
+7 测试热搜话题 7 982万
+8 测试热搜话题 8 983万
+9 测试热搜话题 9 945万
+查看完整热榜（40）
+```
+
+Profile:
+
+```text
+我的
+尚未登录
+点击登录抖音
+内容库
+作品
+私密作品
+喜欢
+收藏
+观看历史
+稍后再看
+作品
+登录后显示作品
+登录后同步
+```
+
+Live Browser:
+
+```text
+正在直播
+刷新直播
+热门推荐
+海边的落日直播
+山海之间
+夜间城市漫步
+城市漫游
+全部直播
+LIVE
+```
+
+Messages:
+
+```text
+消息与互动
+全部标为已读
+全部
+评论
+赞
+@我的
+粉丝
+系统
+晚风收藏家 评论了你
+这个镜头在大屏上很好看
+海边散步 赞了你的作品
+在城市的夜色里慢下来，看看晚风经过的地方。
+```
+
+Settings:
+
+```text
+设置
+清晰度
+自动会使用当前作品最清晰的可播放档位
+自动
+1080p
+720p
+540p
+播放偏好
+环境光已开
+打开时恢复声音
+关闭视频弹幕
+标准
+推荐
+数据
+```
+
+About:
+
+```text
+关于
+版本
+安装包与分发信息
+版本 0.3.1
+Build 56
+平台 tvOS 18+
+分发 侧载 IPA
+项目与许可
+GPL-3.0 · 非官方项目
+开源仓库
+问题反馈
+本版更新
+v0.3.1
+```
+
+### Live focused-card capture OCR
+
+```text
+正在直播
+刷新直播
+长列表直播频道 10
+主播 10
+长列表直播频道 11
+主播 11
+长列表直播频道 12
+主播 12
+长列表直播频道 13
+主播 13
+长列表直播频道 14
+主播 14
+长列表直播频道 15
+主播 15
+长列表直播频道 16
+主播 16
+长列表直播频道 17
+主播 17
+长列表直播频道 18
+主播 18
+LIVE
+13000
+14000
+15000
+16000
+17000
+18000
+```
+
+### Local images
+
+- Six-page contact sheet:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-menu-coordinates/final-contact-sheet.png`
+- Search:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-menu-coordinates/attachments/447F20CE-CA1E-46B1-9D94-4E55F6F99E9E.png`
+- Profile:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-menu-coordinates/attachments/4548BC0E-CC84-417B-B5BB-D3241A2338C6.png`
+- Live Browser:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-menu-coordinates/attachments/F56D1DD0-0123-45E3-AE7F-EB938CD4775A.png`
+- Messages:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-menu-coordinates/attachments/E1A1AEEF-B41C-4772-A651-0937ADD17F5E.png`
+- Settings:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-menu-coordinates/attachments/F83D453A-56CE-4563-89CA-7032332AF15B.png`
+- About:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-menu-coordinates/attachments/C81612D7-9C03-4DCC-99A9-E4477D3278DB.png`
+- Focused Live grid:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-live-focus-margins/4054109D-D345-4994-848E-99DEDB791B77.png`
+- Focused Live footer:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-live-focus-margins/DBE059C5-4C7B-4AFD-840E-0ACA59D3468F.png`
+
+### Verification evidence
+
+- `testNavigationRootsExposePassiveMenuIndicator` passed in 37.742 seconds. It
+  verified all six menu frames, title position, title/menu centers, and generated
+  six screenshots.
+- `testSearchOpensNativeInputFlow`,
+  `testGuestProfileDownFocusesSelectedLibraryTab`, and
+  `testMessagesRetryOwnsFocusWhenGuest` passed together in 42.286 seconds.
+- `testLiveBrowserKeepsHeaderAndCanReachLongGridBottom` passed in 35.957 seconds
+  after increasing live focus padding. It verifies focused left/right clearances,
+  the fixed header, and the bottom grid boundary.
+- `testLiveAuthenticatedJourneyWithRealNetworkWhenEnabled` passed in 101.24
+  seconds without fixtures, covering real Recommendation, Following, Live
+  Browser, Search, Messages, and Profile data with no error/retry surface.
+
+### Decisions and uncertainty
+
+- The title is capped at 32 pt rather than made the same physical diameter as the
+  60 pt menu button; optical matching comes from the shared 60 pt row height,
+  bold weight, same vertical center, and 36 pt separation.
+- Search history, hot-search groups, settings groups, and About modules remain
+  local functional surfaces; “no card” refers to removal of the page-sized outer
+  glass shell.
+- The untested difference is real Apple TV hardware display overscan and remote
+  focus motion. Simulator geometry and focus semantics are verified.
+
+### Relocation and regeneration
+
+- Reopen the absolute PNG paths above directly.
+- Regenerate the six root captures with:
+
+```sh
+xcodebuild \
+  -project DouTV.xcodeproj \
+  -scheme DouTV \
+  -destination 'id=14771020-0E6A-4277-AF5E-BC6AB0E154B6' \
+  -derivedDataPath /tmp/DouTV-v0.3.1-Tests \
+  -resultBundlePath /tmp/DouTV-v0.3.1-menu-finals.xcresult \
+  CODE_SIGNING_ALLOWED=NO \
+  -only-testing:DouTVUITests/DouTVUITests/testNavigationRootsExposePassiveMenuIndicator \
+  test
+```
+
+- Regenerate the focused live-grid capture with:
+
+```sh
+xcodebuild \
+  -project DouTV.xcodeproj \
+  -scheme DouTV \
+  -destination 'id=14771020-0E6A-4277-AF5E-BC6AB0E154B6' \
+  -derivedDataPath /tmp/DouTV-v0.3.1-Tests \
+  -resultBundlePath /tmp/DouTV-v0.3.1-live-margins.xcresult \
+  CODE_SIGNING_ALLOWED=NO \
+  -only-testing:DouTVUITests/DouTVUITests/testLiveBrowserKeepsHeaderAndCanReachLongGridBottom \
+  test
+```
+

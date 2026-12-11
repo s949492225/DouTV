@@ -568,14 +568,15 @@ final class DouTVUITests: XCTestCase {
 
     @MainActor
     func testNavigationRootsExposePassiveMenuIndicator() {
-        for section in [
-            "live",
-            "search",
-            "messages",
-            "profile",
-            "settings",
-            "about"
-        ] {
+        let titleIdentifiers = [
+            "live": "doutv.live.browser.title",
+            "search": "doutv.search.title",
+            "messages": "doutv.messages.title",
+            "profile": "doutv.profile.title",
+            "settings": "doutv.settings.title",
+            "about": "doutv.about.page.title"
+        ]
+        for section in titleIdentifiers.keys.sorted() {
             app.terminate()
             app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
             app.launchEnvironment["DOUTV_UI_START_SECTION"] = section
@@ -588,7 +589,30 @@ final class DouTVUITests: XCTestCase {
                 indicator.waitForExistence(timeout: 8),
                 "Missing passive menu indicator on \(section)"
             )
+            XCTAssertEqual(indicator.frame.minX, 60, accuracy: 2)
+            XCTAssertEqual(indicator.frame.minY, 60, accuracy: 2)
+            XCTAssertEqual(indicator.frame.width, 60, accuracy: 2)
+            XCTAssertEqual(indicator.frame.height, 60, accuracy: 2)
             XCTAssertFalse(indicator.hasFocus)
+
+            let title = app.staticTexts[
+                titleIdentifiers[section] ?? ""
+            ]
+            XCTAssertTrue(
+                title.waitForExistence(timeout: 3),
+                "Missing page title on \(section)"
+            )
+            XCTAssertEqual(
+                title.frame.minX - indicator.frame.maxX,
+                36,
+                accuracy: 2
+            )
+            XCTAssertEqual(
+                title.frame.midY,
+                indicator.frame.midY,
+                accuracy: 4
+            )
+            attach("root-menu-title-\(section)")
         }
     }
 
@@ -1174,7 +1198,7 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(submit.exists)
         XCTAssertGreaterThanOrEqual(bar.frame.height, 74)
         XCTAssertGreaterThanOrEqual(bar.frame.width, app.frame.width - 200)
-        XCTAssertGreaterThanOrEqual(bar.frame.minX, 80)
+        XCTAssertEqual(bar.frame.minX, page.frame.minX, accuracy: 2)
         XCTAssertGreaterThanOrEqual(bar.frame.maxX, app.frame.width - 100)
         XCTAssertLessThan(field.frame.maxX, submit.frame.minX)
         XCTAssertGreaterThanOrEqual(field.frame.height, 62)
@@ -2251,6 +2275,13 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(waitUntilFocused(firstRoom, timeout: 5))
         XCTAssertEqual(title.frame.minY, headerY, accuracy: 2)
         XCTAssertTrue(refresh.exists)
+        let livePage = app.descendants(matching: .any)[
+            "doutv.live.browser.page.surface"
+        ]
+        XCTAssertGreaterThanOrEqual(
+            firstRoom.frame.minX,
+            livePage.frame.minX + 12
+        )
 
         for _ in 0..<8 {
             press(.down)
@@ -2269,6 +2300,14 @@ final class DouTVUITests: XCTestCase {
         XCTAssertLessThanOrEqual(
             lastRoom.frame.maxY,
             app.frame.height - 60
+        )
+        XCTAssertGreaterThanOrEqual(
+            lastRoom.frame.minX,
+            livePage.frame.minX + 12
+        )
+        XCTAssertLessThanOrEqual(
+            lastRoom.frame.maxX,
+            livePage.frame.maxX - 12
         )
         attach("live-browser-long-grid-bottom")
 
