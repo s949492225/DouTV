@@ -313,7 +313,7 @@ final class DouyinLoginCoordinator: ObservableObject {
             post: false,
             traceID: traceID,
             portrait: portrait,
-            sessionDTrait: DYDtrait.session,
+            sessionDTrait: DouTVDeviceTrait.session,
             cookies: cookies
         )
         let result = await send(
@@ -442,7 +442,7 @@ final class DouyinLoginCoordinator: ObservableObject {
             post: true,
             traceID: traceID,
             portrait: portrait,
-            sessionDTrait: DYDtrait.session,
+            sessionDTrait: DouTVDeviceTrait.session,
             cookies: cookies
         )
         let form = body.map { "\($0.0)=\(DouyinPassport.encComponent($0.1))" }.joined(separator: "&")

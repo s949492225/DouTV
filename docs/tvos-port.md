@@ -2,15 +2,15 @@
 
 ## 为什么是独立目标
 
-原 DouDuo 的默认界面围绕触摸、竖屏视频和 iOS 安全区构建，并且用隐藏 `WKWebView` 承担抖音请求签名。tvOS SDK 不公开 WebKit，因此直接给 iOS target 增加 tvOS platform 会同时遇到交互和依赖两类不兼容；侧载版现在通过动态私有 WebKit 只做签名失败后的只读兜底。
+DouDuo 仅作为内容结构、接口行为与功能语义参考。它的手机界面围绕触摸、竖屏视频和 iOS 安全区构建，不适用于 tvOS；仓库不再保留该参考 App 的 iOS 工程或业务源码。tvOS SDK 不公开 WebKit，因此当前侧载版通过动态私有 WebKit 只做签名失败后的只读兜底。
 
 DouTV 采用独立应用目标：
 
 - `Packages/DouTVCore`：数据模型、推荐队列、播放状态、遥控器映射和焦点路由。
 - `DouTV/`：tvOS SwiftUI 界面、AVPlayer 外壳、二维码登录、JavaScriptCore 脚本桥和 URLSession 客户端。
-- `DouDuo/DYNativeSign.swift`：直接复用的纯 Swift `a_bogus` 签名实现。
+- `DouTV/NativeSupport/`：当前 App 自有的纯 Swift `a_bogus`、SM3 和设备特征实现。
 
-iOS 工程和原有源码保持不变，便于继续同步上游修复。
+根目录不再包含复刻 App 的 iOS target、源码、测试或 VLCKit 依赖。
 
 ## 焦点模型
 

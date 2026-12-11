@@ -4,11 +4,11 @@
 
 **DouTV**: v0.2.39
 
-**Upstream baseline**: repository `DouDuo` source and `docs/upstream-parity.md`
+**Upstream baseline**: public `DouDuo` source snapshot reviewed for `docs/upstream-parity.md`; the reference iOS app is not retained in this repository.
 
 ## Result
 
-DouTV and the replicated DouDuo source were compared at the request-path and call-entry level. All tvOS-relevant read paths now share the upstream Mac/Safari request identity and treat empty HTTP responses or non-zero business codes as failures before entering the private WebKit fallback.
+DouTV and the reviewed DouDuo source snapshot were compared at the request-path and call-entry level. All tvOS-relevant read paths now share the reference Mac/Safari request identity and treat empty HTTP responses or non-zero business codes as failures before entering the private WebKit fallback.
 
 The static extraction found 95 unique request paths in the upstream source and 52 in DouTV. The 45 path difference is listed below; it includes phone-only, management, notification, and IM endpoints rather than unexplained missing paths.
 

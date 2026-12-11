@@ -78,6 +78,7 @@ struct TVAuthorPanel: View {
     let onRouteFocusChanged: ((String) -> Void)?
     @ObservedObject private var cache: TVAuthorPanelCache
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: AuthorPanelFocus?
     @Namespace private var panelFocusScope
@@ -127,6 +128,10 @@ struct TVAuthorPanel: View {
                 "related"
             }
         }
+    }
+
+    private enum AuthorScrollAnchor: Hashable {
+        case header
     }
 
     private let columns = [
@@ -181,15 +186,12 @@ struct TVAuthorPanel: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            VStack(spacing: TVDesign.controlSpacing) {
-                profileSection
-                stats
-                profileBioSection
-                worksHeader
-                worksContent
-                    .frame(maxHeight: .infinity, alignment: .top)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            authorPanelScroll
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity,
+                alignment: .top
+            )
             .tvFrostedPanel(
                 shape: TVDesign.floatingPageShape,
                 elevated: true
@@ -210,23 +212,6 @@ struct TVAuthorPanel: View {
             updateActivePanelRouteFocus(target)
         }
         .onExitCommand(perform: onClose)
-        .onAppear {
-            guard isPresented else { return }
-            scheduleSelectActivation()
-            resetFocus(in: panelFocusScope)
-            if let preferredWorkID,
-               works.contains(where: { $0.id == preferredWorkID }) {
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(120))
-                    guard routeAllowsAuthorPanelFocus else {
-                        return
-                    }
-                    focused = .work(preferredWorkID)
-                }
-            } else {
-                focused = .loading
-            }
-        }
         .task {
             await cache.worksPrefetchTask?.value
             synchronizeCache()
@@ -321,6 +306,96 @@ struct TVAuthorPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("作者详情，\(profileName)")
         .accessibilityIdentifier("doutv.author.panel")
+    }
+
+    private var authorPanelScroll: some View {
+        ScrollViewReader { proxy in
+            authorPanelScrollView(proxy: proxy)
+        }
+    }
+
+    private func authorPanelScrollView(
+        proxy: ScrollViewProxy
+    ) -> some View {
+        ScrollView {
+            authorPanelContent
+        }
+        .scrollIndicators(.hidden)
+        .id("author-scroll-\(recentWorkID ?? "initial")")
+        .onChange(of: activationToken, initial: true) { _, token in
+            handleActivationToken(token, proxy: proxy)
+        }
+        .onChange(of: recentWorkID) { _, id in
+            handleRecentWorkChange(id, proxy: proxy)
+        }
+        .onAppear {
+            guard isPresented else { return }
+            scheduleSelectActivation()
+            resetFocus(in: panelFocusScope)
+            focused = .loading
+        }
+    }
+
+    private var authorPanelContent: some View {
+        VStack(spacing: TVDesign.controlSpacing) {
+            profileSection
+                .id(AuthorScrollAnchor.header)
+            stats
+            profileBioSection
+            worksHeader
+            worksContent
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+        .padding(.bottom, TVDesign.panelBottomInset)
+    }
+
+    private func handleActivationToken(
+        _ token: Int,
+        proxy: ScrollViewProxy
+    ) {
+        guard
+            isPresented,
+            handledActivationToken != token
+        else {
+            return
+        }
+        handledActivationToken = token
+        contentMode = .works
+        activationFocusTask?.cancel()
+        activationFocusTask = Task { @MainActor in
+            await focusCurrentPlaybackWork(
+                reset: true,
+                proxy: proxy,
+                token: token
+            )
+        }
+    }
+
+    private func handleRecentWorkChange(
+        _ id: String?,
+        proxy: ScrollViewProxy
+    ) {
+        guard
+            let id,
+            works.contains(where: { $0.id == id })
+        else {
+            return
+        }
+        scroll(
+            proxy,
+            toPreferredWorkID: id,
+            workAnchor: .center
+        )
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(360))
+            guard routeAllowsAuthorPanelFocus else {
+                return
+            }
+            resetFocus(in: panelFocusScope)
+            try? await Task.sleep(for: .milliseconds(80))
+            focused = .work(id)
+            resetFocus(in: panelFocusScope)
+        }
     }
 
     #if DEBUG
@@ -751,7 +826,8 @@ struct TVAuthorPanel: View {
                 .accessibilityHint("加载完成后焦点会移动到当前作品")
                 .accessibilityIdentifier("doutv.author.current.loading")
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, TVDesign.pageSectionSpacing)
         } else if let errorMessage, works.isEmpty {
             VStack(spacing: 18) {
                 Image(systemName: "exclamationmark.triangle")
@@ -772,7 +848,8 @@ struct TVAuthorPanel: View {
                 )
                 .accessibilityIdentifier("doutv.author.retry")
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, TVDesign.pageSectionSpacing)
         } else if works.isEmpty {
             VStack(spacing: 20) {
                 ContentUnavailableView(
@@ -790,109 +867,63 @@ struct TVAuthorPanel: View {
                 )
                 .accessibilityIdentifier("doutv.author.retry")
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, TVDesign.pageSectionSpacing)
         } else {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVGrid(
-                        columns: columns,
-                        alignment: .leading,
-                        spacing: 18
-                    ) {
-                        ForEach(works) { work in
-                            Button {
-                                play(work)
-                            } label: {
-                                workCard(work)
-                            }
-                            .id(work.id)
-                            .buttonStyle(TVAuthorWorkButtonStyle())
-                            .focused($focused, equals: .work(work.id))
-                            .prefersDefaultFocus(
-                                work.id == preferredWorkID,
-                                in: panelFocusScope
-                            )
-                            .accessibilityLabel(
-                                "\(work.desc.isEmpty ? "作者作品" : work.desc)，" +
-                                "\(FeedFormatting.compactCount(work.stats.digg)) 个赞" +
-                                (isCurrentWork(work)
-                                    ? "，正在播放"
-                                    : (recentWorkID == work.id
-                                        ? "，刚刚看过"
-                                        : ""))
-                            )
-                            .accessibilityValue(
-                                isCurrentWork(work)
-                                    ? "正在播放"
-                                    : (recentWorkID == work.id
-                                        ? "刚刚看过"
-                                        : "")
-                            )
-                            .accessibilityIdentifier("doutv.author.work")
-                            .onAppear {
-                                if work.id == works.last?.id, hasMore, !loading {
-                                    Task { await load(reset: false) }
-                                }
-                            }
-                        }
+            LazyVGrid(
+                columns: columns,
+                alignment: .leading,
+                spacing: 18
+            ) {
+                ForEach(works) { work in
+                    Button {
+                        play(work)
+                    } label: {
+                        workCard(work)
                     }
-                    .padding(
-                        .horizontal,
-                        TVDesign.panelContentInset
-                            + TVDesign.focusClearance
+                    .id(work.id)
+                    .buttonStyle(TVAuthorWorkButtonStyle())
+                    .focused($focused, equals: .work(work.id))
+                    .prefersDefaultFocus(
+                        work.id == preferredWorkID,
+                        in: panelFocusScope
                     )
-                    .padding(.top, 7)
-                    .padding(.bottom, TVDesign.panelBottomInset)
-
-                    if loading {
-                        ProgressView()
-                            .controlSize(.large)
-                            .padding(.bottom, 24)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .id("author-works-\(recentWorkID ?? "initial")")
-                .scrollIndicators(.hidden)
-                .focusSection()
-                .onChange(of: activationToken, initial: true) { _, token in
-                    guard
-                        isPresented,
-                        handledActivationToken != token
-                    else {
-                        return
-                    }
-                    handledActivationToken = token
-                    contentMode = .works
-                    activationFocusTask?.cancel()
-                    activationFocusTask = Task { @MainActor in
-                        await focusCurrentPlaybackWork(
-                            reset: false,
-                            proxy: proxy,
-                            token: token
-                        )
-                    }
-                }
-                .onChange(of: recentWorkID) { _, id in
-                    guard
-                        let id,
-                        works.contains(where: { $0.id == id })
-                    else {
-                        return
-                    }
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        proxy.scrollTo(id, anchor: .center)
-                    }
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(360))
-                        guard routeAllowsAuthorPanelFocus else {
-                            return
+                    .accessibilityLabel(
+                        "\(work.desc.isEmpty ? "作者作品" : work.desc)，" +
+                        "\(FeedFormatting.compactCount(work.stats.digg)) 个赞" +
+                        (isCurrentWork(work)
+                            ? "，正在播放"
+                            : (recentWorkID == work.id
+                                ? "，刚刚看过"
+                                : ""))
+                    )
+                    .accessibilityValue(
+                        isCurrentWork(work)
+                            ? "正在播放"
+                            : (recentWorkID == work.id
+                                ? "刚刚看过"
+                                : "")
+                    )
+                    .accessibilityIdentifier("doutv.author.work")
+                    .onAppear {
+                        if work.id == works.last?.id, hasMore, !loading {
+                            Task { await load(reset: false) }
                         }
-                        resetFocus(in: panelFocusScope)
-                        try? await Task.sleep(for: .milliseconds(80))
-                        focused = .work(id)
-                        resetFocus(in: panelFocusScope)
                     }
                 }
+            }
+            .padding(
+                .horizontal,
+                TVDesign.panelContentInset
+                    + TVDesign.focusClearance
+            )
+            .padding(.top, 7)
+            .focusSection()
+
+            if loading {
+                ProgressView()
+                    .controlSize(.large)
+                    .padding(.bottom, TVDesign.panelBottomInset)
             }
         }
     }
@@ -1365,9 +1396,11 @@ struct TVAuthorPanel: View {
             if let currentID = model.current?.id,
                works.contains(where: { $0.id == currentID }) {
                 if let proxy {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        proxy.scrollTo(currentID, anchor: .center)
-                    }
+                    scroll(
+                        proxy,
+                        toPreferredWorkID: currentID,
+                        workAnchor: .center
+                    )
                     try? await Task.sleep(for: .milliseconds(320))
                 }
                 guard
@@ -1388,6 +1421,38 @@ struct TVAuthorPanel: View {
             try? await Task.sleep(for: .milliseconds(100))
         }
         await focusInitialWork(reset: false)
+    }
+
+    private func scroll(
+        _ proxy: ScrollViewProxy,
+        toPreferredWorkID workID: String,
+        workAnchor: UnitPoint
+    ) {
+        switch TVAuthorPanelScrollPolicy.destination(
+            currentWorkID: workID,
+            workIDs: works.map(\.id)
+        ) {
+        case .header:
+            scroll(proxy, to: AuthorScrollAnchor.header, anchor: .top)
+        case .work(let targetID):
+            scroll(proxy, to: targetID, anchor: workAnchor)
+        case nil:
+            scroll(proxy, to: workID, anchor: workAnchor)
+        }
+    }
+
+    private func scroll<ID: Hashable>(
+        _ proxy: ScrollViewProxy,
+        to id: ID,
+        anchor: UnitPoint
+    ) {
+        if reduceMotion {
+            proxy.scrollTo(id, anchor: anchor)
+        } else {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                proxy.scrollTo(id, anchor: anchor)
+            }
+        }
     }
 
     private func finishAuthorPlayback(

@@ -3291,3 +3291,73 @@ IP 属地：上海
   cover geometry, panel width, work-card ratio, inter-row spacing, profile bio
   layout, or focused-card scaling.
 
+## 2026-12-11 - v0.3.3 author panel linked scrolling and current-work focus
+
+### Task goal and completion state
+
+- Make the author cover/profile/statistics/bio/tabs scroll together with the
+  work grid, and verify that reopening an author panel from a deep author
+  playback queue scrolls to and focuses the currently playing work.
+- Complete. The focused tvOS UI case passed on the 1920×1080 tvOS 27.2
+  simulator and checked both the linked scroll and deep current-work focus.
+
+### Facts confirmed from the screen recording and UI hierarchy
+
+- The final viewport is 1920×1080 with a top-left coordinate origin and scale
+  factor 1.
+- The author panel frame is `x=1320, y=40, width=560, height=1000`.
+- When a third grid row receives focus, the scroll content moves upward as one
+  surface; the cover is no longer fixed to the panel top.
+- In the deep author-playback presentation, the scroll content origin is
+  `(1320, -249)` with size `560×1289`.
+- The author cover moves to `(1320, -249)` with height 187 pt, so the complete
+  profile header is above the visible panel.
+- The currently playing work receives focus with frame approximately
+  `x=1349.7, y=746.2, width=248.6, height=275.6`. Its bottom edge is below
+  1021 pt and remains inside the panel's 1040 pt bottom edge with more than
+  12 pt clearance.
+- The focused current item has accessibility value `正在播放`; the test must
+  query both its description and `正在播放` because fixture extra works may
+  repeat artwork descriptions.
+- The profile header is restored when focus moves back to the first row or the
+  `作品 / 相关` tabs.
+
+### OCR confirmed from a representative frame
+
+```text
+城市漫游
+抖音号 doutv_demo-ci...
+128万 获赞    128 关注    18.6万 粉丝
+记录城市、海岸与日常光影。
+IP 属地：上海
+作品    相关
+播放中
+```
+
+### Local media and verification artifacts
+
+- Initial author panel frame with the full profile header:
+  `/tmp/doutv-v033-author-scroll-failure.atsjDI/frame-8.5.png`
+- Linked-scroll frame showing the profile header moving upward:
+  `/tmp/doutv-v033-author-scroll-failure.atsjDI/frame-last.png`
+- Deep-current-focus diagnostic recording:
+  `/tmp/doutv-v033-current-focus.SmBBEH/4D13AAFA-7914-4D8C-9359-C5E4572A755E.mp4`
+- UI hierarchy proving the current work focus and cover scroll:
+  `/tmp/doutv-v033-current-focus.SmBBEH/64D65CC1-BC35-4725-AAE9-90982287A247.txt`
+- Final passing result bundle:
+  `/Users/songlintao/Library/Developer/Xcode/DerivedData/DouTV-favlvbdxsfshakgrulnaaxqwonil/Logs/Test/Test-DouTV-2026.12.11_18-17-35-+0800.xcresult`
+
+### Decisions, uncertainty, and follow-up
+
+- The author page uses one vertical `ScrollView`; it does not synchronize two
+  independent scroll offsets.
+- The first work row preserves the profile header anchor. Deeper rows scroll
+  the profile away, and the current playing work is then centered.
+- Native directional focus scrolls `LazyVGrid` rows inside the single
+  ScrollView. Programmatic deep-current restoration still scrolls the target
+  anchor first and assigns focus after layout.
+- Physical Siri Remote feel remains a user acceptance item; this pass used the
+  tvOS simulator remote and XCUITest focus state.
+- The historical replicated-app reference image path recorded above was
+  removed from the repository during v0.3.3 cleanup.
+

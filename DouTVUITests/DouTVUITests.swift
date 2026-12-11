@@ -3531,6 +3531,131 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    func testAuthorPanelScrollsProfileAndFocusesCurrentWork() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_OPEN_AUTHOR"] = "1"
+        app.launchEnvironment["DOUTV_UI_AUTHOR_LONG_WORKS"] = "1"
+        app.launch()
+
+        let authorPage = app.descendants(matching: .any)[
+            "doutv.author.page.frame"
+        ]
+        let profileCover = app.descendants(matching: .any)[
+            "doutv.author.cover"
+        ]
+        let works = app.buttons.matching(identifier: "doutv.author.work")
+        XCTAssertTrue(authorPage.waitForExistence(timeout: 8))
+        XCTAssertTrue(profileCover.waitForExistence(timeout: 5))
+        XCTAssertTrue(works.firstMatch.waitForExistence(timeout: 5))
+        let debugFocus = app.descendants(matching: .any)[
+            "doutv.author.focus.state"
+        ]
+        let initialCurrentWork = works.matching(
+            NSPredicate(format: "label CONTAINS %@", "正在播放")
+        ).firstMatch
+        XCTAssertTrue(initialCurrentWork.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            waitUntilFocused(initialCurrentWork, timeout: 5),
+            "works=\(works.count), focus=\(debugFocus.value as? String ?? "nil")"
+        )
+        XCTAssertEqual(
+            profileCover.frame.minY,
+            authorPage.frame.minY,
+            accuracy: 2
+        )
+
+        press(.down)
+        pause(0.6)
+        press(.down)
+        pause(0.6)
+
+        let focusedWork = works.element(boundBy: 4)
+        XCTAssertTrue(focusedWork.waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            waitUntilFocused(focusedWork, timeout: 4),
+            "focus=\(debugFocus.value as? String ?? "nil"), works=\(works.count)"
+        )
+        XCTAssertLessThan(
+            profileCover.frame.maxY,
+            authorPage.frame.minY,
+            "The profile header must scroll out with the work grid"
+        )
+        XCTAssertGreaterThanOrEqual(
+            focusedWork.frame.minY,
+            authorPage.frame.minY + 12
+        )
+        XCTAssertLessThanOrEqual(
+            focusedWork.frame.maxY,
+            authorPage.frame.maxY - 12
+        )
+
+        let selectedWorkDescription =
+            focusedWork.label.components(separatedBy: "，").first ?? ""
+        XCTAssertFalse(selectedWorkDescription.isEmpty)
+        press(.select)
+        pause(0.8)
+
+        let authorPlayer = app.descendants(matching: .any)[
+            "doutv.author.player"
+        ]
+        XCTAssertTrue(authorPlayer.waitForExistence(timeout: 5))
+        let playback = authorPlayer.buttons["doutv.playback"].firstMatch
+        XCTAssertTrue(playback.waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            waitUntilValueContains(
+                playback,
+                selectedWorkDescription,
+                timeout: 5
+            )
+        )
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+
+        press(.left)
+        pause(0.8)
+
+        let playerAuthorPage = authorPlayer.descendants(matching: .any)[
+            "doutv.author.page.frame"
+        ]
+        let playerCover = authorPlayer.descendants(matching: .any)[
+            "doutv.author.cover"
+        ]
+        let currentWork = authorPlayer.buttons.matching(
+            NSPredicate(
+                format: "identifier == %@ AND label CONTAINS %@ AND label CONTAINS %@",
+                "doutv.author.work",
+                selectedWorkDescription,
+                "正在播放"
+            )
+        ).firstMatch
+        XCTAssertTrue(playerAuthorPage.waitForExistence(timeout: 5))
+        XCTAssertTrue(playerCover.exists)
+        XCTAssertTrue(currentWork.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilFocused(currentWork, timeout: 5))
+        XCTAssertTrue(currentWork.label.contains("正在播放"))
+        XCTAssertGreaterThanOrEqual(
+            currentWork.frame.minY,
+            playerAuthorPage.frame.minY + 12
+        )
+        XCTAssertLessThanOrEqual(
+            currentWork.frame.maxY,
+            playerAuthorPage.frame.maxY - 12
+        )
+        XCTAssertLessThan(
+            playerCover.frame.maxY,
+            playerAuthorPage.frame.minY,
+            "A deep current work must scroll the profile header away"
+        )
+
+        press(.menu)
+        pause()
+        XCTAssertTrue(
+            playerAuthorPage.waitForNonExistence(timeout: 3)
+        )
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+    }
+
+    @MainActor
     func testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage() {
         app.terminate()
         app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"

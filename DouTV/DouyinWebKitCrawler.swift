@@ -70,7 +70,7 @@ final class DouyinWebKitCrawler {
             arguments: [
                 "secUid": secUid,
                 "cursor": cursor,
-                "dtrait": DYDtrait.session
+                "dtrait": DouTVDeviceTrait.session
             ]
         )
         let page = try JSONDecoder().decode(FeedPage.self, from: data)

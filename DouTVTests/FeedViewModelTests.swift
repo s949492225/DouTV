@@ -439,7 +439,7 @@ final class FeedViewModelTests: XCTestCase {
                     "offset": "0",
                     "maxTime": "0",
                     "minTime": "0",
-                    "dtrait": DYDtrait.session
+                    "dtrait": DouTVDeviceTrait.session
                 ],
                 reuseCurrentPage: true
             )
@@ -1388,7 +1388,7 @@ final class FeedViewModelTests: XCTestCase {
                             "offset": "0",
                             "maxTime": "0",
                             "minTime": "0",
-                            "dtrait": DYDtrait.session
+                            "dtrait": DouTVDeviceTrait.session
                         ]
                     )
                 }
@@ -2709,7 +2709,7 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     func testSM3MatchesPublishedVector() {
-        let digest = DYSm3.hash(Array("abc".utf8))
+        let digest = DouTVSM3.hash(Array("abc".utf8))
             .map { String(format: "%02x", $0) }
             .joined()
 
