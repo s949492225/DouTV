@@ -10,8 +10,24 @@ struct TVQueuePlaybackPage: View {
     let onClose: () -> Void
 
     var body: some View {
-        let context = model.queuePlaybackContext
-        TVFeedPage(
+        playbackPage(for: model.queuePlaybackContext)
+    }
+
+    private func playbackPage(
+        for context: QueuePlaybackContext?
+    ) -> some View {
+        let accessibilityTitle =
+            "\(context?.source.title ?? "作品")播放"
+        let accessibilityIdentifier =
+            "\(context?.source.accessibilityPrefix ?? "doutv.queue").player"
+        let playbackID = [
+            "queue-playback",
+            context?.source.routeID ?? "none",
+            context?.sourceItemID ?? "none",
+            context?.routeToken.instanceID.uuidString ?? "none"
+        ].joined(separator: "-")
+
+        return TVFeedPage(
             model: model,
             presentationMode: .queuePlayback,
             preferredFocusNamespace: focusScope,
@@ -27,23 +43,9 @@ struct TVQueuePlaybackPage: View {
         .ignoresSafeArea(.container, edges: .horizontal)
         .focusScope(focusScope)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(
-            "\(context?.source.title ?? "作品")播放"
-        )
-        .accessibilityIdentifier(
-            "\(context?.source.accessibilityPrefix ?? "doutv.queue").player"
-        )
-        .id(
-            "queue-playback-"
-                + (context?.source.routeID ?? "none")
-                + "-"
-                + (context?.sourceItemID ?? "none")
-                + "-"
-                + (
-                    context?.routeToken.instanceID.uuidString
-                        ?? "none"
-                )
-        )
+        .accessibilityLabel(accessibilityTitle)
+        .accessibilityIdentifier(accessibilityIdentifier)
+        .id(playbackID)
         #if DEBUG
         .overlay(alignment: .bottomLeading) {
             Color.clear
