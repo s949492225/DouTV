@@ -3555,3 +3555,74 @@ ellipsis as source text.
   behavioral pass; earlier absolute image paths above remain the visual source
   of record.
 
+## 2026-12-12 - v0.3.6 detached author playback and card UI audit
+
+### Task goal and completion state
+
+- Replace the shared-model author player with a separate full-screen view and
+  a separate `FeedViewModel`. Seed the new model from the source author panel so
+  it does not reload works or profile data.
+- Preserve the same `TVAuthorPanel` instance across close/reopen, keep focus and
+  scroll position stable, restore complete “播放中”/“刚刚看过” badges, and keep
+  the default author viewport to two complete work rows.
+- Implementation and focused verification are complete in the isolated
+  `v0.3.6` worktree. The main shared worktree currently has unrelated,
+  in-progress root-routing changes and does not compile as a whole; those
+  user-owned changes were not overwritten.
+
+### Confirmed UI facts from screenshots
+
+- Native screenshots are 1920×1080 with top-left coordinate origin.
+- The focused work card keeps its cover, gradient, rounded clip, white outline,
+  scale, and shadow. The persistent-panel implementation did not distort or
+  replace card visuals.
+- The current-work badge now renders the complete text `播放中`; the recent-work
+  badge renders the complete text `刚刚看过`. They are conditionally rendered
+  instead of reserving space for an invisible sibling label.
+- The author work grid uses 20 pt column spacing and 24 pt row spacing. The
+  status-badge overlay uses the same grid tokens.
+- At the default author-panel position, exactly two complete work rows are
+  visible and the third row is below the panel's bottom safe boundary.
+- After selecting a new work in secondary author playback, the old work shows
+  `刚刚看过` and the selected work shows `播放中`; both badges remain complete
+  with the focused card's outline.
+
+### Verified tool paths
+
+- Two-row fixture with complete `播放中` badge:
+  `/Users/songlintao/.codex/worktrees/v0.3.6/DouTV/.build/v036-spacing-visual/B1B4E3FC-0721-47A2-887E-53C812B141F4.png`
+- Current/recent badges after secondary selection:
+  `/Users/songlintao/.codex/worktrees/v0.3.6/DouTV/.build/v036-secondary-recent-visual/B1277677-1B0E-4330-9BDB-ADBFDB9E8BA0.png`
+- Real-network author return:
+  `/Users/songlintao/.codex/worktrees/v0.3.6/DouTV/.build/v036-real-visual/A08881E4-848D-463B-BF05-FE1119E5EDF1.png`
+
+### Verification results
+
+- `testAuthorPanelUsesWorkGridAndMenuReturnsToVideo` passed: card geometry,
+  two-row default viewport, 20/24 pt spacing relationship, full current badge,
+  focus outline, and Menu return.
+- `testSecondaryAuthorPanelCloseReopenPreservesFocusedWorkPosition` passed:
+  panel instance ID is unchanged across close/reopen; focus label and frame are
+  preserved.
+- `testSecondaryAuthorSelectionKeepsHomePanelFocusAndPosition` passed:
+  secondary selection updates only the detached model; source panel instance,
+  video, focus, queue, and card frame remain unchanged.
+- `testDetachedAuthorPlaybackOwnsIndependentStateAndSeed` passed: source
+  `current`, sequence, and playback controller stay unchanged; the detached
+  model receives the existing work queue, cursor, profile, and zero load count.
+- Real-network author journey passed in 70.094 seconds with real works,
+  secondary work switching, panel close/reopen, and source-panel return.
+
+### Decisions and remaining uncertainty
+
+- The detached model shares the client and login coordinator but owns its own
+  sequence, playback controller, author UI state, likes/collects, and focus
+  route. Exit discards the detached model without merging its state.
+- The author panel remains mounted after first presentation. Hidden state uses
+  zero opacity, disabled hit testing, and cleared accessibility identifiers so
+  XCUI no longer sees a closed panel while the SwiftUI instance remains alive.
+- Asynchronous panel tasks read `cache.isPresented`, not the value-type view's
+  captured `isPresented`, preventing stale-false guards after instance reuse.
+- Physical Apple TV verification remains unavailable; all visual/behavioral
+  evidence is from the tvOS 27.2 simulator.
+
