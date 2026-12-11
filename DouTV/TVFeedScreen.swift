@@ -54,13 +54,10 @@ struct TVFeedScreen: View {
     @State private var activeHoldDirection: FeedDirection?
     @State private var holdSpeed = HoldSeekSpeed()
     @State private var holdCycleTask: Task<Void, Never>?
-    @State private var horizontalTapTask: Task<Void, Never>?
-    @State private var pendingHorizontalDirection: FeedDirection?
-    @State private var pendingHorizontalTapCount = 0
-    @State private var lastQueuedHorizontalAt: TimeInterval = 0
+    @State private var lastImmediateSeekAt: TimeInterval = 0
+    @State private var lastImmediateSeekDirection: FeedDirection?
     @State private var progressTouchActive = false
     @State private var progressPanStartTime: Double?
-    @State private var progressPanPreviewTime: Double?
     @State private var progressTrackWidth: CGFloat = 0
     @State private var navigationReopenBlockedUntil: TimeInterval = 0
     @State private var feedFocusRequestGeneration = 0
@@ -559,6 +556,7 @@ struct TVFeedScreen: View {
         }
         .onChange(of: navigationVisible) { wasVisible, isVisible in
             guard wasVisible, !isVisible else { return }
+            cancelScrubInteraction()
             model.hidePlayerProgress()
             requestFeedFocus(preferProgressWhenVisible: false)
         }
@@ -574,6 +572,19 @@ struct TVFeedScreen: View {
         .onChange(of: model.progressAutoHideRequest) { _, _ in
             autoHideProgress()
         }
+        .onChange(of: playback.transportPhase) { _, phase in
+            guard phase == .focused || phase == .hidden else { return }
+            guard
+                activeHoldDirection == nil,
+                !progressTouchActive
+            else {
+                return
+            }
+            model.playerProgressInteractionDidEnd()
+            if model.progressVisible {
+                model.playerProgressUserInteracted()
+            }
+        }
         .onChange(of: playback.isBuffering, initial: true) { _, buffering in
             scheduleBufferingIndicator(buffering)
         }
@@ -588,9 +599,11 @@ struct TVFeedScreen: View {
         .onDisappear {
             bufferingIndicatorTask?.cancel()
             playbackFeedbackTask?.cancel()
-            horizontalTapTask?.cancel()
+            holdCycleTask?.cancel()
             progressFocusTask?.cancel()
             progressHintTask?.cancel()
+            seekFeedbackTask?.cancel()
+            cancelScrubInteraction()
         }
     }
 
@@ -613,7 +626,11 @@ struct TVFeedScreen: View {
             }
             prefetchAuthorPanelData(for: item)
         }
-        .onChange(of: model.current?.id) { _, _ in
+        .onChange(of: model.current?.id) { oldID, newID in
+            if oldID != newID {
+                cancelScrubInteraction()
+                model.hidePlayerProgress()
+            }
             guard
                 !showAuthor,
                 !showMore,
@@ -683,6 +700,7 @@ struct TVFeedScreen: View {
         feedPresentationLifecycle
         .onChange(of: showComments) { _, shown in
             if shown {
+                cancelScrubInteraction()
                 model.hidePlayerProgress()
                 focused = .playback
             } else {
@@ -691,6 +709,7 @@ struct TVFeedScreen: View {
         }
         .onChange(of: showAuthor) { _, shown in
             if shown {
+                cancelScrubInteraction()
                 model.hidePlayerProgress()
                 focused = .playback
             } else {
@@ -702,6 +721,7 @@ struct TVFeedScreen: View {
         }
         .onChange(of: showMore) { _, shown in
             if shown {
+                cancelScrubInteraction()
                 model.hidePlayerProgress()
                 focused = .playback
             } else {
@@ -786,9 +806,15 @@ struct TVFeedScreen: View {
 
             if model.progressVisible {
                 progressChrome(item)
-                    .transition(.opacity)
+                    .transition(
+                        .opacity.combined(with: .scale(scale: 0.985))
+                    )
             }
         }
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.18),
+            value: model.progressVisible
+        )
     }
 
     private var playbackFocusSurface: some View {
@@ -999,11 +1025,26 @@ struct TVFeedScreen: View {
         let total = playbackDuration.isFinite && playbackDuration > 0
             ? playbackDuration
             : item.duration
-        let displayedTime = progressPanPreviewTime ?? model.playback.currentTime
+        let displayedTime = model.playback.displayTime
         let progress = total > 0
             ? min(max(displayedTime / total, 0), 1)
             : model.progress
+        let bufferedProgress = total > 0
+            ? min(
+                max(
+                    max(model.playback.bufferedTime, displayedTime) / total,
+                    progress
+                ),
+                1
+            )
+            : progress
         let isProgressFocused = focused == .progress
+        let transportPhase = model.playback.transportPhase
+        let isSeeking = transportPhase == .seeking
+            || transportPhase == .settling
+        let statusText = isSeeking
+            ? "定位中"
+            : (model.isPlaying ? "播放中" : "已暂停")
         return VStack(spacing: 0) {
             Spacer(minLength: 0)
 
@@ -1033,32 +1074,38 @@ struct TVFeedScreen: View {
                     Button(action: {}) {
                         ZStack(alignment: .leading) {
                             Capsule()
-                                .fill(
-                                    Color.white.opacity(
-                                        isProgressFocused ? 0.32 : 0.24
-                                    )
-                                )
+                                .fill(TVProgressChromeStyle.trackBackground)
                                 .frame(width: trackWidth, height: trackHeight)
                             Capsule()
-                                .fill(Color.blue)
+                                .fill(TVProgressChromeStyle.buffered)
+                                .frame(
+                                    width: trackWidth * bufferedProgress,
+                                    height: trackHeight
+                                )
+                            Capsule()
+                                .fill(TVProgressChromeStyle.elapsed)
                                 .frame(
                                     width: trackWidth * progress,
                                     height: trackHeight
                                 )
-                            if isProgressFocused {
-                                Circle()
-                                    .fill(Color.blue)
-                                    .frame(
-                                        width: TVProgressChromeMetrics.thumbSize,
-                                        height: TVProgressChromeMetrics.thumbSize
-                                    )
-                                    .offset(x: thumbLeading)
-                                    .shadow(
-                                        color: .black.opacity(0.4),
-                                        radius: 6,
-                                        y: 2
-                                    )
-                            }
+                            Circle()
+                                .fill(TVProgressChromeStyle.thumb)
+                                .frame(
+                                    width: TVProgressChromeMetrics.thumbSize,
+                                    height: TVProgressChromeMetrics.thumbSize
+                                )
+                                .offset(x: thumbLeading)
+                                .shadow(
+                                    color: .black.opacity(0.48),
+                                    radius: 7,
+                                    y: 2
+                                )
+                                .shadow(
+                                    color: isProgressFocused
+                                        ? .white.opacity(0.34)
+                                        : .clear,
+                                    radius: 8
+                                )
                         }
                         .frame(
                             width: trackWidth,
@@ -1087,21 +1134,30 @@ struct TVFeedScreen: View {
                     .accessibilityLabel("播放进度 \(Int(progress * 100))%")
                     .accessibilityValue(
                         "\(FeedFormatting.duration(displayedTime))，" +
-                        "\(model.isPlaying ? "播放中" : "已暂停")"
+                        statusText
                     )
-                    .accessibilityHint("左右快退快进，触摸面拖动预览时间并在松手后定位，上下切换到右侧操作按钮")
+                    .accessibilityHint(
+                        "左右立即快退或快进，长按连续加速定位；" +
+                        "触摸面横向拖动并松手定位。上下键保持在进度条"
+                    )
                     .accessibilityIdentifier("doutv.progress")
                 }
+                .padding(
+                    .horizontal,
+                    TVProgressChromeMetrics.trackContainerHorizontalInset
+                )
                 .frame(height: TVProgressChromeMetrics.frameHeight)
 
                 HStack(spacing: 12) {
                     Image(
-                        systemName: model.playback.playbackError != nil
+                        systemName: isSeeking
+                            ? "arrow.left.arrow.right"
+                            : (model.playback.playbackError != nil
                             ? "exclamationmark.triangle.fill"
-                            : (model.isPlaying ? "pause.fill" : "play.fill")
+                            : (model.isPlaying ? "pause.fill" : "play.fill"))
                     )
-                    .font(.system(size: 25, weight: .bold))
-                    Text(model.isPlaying ? "播放中" : "已暂停")
+                    .font(.system(size: 23, weight: .semibold))
+                    Text(statusText)
                         .font(
                             .system(
                                 size: TVDesign.secondarySize,
@@ -1113,17 +1169,22 @@ struct TVFeedScreen: View {
                         .accessibilityIdentifier("doutv.progress.current-time")
                     Spacer()
                     Text(FeedFormatting.duration(total))
+                        .monospacedDigit()
                 }
                 .font(.system(size: TVDesign.secondarySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
+                .monospacedDigit()
+                .padding(
+                    .horizontal,
+                    TVProgressChromeMetrics.statusHorizontalInset
+                )
             }
-            .padding(.horizontal, TVDesign.videoOverlayInset)
             .padding(.bottom, TVProgressChromeMetrics.bottomPadding)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(alignment: .bottom) {
             LinearGradient(
-                colors: [.clear, .black.opacity(0.44)],
+                colors: [.clear, .black.opacity(0.58)],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -1312,7 +1373,11 @@ struct TVFeedScreen: View {
 
     private func seekFeedbackView(_ text: String) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: text.hasPrefix("快退") ? "gobackward.10" : "goforward.10")
+            Image(
+                systemName: text.hasPrefix("快退")
+                    ? "gobackward"
+                    : (text.hasPrefix("快进") ? "goforward" : "arrow.left.and.right")
+            )
                 .font(.system(size: 42, weight: .semibold))
             Text(text)
                 .font(.system(size: 25, weight: .semibold))
@@ -1444,9 +1509,9 @@ struct TVFeedScreen: View {
 
     private var playbackAccessibilityHint: String {
         if presentationMode == .authorPlayback {
-            return "上下只切换该作者的作品，左右移动到右侧操作按钮；按选择键打开进度条，进度条上左右快退快进，菜单键先返回视频，再次按下返回作者详情"
+            return "上下只切换该作者的作品，左右移动到右侧操作按钮；按选择键打开进度条。进度条左右立即定位、长按连续加速，上下键保持在进度条。菜单键先返回视频，再次按下返回作者详情"
         }
-        return "上下切换视频，右键进入右侧操作按钮；按选择键打开进度条，进度条上左右快退快进、上下切换到右侧操作按钮，点按播放暂停键切换播放，快速双击刷新当前视频流，菜单键打开导航"
+        return "上下切换视频，右键进入右侧操作按钮；按选择键打开进度条。进度条左右立即定位、长按连续加速，上下键保持在进度条。点按播放暂停键切换播放，快速双击刷新当前视频流，菜单键先返回视频"
     }
 
     private func restorePlaybackFocus() {
@@ -1645,12 +1710,9 @@ struct TVFeedScreen: View {
     }
 
     private func returnToVideo(showHint: Bool) {
-        cancelPendingHorizontalTap()
         progressFocusTask?.cancel()
         progressFocusTask = nil
-        if activeHoldDirection != nil {
-            endHorizontalHold()
-        }
+        cancelScrubInteraction()
         model.hidePlayerProgress()
         focused = .playback
         if showHint {
@@ -1663,23 +1725,6 @@ struct TVFeedScreen: View {
         returnToVideo(showHint: true)
     }
 
-    private func focusEventually(_ target: TVFocusTarget) {
-        DispatchQueue.main.async {
-            guard
-                !sidePanelVisible,
-                !showLogin,
-                !navigationVisible,
-                model.playback.playbackError == nil
-            else {
-                return
-            }
-            if isActionRailTarget(target) {
-                lastActionRailTarget = target
-            }
-            focused = target
-        }
-    }
-
     private func autoHideProgress() {
         guard
             model.progressVisible,
@@ -1687,13 +1732,14 @@ struct TVFeedScreen: View {
             focused == .progress || focused == .playback,
             !progressTouchActive,
             activeHoldDirection == nil,
+            !model.playback.isTransportBusy,
             !sidePanelVisible,
             !showLogin,
             !navigationVisible
         else {
             return
         }
-        cancelPendingHorizontalTap()
+        cancelScrubInteraction()
         progressFocusTask?.cancel()
         progressFocusTask = nil
         focused = .playback
@@ -1738,13 +1784,13 @@ struct TVFeedScreen: View {
         switch direction {
         case .left:
             focused = .progress
-            queueHorizontalTap(direction: .previous)
+            seekImmediately(.previous)
         case .right:
             focused = .progress
-            queueHorizontalTap(direction: .next)
-        case .up:
-            focusActionRailFromProgress(.more)
-        case .down:
+            seekImmediately(.next)
+        case .up, .down:
+            // Explicit product exception: the timeline consumes vertical
+            // presses so it cannot page the video or route into the rail.
             focused = .progress
         @unknown default:
             break
@@ -1754,18 +1800,17 @@ struct TVFeedScreen: View {
     private func handleProgressPanBegan() {
         guard model.progressVisible, focused == .progress else { return }
         // Match QvPlayer's web transport: dragging previews the value and
-        // commits one absolute seek only after the gesture ends.
+        // commits one absolute seek only after the gesture ends. Preview
+        // seeks are coalesced by PlaybackController.
         progressTouchActive = true
-        progressPanStartTime = model.playback.currentTime
-        progressPanPreviewTime = model.playback.currentTime
-        cancelPendingHorizontalTap()
+        progressPanStartTime = model.playback.displayTime
+        holdCycleTask?.cancel()
+        activeHoldDirection = nil
         seekFeedbackTask?.cancel()
         seekFeedbackTask = nil
-        seekFeedback = nil
-        if activeHoldDirection != nil {
-            endHorizontalHold()
-        }
+        seekFeedback = "拖动定位"
         model.playerProgressInteractionDidBegin()
+        model.beginInteractiveProgressScrub()
     }
 
     private func handleProgressPanChanged(_ translation: CGFloat) {
@@ -1788,44 +1833,39 @@ struct TVFeedScreen: View {
             startTime: progressPanStartTime,
             horizontalTranslation: Double(translation),
             trackWidth: Double(progressTrackWidth),
-            duration: duration,
-            sensitivity: PlaybackScrubber.tvOSDragSensitivity
+            duration: duration
         )
-        progressPanPreviewTime = targetTime
+        model.playback.updateInteractiveScrub(to: targetTime)
+        model.previewProgressSeek(to: targetTime)
         focused = .progress
-        model.playerProgressUserInteracted()
+        let prefix = targetTime < progressPanStartTime
+            ? "快退"
+            : "快进"
+        seekFeedback = "\(prefix) · \(FeedFormatting.duration(targetTime))"
     }
 
     private func handleProgressPanEnded(commit: Bool) {
         guard progressTouchActive else { return }
-        let targetTime = progressPanPreviewTime
+        let targetTime = model.playback.displayTime
         let startTime = progressPanStartTime
         progressTouchActive = false
         progressPanStartTime = nil
-        progressPanPreviewTime = nil
         focused = .progress
-        model.playerProgressInteractionDidEnd()
         guard
             commit,
-            let targetTime,
             let startTime,
             PlaybackScrubber.shouldCommit(
                 startTime: startTime,
                 targetTime: targetTime
             )
         else {
+            model.cancelInteractiveProgressScrub()
+            model.playerProgressInteractionDidEnd()
+            scheduleSeekFeedbackClear(after: 0.25)
             return
         }
-        model.playback.seek(to: targetTime)
-    }
-
-    private func focusActionRailFromProgress(_ target: TVFocusTarget) {
-        guard isActionRailTarget(target) else { return }
-        lastActionRailTarget = target
-        cancelPendingHorizontalTap()
-        focused = target
-        model.hidePlayerProgress()
-        focusEventually(target)
+        model.commitInteractiveProgressScrub(to: targetTime)
+        scheduleSeekFeedbackClear(after: 0.75)
     }
 
     private func handleMenuExit() {
@@ -2006,6 +2046,21 @@ struct TVFeedScreen: View {
         withAnimation(.easeInOut(duration: 0.22)) {
             showMore = false
         }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(280))
+            guard
+                !showMore,
+                !showComments,
+                !showAuthor,
+                !showLogin,
+                !navigationVisible
+            else {
+                return
+            }
+            model.hidePlayerProgress()
+            focused = .playback
+            resetFocus(in: preferredFocusNamespace)
+        }
     }
 
     private func handleDirectionalPressBegan(_ type: UIPress.PressType) {
@@ -2018,9 +2073,9 @@ struct TVFeedScreen: View {
         }
         switch type {
         case .leftArrow:
-            queueHorizontalTap(direction: .previous)
+            seekImmediately(.previous)
         case .rightArrow:
-            queueHorizontalTap(direction: .next)
+            seekImmediately(.next)
         default:
             break
         }
@@ -2131,40 +2186,63 @@ struct TVFeedScreen: View {
     private func beginHorizontalHold(_ direction: FeedDirection) {
         guard model.progressVisible, focused == .progress else { return }
         focused = .progress
-        cancelPendingHorizontalTap()
         activeHoldDirection = direction
         holdSpeed = HoldSeekSpeed()
         model.playerProgressInteractionDidBegin()
-        model.beginSeekHold(direction, speed: holdSpeed.value)
-        showHoldFeedback(direction: direction, speed: holdSpeed.value)
+        model.beginInteractiveProgressScrub()
+        advanceHoldScrub(direction: direction)
         holdCycleTask?.cancel()
         holdCycleTask = Task { @MainActor in
+            var tick = 0
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(650))
+                try? await Task.sleep(for: .milliseconds(160))
                 guard !Task.isCancelled, activeHoldDirection == direction else { return }
-                holdSpeed.advance()
-                model.beginSeekHold(direction, speed: holdSpeed.value)
-                showHoldFeedback(direction: direction, speed: holdSpeed.value)
+                tick += 1
+                if tick.isMultiple(of: 5) {
+                    holdSpeed.advance()
+                }
+                advanceHoldScrub(direction: direction)
             }
         }
     }
 
+    private func advanceHoldScrub(direction: FeedDirection) {
+        guard activeHoldDirection == direction, model.progressVisible else {
+            return
+        }
+        let increment = max(
+            model.progressSeekStep
+                * Double(holdSpeed.value)
+                * TVProgressSeekTiming.holdIncrementScale,
+            0.25
+        )
+        let delta = direction == .next ? increment : -increment
+        let duration = model.playback.duration
+        let upperBound = duration.isFinite && duration > 0
+            ? duration
+            : .greatestFiniteMagnitude
+        let target = min(
+            max(model.playback.displayTime + delta, 0),
+            upperBound
+        )
+        model.playback.updateInteractiveScrub(to: target)
+        model.previewProgressSeek(to: target)
+        showHoldFeedback(
+            direction: direction,
+            speed: holdSpeed.value,
+            target: target
+        )
+    }
+
     private func endHorizontalHold() {
         guard activeHoldDirection != nil else { return }
+        let target = model.playback.displayTime
         holdCycleTask?.cancel()
         holdCycleTask = nil
         activeHoldDirection = nil
-        model.endSeekHold()
         focused = .progress
-        model.playerProgressInteractionDidEnd()
-        seekFeedbackTask?.cancel()
-        seekFeedbackTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeIn(duration: 0.14)) {
-                seekFeedback = nil
-            }
-        }
+        model.commitInteractiveProgressScrub(to: target)
+        scheduleSeekFeedbackClear(after: 1.8)
     }
 
     private func handlePlaybackSurfaceMove(
@@ -2198,68 +2276,92 @@ struct TVFeedScreen: View {
         }
     }
 
-    private func queueHorizontalTap(direction: FeedDirection) {
+    private func seekImmediately(_ direction: FeedDirection) {
         guard model.progressVisible, focused == .progress else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if pendingHorizontalDirection == direction,
-           now - lastQueuedHorizontalAt < 0.08 {
+        if lastImmediateSeekDirection == direction,
+           now - lastImmediateSeekAt < 0.06 {
             return
         }
-        lastQueuedHorizontalAt = now
-        if pendingHorizontalDirection == direction {
-            pendingHorizontalTapCount = min(pendingHorizontalTapCount + 1, 8)
-        } else {
-            pendingHorizontalDirection = direction
-            pendingHorizontalTapCount = 1
-        }
-        model.playerProgressUserInteracted()
-        horizontalTapTask?.cancel()
-        horizontalTapTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(310))
-            guard
-                !Task.isCancelled,
-                activeHoldDirection == nil,
-                !progressTouchActive,
-                model.playback.playbackError == nil
-            else {
-                return
-            }
-            guard
-                focused == .progress,
-                model.progressVisible
-            else {
-                cancelPendingHorizontalTap()
-                return
-            }
-            let steps = max(pendingHorizontalTapCount, 1)
-            let interval = direction == .next
-                ? ShortsRemoteRouter.seekInterval
-                : -ShortsRemoteRouter.seekInterval
-            pendingHorizontalDirection = nil
-            pendingHorizontalTapCount = 0
-            horizontalTapTask = nil
-            seek(by: interval * Double(steps))
-        }
+        lastImmediateSeekAt = now
+        lastImmediateSeekDirection = direction
+
+        let step = model.progressSeekStep
+        let delta = direction == .next ? step : -step
+        let duration = model.playback.duration
+        let upperBound = duration.isFinite && duration > 0
+            ? duration
+            : .greatestFiniteMagnitude
+        let target = min(
+            max(model.playback.displayTime + delta, 0),
+            upperBound
+        )
+        model.playerProgressInteractionDidBegin()
+        model.seek(by: delta)
+        focused = .progress
+        showStepFeedback(
+            direction: direction,
+            step: abs(delta),
+            target: target
+        )
+        scheduleSeekFeedbackClear(after: 2.2)
     }
 
-    private func cancelPendingHorizontalTap() {
-        horizontalTapTask?.cancel()
-        horizontalTapTask = nil
-        pendingHorizontalDirection = nil
-        pendingHorizontalTapCount = 0
-        lastQueuedHorizontalAt = 0
-    }
-
-    private func showHoldFeedback(direction: FeedDirection, speed: Float) {
+    private func showStepFeedback(
+        direction: FeedDirection,
+        step: TimeInterval,
+        target: TimeInterval
+    ) {
         let prefix = direction == .next ? "快进" : "快退"
         withAnimation(.easeOut(duration: 0.1)) {
-            seekFeedback = "\(Int(speed))× \(prefix)"
+            seekFeedback =
+                "\(prefix) \(Int(step.rounded())) 秒 · " +
+                FeedFormatting.duration(target)
         }
+    }
+
+    private func showHoldFeedback(
+        direction: FeedDirection,
+        speed: Float,
+        target: TimeInterval
+    ) {
+        let prefix = direction == .next ? "快进" : "快退"
+        seekFeedback =
+            "\(prefix) \(Int(speed))× · " +
+            FeedFormatting.duration(target)
+    }
+
+    private func scheduleSeekFeedbackClear(after seconds: Double) {
+        seekFeedbackTask?.cancel()
+        seekFeedbackTask = Task { @MainActor in
+            let milliseconds = Int(seconds * 1_000)
+            try? await Task.sleep(for: .milliseconds(milliseconds))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.14)) {
+                seekFeedback = nil
+            }
+        }
+    }
+
+    private func cancelScrubInteraction() {
+        holdCycleTask?.cancel()
+        holdCycleTask = nil
+        activeHoldDirection = nil
+        progressTouchActive = false
+        progressPanStartTime = nil
+        lastImmediateSeekDirection = nil
+        lastImmediateSeekAt = 0
+        model.cancelInteractiveProgressScrub()
+        seekFeedbackTask?.cancel()
+        seekFeedbackTask = nil
+        seekFeedback = nil
     }
 
     private func advanceShort(_ direction: FeedDirection) {
         guard !pagingLocked else { return }
         pagingLocked = true
+        cancelScrubInteraction()
+        model.hidePlayerProgress()
         model.advance(direction)
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(120))
@@ -2268,41 +2370,35 @@ struct TVFeedScreen: View {
         }
     }
 
-    private func seek(by seconds: Double) {
-        guard seconds != 0 else { return }
-        model.seek(by: seconds)
-        model.playerProgressUserInteracted()
-        focused = .progress
-        let prefix = seconds < 0 ? "快退" : "快进"
-        let time = FeedFormatting.duration(model.playback.currentTime)
-        withAnimation(.easeOut(duration: 0.12)) {
-            seekFeedback = "\(prefix) \(Int(abs(seconds))) 秒 · \(time)"
-        }
-        seekFeedbackTask?.cancel()
-        seekFeedbackTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(1_400))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeIn(duration: 0.16)) {
-                seekFeedback = nil
-            }
-        }
-    }
 }
 
 private enum TVPlaybackChromeMetrics {
     static let metadataTopPadding: CGFloat = 26
-    static let metadataProgressLift: CGFloat = 136
+    static let metadataProgressLift: CGFloat = 93
 }
 
 private enum TVProgressChromeMetrics {
-    static let trackHeight: CGFloat = 8
-    static let focusedTrackHeight: CGFloat = 10
+    static let trackHeight: CGFloat = 4
+    static let focusedTrackHeight: CGFloat = 8
+    static let trackContainerHorizontalInset: CGFloat = 72
+    static let statusHorizontalInset: CGFloat = 84
     static let trackHorizontalInset: CGFloat = 12
-    static let trackVerticalInset: CGFloat = 12
-    static let frameHeight: CGFloat = 34
+    static let trackVerticalInset: CGFloat = 10
+    static let frameHeight: CGFloat = 28
     static let thumbSize: CGFloat = 14
-    static let statusSpacing: CGFloat = 16
-    static let bottomPadding: CGFloat = 32
+    static let statusSpacing: CGFloat = 14
+    static let bottomPadding: CGFloat = 60
+}
+
+private enum TVProgressChromeStyle {
+    static let trackBackground = Color.white.opacity(0.18)
+    static let buffered = Color.white.opacity(0.42)
+    static let elapsed = Color.white.opacity(0.94)
+    static let thumb = Color.white
+}
+
+private enum TVProgressSeekTiming {
+    static let holdIncrementScale = 0.22
 }
 
 private struct TVProgressFocusButtonStyle: ButtonStyle {
@@ -2321,24 +2417,24 @@ private struct TVProgressFocusButtonBody: View {
                 Capsule()
                     .fill(
                         isFocused
-                            ? Color.white.opacity(0.1)
+                            ? Color.white.opacity(0.055)
                             : Color.clear
                     )
             }
             .overlay {
                 Capsule()
                     .strokeBorder(
-                        Color.white.opacity(isFocused ? 0.92 : 0),
-                        lineWidth: 2
+                        Color.white.opacity(isFocused ? 0.82 : 0),
+                        lineWidth: 1.5
                     )
             }
             .scaleEffect(
-                isFocused ? 1.006 : 1,
+                isFocused ? 1.004 : 1,
                 anchor: .center
             )
             .shadow(
-                color: isFocused ? .white.opacity(0.26) : .clear,
-                radius: 10
+                color: isFocused ? .white.opacity(0.20) : .clear,
+                radius: 7
             )
             .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)

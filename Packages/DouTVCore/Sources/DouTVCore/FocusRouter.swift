@@ -84,10 +84,11 @@ public struct FocusRouter: Sendable {
         case (.playback, .right):
             return .author
 
-        case (.progress, .up):
-            return .more
-        case (.progress, .down):
-            return nil
+        // Vertical presses are consumed while the progress track owns focus.
+        // This deliberate focus-trap exception keeps feed paging and the
+        // action rail out of the gesture's path.
+        case (.progress, .up), (.progress, .down):
+            return .progress
         case (.progress, .left), (.progress, .right):
             return .progress
 
@@ -124,7 +125,7 @@ public struct FocusRouter: Sendable {
         case (.more, .left):
             return .playback
         case (.more, .down):
-            return progressVisible ? .progress : nil
+            return nil
 
         default:
             return nil
@@ -139,8 +140,6 @@ public enum ShortsFeedCommand: Equatable, Sendable {
 }
 
 public enum ShortsRemoteRouter {
-    public static let seekInterval: Double = 15
-
     public static func command(for direction: TVMoveDirection) -> ShortsFeedCommand? {
         switch direction {
         case .up: return .previousShort

@@ -71,7 +71,7 @@ final class FocusAndFormattingTests: XCTestCase {
         let router = FocusRouter()
         XCTAssertEqual(
             router.move(from: .progress, direction: .up),
-            .more
+            .progress
         )
         XCTAssertEqual(
             router.move(from: .more, direction: .up),
@@ -89,8 +89,9 @@ final class FocusAndFormattingTests: XCTestCase {
             router.move(from: .like, direction: .up),
             .author
         )
-        XCTAssertNil(
-            router.move(from: .progress, direction: .down)
+        XCTAssertEqual(
+            router.move(from: .progress, direction: .down),
+            .progress
         )
         XCTAssertEqual(
             router.move(from: .author, direction: .down),
@@ -108,10 +109,7 @@ final class FocusAndFormattingTests: XCTestCase {
             router.move(from: .comments, direction: .down),
             .more
         )
-        XCTAssertEqual(
-            router.move(from: .more, direction: .down),
-            .progress
-        )
+        XCTAssertNil(router.move(from: .more, direction: .down))
         XCTAssertEqual(
             router.move(from: .like, direction: .left),
             .playback
@@ -134,10 +132,7 @@ final class FocusAndFormattingTests: XCTestCase {
             router.move(from: .more, direction: .up),
             .comments
         )
-        XCTAssertEqual(
-            router.move(from: .more, direction: .down),
-            .progress
-        )
+        XCTAssertNil(router.move(from: .more, direction: .down))
         XCTAssertNil(
             router.move(
                 from: .more,

@@ -1652,3 +1652,127 @@ ffmpeg -i avatar-N.png -vf 'crop=120:120:45:65' -frames:v 1 crop-N.png
   and the paths above if a later regression investigation explicitly reopens
   the visual evidence.
 
+## 2026-12-11 - v0.2.50 custom progress transport
+
+### Task goal and completion state
+
+- Goal: replace the old blue progress control with a neutral custom transport
+  close to `AVPlayerViewController`, while preserving Shorts focus, vertical
+  paging, the action rail, Menu layers, and automatic hiding.
+- Completion state: implementation, focused automated verification, Debug AVKit
+  reference capture, and final simulator visual inspection are complete on
+  branch `v0.2.50`. Release has intentionally not been merged, tagged, or
+  published; the user will perform acceptance first.
+
+### OCR confirmed from the system-player reference
+
+```text
+4x3 NTSC SQUARE TEST PATTERN - Gear 4
+00:00:03.25
+00:00:03;25
+000115
+00:03
+-29:57
+v1.11
+```
+
+### OCR confirmed from the final DouTV progress capture
+
+```text
+这个镜头太舒服了
+@城市漫游
+在城市的夜色里慢下来，看看晚风经过的地方。
+♪ DouTV · 原声
+12.8万
+8600
+1240
+更多
+播放中 0:00
+1:12
+```
+
+`这个镜头太舒服了` is source-video caption content, not app-owned chrome.
+
+### Confirmed visual and interaction facts
+
+- The system-player reference used a 30-minute Apple sample HLS stream and
+  exposed the native AVKit transport after Select.
+- The final DouTV transport uses a neutral-white background, buffered, elapsed,
+  thumb, outline, and halo family. No blue fill or blue thumb remains.
+- The normal track is 4 pt, focused track 8 pt, thumb 14 pt, and the focus target
+  is a restrained 1.5 pt white capsule with a halo rather than a large focus card.
+- The title/music block, timeline, and status/time row form one balanced compact
+  module. The status row bottom lands on the 60 pt safe edge in code.
+- Progress Up/Down remain on the timeline. Right produces an immediate feedback
+  overlay and target update without moving focus. Long-right hold scrubs while
+  keeping focus. Select on the timeline does not alter playback.
+- The timeline still hides after five seconds of playing inactivity; paused
+  progress and active seeking keep it visible.
+
+### Measured coordinates and scale
+
+- Both retained images are simulator-native `1920×1080`, scale factor 1,
+  top-left origin, with no crop or resize.
+- System AVKit track pixels measured approximately `x=84...1832`,
+  `y=900...904`; the sampled bright row occupied `x=84...1832`.
+- Final custom progress focus-capsule rows measured approximately
+  `y=952...979`, spanning approximately `x=80...1838` at the rounded ends.
+- The custom track container uses 72 pt side insets plus another 12 pt track
+  inset, producing a track start around `x=84`. The final vertical transport
+  position follows the user's compact-spacing decision rather than a fixed
+  vertical offset copied from AVKit.
+- Final code tokens: 93 pt metadata lift, 14 pt track/status stack spacing,
+  and 60 pt status bottom inset. These are implementation measurements, not
+  estimates read from text bounding boxes.
+
+### Local images and source artifacts
+
+- Final custom progress focus:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.2.50-progress-focus.png`
+- Debug AVKit reference with native controls:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.2.50-system-player-reference.png`
+- Final progress UI result bundle:
+  `/tmp/doutv-v0.2.50-visual4.QF8D0A/visual.xcresult`
+- System-player reference result bundle:
+  `/tmp/doutv-v0.2.50-system.o2eZWa/reference.xcresult`
+- Original exported custom image:
+  `/tmp/doutv-v0.2.50-visual4.QF8D0A/attachments/EA86E576-7D2F-453E-88A6-404FF4BAB130.png`
+- Original exported system image:
+  `/tmp/doutv-v0.2.50-system.o2eZWa/attachments/801D985B-55C0-4A80-9514-9D7894A3308D.png`
+
+### Verification and remaining uncertainty
+
+- `PlayerStateTests` plus `FocusAndFormattingTests`: 34 tests passed.
+- The final progress layout UI case passed in 22.211 seconds; the broader
+  progress semantic group passed separately; the author playback regression
+  passed in 82.459 seconds; the Debug AVKit reference case passed in 12.587
+  seconds.
+- Generic tvOS Debug and Release builds passed.
+- The simulator's XCUITest API cannot synthesize a coordinate drag on the Siri
+  Remote touch surface. Physical-remote drag, hold feel, and visual collision
+  checks remain user acceptance tasks.
+- Increase Contrast remains unsupported by the tested simulator runtime.
+
+### Relocation and regeneration
+
+- Reopen the two stable PNG paths above directly; raw images are no longer
+  needed to continue implementation.
+- Regenerate the custom state with:
+
+```sh
+xcodebuild -project DouTV.xcodeproj -scheme DouTV \
+  -destination 'platform=tvOS Simulator,id=14771020-0E6A-4277-AF5E-BC6AB0E154B6' \
+  -only-testing:DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback \
+  test
+```
+
+- Regenerate the AVKit state with:
+
+```sh
+TEST_RUNNER_DOUTV_UI_SYSTEM_REFERENCE=1 xcodebuild \
+  -project DouTV.xcodeproj -scheme DouTV \
+  -destination 'platform=tvOS Simulator,id=14771020-0E6A-4277-AF5E-BC6AB0E154B6' \
+  -only-testing:DouTVUITests/DouTVUITests/testSystemPlaybackReferenceControlsWhenEnabled \
+  test
+```
+

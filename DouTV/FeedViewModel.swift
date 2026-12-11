@@ -1141,6 +1141,10 @@ final class FeedViewModel: ObservableObject {
         playback.seek(by: seconds)
     }
 
+    var progressSeekStep: Double {
+        playback.tapSeekStep
+    }
+
     func setPlaybackRate(_ rate: Float) {
         playbackRate = rate
         UserDefaults.standard.set(rate, forKey: "doutv.playback_rate")
@@ -3007,17 +3011,20 @@ final class FeedViewModel: ObservableObject {
         playerState.apply(.revealControls)
     }
 
-    func beginSeekHold(_ direction: FeedDirection, speed: Float) {
-        playback.beginSeekHold(
-            forward: direction == .next,
-            speed: speed,
-            restoreRate: playbackRate
-        )
-        playerProgressUserInteracted()
+    func beginInteractiveProgressScrub() {
+        playback.beginInteractiveScrub()
     }
 
-    func endSeekHold() {
-        playback.endSeekHold()
+    func previewProgressSeek(to targetTime: Double) {
+        playback.previewSeek(to: targetTime)
+    }
+
+    func commitInteractiveProgressScrub(to targetTime: Double) {
+        playback.commitInteractiveScrub(to: targetTime)
+    }
+
+    func cancelInteractiveProgressScrub() {
+        playback.cancelInteractiveScrub()
     }
 
     func prepareLiveChat(for room: DouyinLiveRoom, force: Bool = false) {
@@ -3147,6 +3154,7 @@ final class FeedViewModel: ObservableObject {
     func showPlayerProgress(autoHide: Bool = true) {
         progressAutoHideSuspended = false
         playerState.apply(.revealControls)
+        playback.showTransport()
         scheduleProgressAutoHide(autoHide: autoHide)
     }
 
@@ -3154,6 +3162,7 @@ final class FeedViewModel: ObservableObject {
         progressAutoHideTask?.cancel()
         progressAutoHideTask = nil
         progressAutoHideSuspended = false
+        playback.hideTransport()
         playerState.dismissControls()
     }
 
@@ -3169,7 +3178,12 @@ final class FeedViewModel: ObservableObject {
     }
 
     func playerProgressUserInteracted() {
-        guard playerState.progressVisible else { return }
+        guard
+            playerState.progressVisible,
+            !playback.isTransportBusy
+        else {
+            return
+        }
         scheduleProgressAutoHide()
     }
 
@@ -3180,6 +3194,7 @@ final class FeedViewModel: ObservableObject {
             autoHide,
             playerState.progressVisible,
             playback.isPlaying,
+            !playback.isTransportBusy,
             !progressAutoHideSuspended
         else {
             return
