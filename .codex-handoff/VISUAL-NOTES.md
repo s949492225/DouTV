@@ -1766,6 +1766,176 @@ xcodebuild -project DouTV.xcodeproj -scheme DouTV \
   test
 ```
 
+## 2026-12-11 v0.3.2 danmaku, quality, and author-card visual verification
+
+### Task goal and completion state
+
+- Goal: visually verify the adjustable danmaku settings, author-work focus
+  border containment, real Live quality selection, the one-line Live quality
+  entry requested during review, and long-video quality controls.
+- Completion state: visual verification complete for the fixture surfaces and
+  the Live quality entry. The author-card border now visually encloses the cover.
+- Simulator: Apple TV 4K (3rd generation), tvOS 27.2, UDID
+  `14771020-0E6A-4277-AF5E-BC6AB0E154B6`.
+- All referenced PNG files are 1920 x 1080 pixels and map to the same
+  1920 x 1080 XCUITest coordinate space. No crop is required.
+
+### Author work focus border
+
+- Absolute image:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.2-focused-ui/9C11922E-6138-4D59-BF23-B2D758199E1D.png`
+- Confirmed interface state: author detail panel is open with the first work
+  card focused.
+- Confirmed design details:
+  - The white focus border follows the full rounded card perimeter around the
+    cover, gradient, metadata, and current-work badge.
+  - The border is continuous on all four sides and at the rounded corners.
+  - The cover no longer visibly extends beyond the border.
+  - The author panel uses its specified screen-side coordinate:
+    `x = 1320`, `y = 40`, `width = 560`, `height = 1000` at 1920 x 1080.
+- OCR visible in the panel:
+
+```text
+城市漫游
+上海
+关注
+128万 获赞
+128 关注
+18.6万 粉丝
+记录城市、海岸与日常光影。
+作品
+相关
+播放中
+```
+
+- Follow-up: the exact focused-card rectangle was not logged in this capture.
+  Its complete border is confirmed visually; the panel rectangle above is from
+  the UI assertion.
+
+### Danmaku typography settings
+
+- Absolute image:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.2-focused-ui/A13CE1FC-3E6E-49D6-A141-15C69E853B20.png`
+- Confirmed interface state: Settings scrolled to Playback Preferences. The
+  test had selected Large font, Bold weight, and Lower top distance before the
+  capture.
+- Confirmed control hierarchy and values:
+  - Density: `精简 / 标准 / 丰富`.
+  - Font size: `小 / 标准 / 大 / 特大`.
+  - Weight: `常规 / 中等 / 半粗 / 粗体`.
+  - Top distance: `近 / 标准 / 远 / 更低`.
+  - Selected values use the pink underline; the focused optional value uses a
+    white capsule with dark text.
+- OCR content:
+
+```text
+自动会使用当前作品最清晰的可播放档位
+播放偏好
+控制画面氛围、启动声音与弹幕样式
+环境光已开
+视频留白跟随画面颜色
+打开时恢复声音
+仅影响下次启动
+关闭视频弹幕
+控制视频画面上方的滚动弹幕
+弹幕密度
+精简
+标准
+丰富
+弹幕字号
+小
+标准
+大
+特大
+弹幕字重
+常规
+中等
+半粗
+粗体
+顶部距离
+近
+标准
+远
+更低
+```
+
+### Live quality entry
+
+- Absolute image:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.2-live-quality-r10/249DDCE6-C95C-4588-9452-5CD5D399A4B3.png`
+- Confirmed interface state: fixture Live room controls are visible and the
+  quality entry owns focus.
+- Confirmed layout:
+  - The entry is one horizontal line containing the `sparkles.tv` symbol,
+    `清晰度`, and the current value `自动`.
+  - The entry target is 220 x 64 pt at approximately `x = 1640`, `y = 796`.
+  - The focus treatment is a white capsule/background with scale and shadow.
+  - The current quality is no longer concatenated into the action title.
+- OCR content:
+
+```text
+海边的落日直播
+山海之间
+2.4万
+18.6万
+已关注
+清晰度
+自动
+聊天
+浏览频道
+播放中
+```
+
+### Live quality panel
+
+- Absolute image:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.2-live-quality-r10/9C753FD3-01DB-450E-B3B8-B4D13F6950D9.png`
+- Confirmed interface state: quality panel is open on the fixture room and
+  `自动` is selected.
+- Confirmed design details:
+  - Panel is a floating trailing glass surface at the standard 560 pt width.
+  - `自动` is the selected row and owns focus.
+  - The panel lists normalized values without a second horizontal overflow.
+- OCR content:
+
+```text
+直播清晰度
+当前：自动
+自动
+优先使用抖音当前提供的最佳线路
+当前
+原画
+ORIGION
+蓝光
+FULL_HD1
+超清
+HD1
+高清
+SD1
+```
+
+### Decisions and remaining uncertainty
+
+- Keep the quality panel as the existing vertical detail list. The user's
+  one-line request applied to the right-rail entry, not to the panel choices.
+- The entry should always use this one-line composition when at least two HLS
+  qualities exist.
+- Visual capture proves the fixture presentation. The real-network UI test
+  proves a real room can expose at least Auto plus two live qualities and can
+  switch away from Auto; the final real-network result record is stored in the
+  corresponding xcresult bundle.
+- The author-card focused rectangle itself is not recorded as exact geometry;
+  only its fully enclosing border and the parent panel rectangle are confirmed.
+
+### Relocation
+
+- Reopen the images from the absolute paths above.
+- The source result bundles are:
+  `/tmp/DouTV-v0.3.2-focused-ui-r1.xcresult`
+  `/tmp/DouTV-v0.3.2-live-quality-ui-r10.xcresult`
+- If temporary result bundles are removed, the exported PNG paths above remain
+  the canonical visual record.
+
 - Regenerate the AVKit state with:
 
 ```sh
@@ -2395,4 +2565,729 @@ xcodebuild \
   -only-testing:DouTVUITests/DouTVUITests/testLiveBrowserKeepsHeaderAndCanReachLongGridBottom \
   test
 ```
+
+## 2026-12-11 real-runtime data loading and focus audit
+
+### Task goal and completion state
+
+- Goal: run the actual tvOS app on the booted Apple TV 4K (3rd generation),
+  tvOS 27.2 simulator; inspect real-network loading and focus behavior across
+  Shorts, sidebar, progress, author playback, Search, Live, Messages, Profile,
+  login, and error recovery.
+- Completion state: runtime audit complete. No source or project files were
+  changed. All new material in this section is test and visual-review evidence.
+- Branch at audit time: `v0.3.1`.
+- Simulator UDID: `14771020-0E6A-4277-AF5E-BC6AB0E154B6`.
+- Runtime/build: tvOS 27.2 (`24K118`), Xcode/macOS 27.2.1 environment.
+- Direct simulator PNG captures are `1920 x 1080` pixels. XCUITest reports the
+  same `1920 x 1080` application coordinate space, so the evidence used below
+  maps 1 screenshot pixel to 1 logical point. No crop was required unless a
+  path explicitly says otherwise.
+- The Device Hub window adds its own macOS chrome around the simulated display;
+  coordinate evidence in this section therefore comes from XCUITest and
+  `simctl` captures, not from Device Hub window coordinates.
+
+### Runtime results
+
+- Real-network authenticated UI journey passed in 205.672 seconds:
+  `testLiveAuthenticatedJourneyWithRealNetworkWhenEnabled()`.
+- The journey reached real Recommendation, Following, Live Browser, Search,
+  Messages, and Profile data. No page exposed its retry button.
+- Real live neighbor preload/player transfer passed in 25.839 seconds:
+  `testLiveNeighborPreloadUsesDecodedPlayerWhenEnabled()`.
+- Six feed/navigation focus cases passed together in 102.758 seconds:
+  play/pause state, vertical paging, Menu layering, sidebar focus restoration,
+  comments panel isolation, and signed-out Following focus ownership.
+- Four live focus/recovery cases passed together in 91.775 seconds:
+  control state across Follow and Play/Pause, duplicate Menu burst protection,
+  playback failure Retry focus, and no blocking loader after ready buffering.
+- Five cross-layer cases passed together: delayed author result cannot steal
+  popped-route focus, empty relations focus Retry, long Live grid reaches its
+  focused bottom row, Search scope focus selection, and guest Messages Retry.
+- Manual remote traversal confirmed:
+  - Video focus shows no white focus card.
+  - Select exposes progress and places focus on the track without changing the
+    video.
+  - Progress Up/Down remain consumed; no paging occurs.
+  - Menu from progress restores video focus, hides progress, and shows
+    `上下键切换视频`.
+  - A later Menu opens the sidebar with `推荐` focused.
+  - Menu closes only the sidebar and restores video focus.
+  - Video Right focuses the action rail; Down moves from Author to Like.
+  - Menu from the action rail returns to video and shows the same hint.
+
+### Confirmed test debt and minor visual discrepancies
+
+1. `testAuthorPanelAndScopedPlaybackWithRealNetworkWhenEnabled()` failed at
+   `DouTVUITests.swift:408`.
+   - Cause: after Select exposed and focused progress, the test presses Up twice
+     and expects the Comments action to own focus.
+   - Current canonical spec requires Up/Down to be consumed while progress owns
+     focus. The captured final hierarchy showed focused video plus the
+     `上下键切换视频` hint, consistent with the current contract.
+   - This is a stale test expectation, not evidence that the app's progress focus
+     contract regressed.
+2. `testLiveBrowserPlayerAndContentFooterUseSeparateFocus()` failed at
+   `DouTVUITests.swift:1858`.
+   - Actual Live title `minX` was `156`; the old assertion expected `92 ± 2`.
+   - `156` is correct for the current canonical coordinate:
+     `60 pt menu origin + 60 pt glyph width + 36 pt gap`.
+   - This is a stale geometry assertion.
+3. `testSearchHotTopicSubmissionShowsResults()` failed at
+   `DouTVUITests.swift:1310` after the general user row had already received
+   focus.
+   - Actual `minX` was `59`; the old assertion expected
+     `page.frame.minX + 32 = 92 ± 2`.
+   - The result row is aligned at the 60 pt physical safe boundary. The canonical
+     spec does not require an additional 32 pt inset for this result row.
+   - This is a stale geometry assertion, not a focus failure.
+4. `testVideoSelectFocusesProgressWithoutChangingPlayback()` failed at
+   `DouTVUITests.swift:2492`.
+   - Measured progress-to-music gap: `22.9439697265625 pt`.
+   - Test minimum: `24 pt`.
+   - Difference: approximately `1.06 pt`.
+   - Focus, video identity, play state, track visibility, action rail visibility,
+     and metadata lift all passed before this measurement. Treat this as a minor
+     visual-boundary discrepancy or brittle strict threshold until reproduced on
+     another runtime/device.
+
+### Safe read-only network latency sample
+
+The diagnostic latency test passed; failures below are endpoint/platform states,
+not test crashes. Anonymous calls that require login remain explicit recovery
+paths rather than silent empty success.
+
+| Endpoint | Result | Latency |
+| --- | --- | ---: |
+| feed | OK | 1846.9 ms |
+| comments | failed: connection/security path | 154.7 ms |
+| comment emojis | OK | 125.4 ms |
+| danmaku | OK | 84.8 ms |
+| search | failed: login required | 1207.0 ms |
+| hot search | OK | 268.0 ms |
+| search suggestions | OK | 309.3 ms |
+| video detail | failed: login required | 0.1 ms |
+| related videos | OK | 1022.7 ms |
+| author profile | OK | 305.9 ms |
+| author posts | HTTP 403 on native path | 110.5 ms |
+| Live browse | OK | 1258.6 ms |
+| Live stream resolve | OK | 573.2 ms |
+| login QR | OK | 731.6 ms |
+
+- The author-post 403 is the known native/security-layer case that is expected
+  to use the hidden read-only WebKit fallback. The separate real-network author
+  visual run did load and focus actual author works, so the fallback was
+  reachable in the UI session.
+- A visible `正在加载视频` state was captured immediately after the first real
+  network video was focused. A later manual capture showed actual playback and
+  chrome, so this was transient loading rather than a permanently stuck player.
+
+### OCR and confirmed interface text
+
+The following is text confidently readable from the retained screenshots.
+Ellipses and clipped labels are marked uncertain rather than reconstructed.
+
+Real-network Recommendation capture:
+
+```text
+正在加载视频
+文明
+@单人卷
+顶尖杀手也难，遇上这样的雇主拿不到工资，还要挨骂。 #狼狈的日子 #埃
+迪雷德梅恩 #电影解说 #狼狈的日子解说
+@单人卷创作的原声
+3.8万
+3508
+334
+更多
+```
+
+Real-network Following capture:
+
+```text
+@雨辰麻麻
+这款是黑金配色，镶嵌了施华洛水晶，戴在手上显白又自带贵贵感，还有配
+套的证书和礼盒。
+我想要天上的星星，你也有办法吗。...
+@雨辰麻麻创作的原声
+5
+0
+0
+更多
+```
+
+Real-network Live Browser capture:
+
+```text
+正在直播
+刷新直播
+热门推荐
+大象都喜欢的海岛
+西双版纳阿亮
+1263
+兜兜麻糍正在直播
+兜兜麻糍
+7942
+137场跑山黑猪宴 开始啦
+山与白 | 我是老白
+2万+
+酒馆微醺 治愈你的内心
+舒晚
+72
+全部直播
+LIVE
+```
+
+`染染...` / `染染i` in the far-right clipped card is only partially visible;
+do not treat the clipped suffix as confirmed OCR.
+
+Real-network Search landing capture:
+
+```text
+搜索
+搜索抖音内容
+搜索
+综合
+视频
+用户
+直播
+搜索历史
+清空
+夜色
+抖音热搜
+中央经济工作会议发出号召
+火箭 127:113 快船
+1208万
+影之刃零获TGA最佳动作...
+1137万
+2026何以中国理想都城
+1117万
+双人成行2官宣2028年发售
+1117万
+新疆三文鱼这回鲜到眼前了
+1054万
+天津迎来了真正的宣发期
+1050万
+内塔尼亚胡下台意味着什么
+938万
+残阵活塞大胜76人
+930万
+查看完整热榜（51）
+```
+
+Real-network Messages capture:
+
+```text
+消息与互动
+全部
+评论
+赞
+@我的
+粉丝
+系统
+b 赞了你的作品
+朴个智旻 赞了你的作品
+Yuki 在评论中提到了你
+@小风
+若汐 赞了你的作品
+桃子味的日落 赞了你的作品
+～～赵赵 赞了你的作品
+没心没肺 赞了你的作品
+欣欣向荣 赞了你的作品
+池北鱼 赞了你的作品
+```
+
+The friend strip contains visibly clipped names such as `东京的思...`; clipped
+suffixes are not reconstructed in this handoff.
+
+Real-network Profile capture:
+
+```text
+我的
+小风
+抖音账号
+12 获赞
+18 关注
+15 粉丝
+退出登录
+内容库
+作品
+私密作品
+喜欢
+收藏
+观看历史
+稍后再看
+作品
+0条
+暂无作品
+```
+
+Real-network author panel capture:
+
+```text
+人性之说
+IP属地：河北
+693万 获赞
+7 关注
+99.8万 粉丝
+洞察人际交往，拿捏语言艺术
+关注
+作品
+相关
+播放中
+同样是凡尔赛秀优越感，为何撒贝宁会深...
+4.0万 赞
+一段饭局避坑的反面教材，一堂职场新...
+1.8万 赞
+一堂拓展人脉的现场教学，顶级CEO...
+8.4万 赞
+职场中遇到贵人多重要，蒙总提携苏...
+2220 赞
+```
+
+Focused main-player progress capture:
+
+```text
+@城市漫游
+在城市的夜色里慢下来，看看晚风经过的地方。
+DouTV · 原声
+播放中
+0:00
+1:12
+12.8万
+8600
+1240
+更多
+```
+
+Real-network Live player with channel footer:
+
+```text
+LIVE
+怎么这么多人？
+恒真智慧（少玄）
+1280
+切换直播
+今天做花卷
+今天做花卷
+都出来听歌啦，拉菲来了
+137场跑山黑猪宴 开始啦
+休闲娱乐，聊天聊开心就好！
+```
+
+The visible Live card captions are wrapped/truncated differently by card width;
+line breaks above reflect the captured layout, not punctuation added to source
+content.
+
+Login capture:
+
+```text
+登录抖音
+使用手机抖音扫码，账号权限与互动会同步到 Apple TV
+打开手机抖音，扫一扫后确认登录
+二维码约 55 秒刷新一次。若提示安全
+验证，请保持此页面打开。
+刷新二维码
+```
+
+### Verified coordinates and focus facts
+
+- Passive Menu glyph: approximately `{x: 59.5, y: 59.5, width: 61, height: 61}`.
+- Canonical Live page title `minX`: `156`.
+- Action-rail target size from the author-player hierarchy:
+  `160 x 96 pt`.
+- Author action targets in the captured hierarchy:
+  - Author: `{x: 1700, y: 350}`
+  - Like: `{x: 1700, y: 462}`
+  - Collect: `{x: 1700, y: 574}`
+  - Comments: `{x: 1700, y: 686}`
+  - More: `{x: 1700, y: 798}`
+- Author panel outer frame: `{x: 1320, y: 40, width: 560, height: 1040}`.
+- Author page inner boundary: `{x: 1320, y: 40, width: 560, height: 1000}`.
+- Author current-work grid button showed focused while the hidden underlying
+  author page and video correctly remained disabled.
+- In the failed author end-to-end sequence, the final hierarchy contained:
+  focused `doutv.playback`, visible `doutv.progress.hint`, and unfocused
+  `doutv.action.comments`. This directly supports the stale-test diagnosis.
+- Danmaku is non-hit-testable and does not own focus. In at least one Long-form
+  music short, an upper-lane danmaku glyph visually passed behind/near the
+  passive Menu glyph. The Menu glyph remained present and non-focusable; this is
+  a visual-density observation, not a focus-tree failure.
+
+### Local image paths
+
+Real-network pages:
+
+- Recommendation:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-live/B97479E3-7D82-4AAC-9E5C-50B78856F04E.png`
+- Following:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-live/20933DD0-B4DB-4F60-8D38-7C8153385706.png`
+- Live Browser:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-live/1198A5DD-51CA-408C-A5D1-C2041206609B.png`
+- Search:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-live/17CB68AC-4CAA-449F-B8F7-34D63C690B73.png`
+- Messages:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-live/A8A3EDC3-5027-44EE-A1EE-8EC8E5D8B8AC.png`
+- Profile:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-live/949DC159-C69F-4D1B-868F-66033F5844EC.png`
+- Login QR:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-live/40126EE2-E288-4C69-A30F-60705D46EE9B.png`
+
+Author and focus evidence:
+
+- Author panel with current work focused:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-author/15A33FEB-C445-4FC0-B45D-883BD0ADDB5A.png`
+- Author scoped player:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-author/C200D6D7-03D5-468B-8F4E-7C1AA5351D50.png`
+- Main-player progress focus:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-focus/76559E7F-30E4-4329-B8ED-A31835AB053C.png`
+- Author-player progress auto-hidden:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-focus/D94C28CC-2493-46EE-BA8B-F831891AFE07.png`
+- Author-player progress hint:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-focus/76B76E2A-0032-43FA-B3B2-F6727CEF5798.png`
+- Real Live player after warm channel switch:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-live-warm/3A2CBEBF-1EEC-4879-812C-06E77D82820C.png`
+- Manual real-network playback capture after startup:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-current.png`
+- Login capture from `simctl`:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-login.png`
+
+Result bundles and manifests:
+
+- `/tmp/DouTV-v0.3.1-deep-live.xcresult`
+- `/tmp/DouTV-v0.3.1-deep-author.xcresult`
+- `/tmp/DouTV-v0.3.1-deep-focus.xcresult`
+- `/tmp/DouTV-v0.3.1-deep-cross.xcresult`
+- `/tmp/DouTV-v0.3.1-deep-live-warm.xcresult`
+- `/tmp/DouTV-v0.3.1-deep-live-focus.xcresult`
+- `/tmp/DouTV-v0.3.1-deep-feed-focus.xcresult`
+- `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-live/manifest.json`
+- `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-author/manifest.json`
+- `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-focus/manifest.json`
+- `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-cross/manifest.json`
+- `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.1-deep-live-warm/manifest.json`
+
+### Decisions, uncertainty, and follow-up
+
+- Decision: do not modify production code from this audit. The observed failures
+  are primarily stale UI-test assertions; the only potential product issue is
+  the approximately `1.06 pt` progress/metadata gap shortfall.
+- Follow-up 1: update the three stale test assertions to current canonical
+  semantics and coordinates, then rerun only those three cases.
+- Follow-up 2: reproduce the `22.94 pt` progress-to-music gap on another tvOS
+  runtime or physical Apple TV. If confirmed, adjust the transport spacing or
+  relax the exact lower threshold with measured visual evidence.
+- Follow-up 3: physical Siri Remote horizontal touch-surface seek remains
+  outside XCUITest coordinate-drag support and was not revalidated here.
+- Uncertainty: the Messages prewarm opt-in case skipped in a later fresh test
+  install because its app container was signed out. Authenticated Messages data
+  was already confirmed in the preceding real-network journey; prewarm timing in
+  a freshly reauthenticated session remains a separate check.
+- Uncertainty: some danmaku and card text was moving or clipped at capture time.
+  Only fully readable text was transcribed; ellipses and `...` mark unread or
+  intentionally truncated interface text rather than inferred source strings.
+
+### How to relocate/regenerate the evidence
+
+- Open the absolute PNG paths above directly.
+- Inspect the persisted result bundles with:
+
+```sh
+xcrun xcresulttool get test-results summary --path <xcresult>
+xcrun xcresulttool get test-results tests --path <xcresult>
+xcrun xcresulttool get test-results activities --path <xcresult> --test-id <test-id>
+```
+
+- Re-run the primary real-network path with:
+
+```sh
+TEST_RUNNER_DOUTV_UI_LIVE_E2E=1 xcodebuild \
+  -project DouTV.xcodeproj \
+  -scheme DouTV \
+  -destination 'platform=tvOS Simulator,id=14771020-0E6A-4277-AF5E-BC6AB0E154B6' \
+  -derivedDataPath /tmp/DouTV-v0.3.1-deep-live \
+  -resultBundlePath /tmp/DouTV-v0.3.1-deep-live.xcresult \
+  -parallel-testing-enabled NO \
+  CODE_SIGNING_ALLOWED=NO \
+  -only-testing:DouTVUITests/DouTVUITests/testLiveAuthenticatedJourneyWithRealNetworkWhenEnabled \
+  test
+```
+
+## v0.3.2 startup, comment composer, live header, and input focus visuals
+
+### Goal and completion state
+
+- Verify the standalone startup page, Live player header, shared input focus
+  geometry, comment emoji fallbacks, and vertical spacing using tvOS 27.2 UI
+  screenshots.
+- Complete. Screenshots and UI assertions confirm the startup lockup has no
+  card background, comment emoji tokens render as icon fallbacks, input shells
+  use the full 836 pt task width, and the Live back/host header is isolated.
+
+### OCR visible in the screenshots
+
+Startup page: no visible text; only the complete transparent graphic plus `tv`
+lockup and a system progress indicator.
+
+Comment composer:
+
+```text
+发表评论
+在城市的夜色里慢下来，看看晚风经过的地方。
+写点什么...
+登录后发表
+在手机上继续
+发表
+```
+
+Live-chat composer:
+
+```text
+发送直播评论
+夜间城市漫步
+写点什么...
+登录状态与推荐流共用
+在手机上继续
+发送
+```
+
+Live player header/control overlay:
+
+```text
+山海之间
+海边的落日直播
+2.4 万
+18.6 万
+播放中
+已关注
+清晰度    自动
+聊天
+浏览频道
+```
+
+### Facts confirmed from images and UI tests
+
+- All screenshots are `1920×1080` PNG, 72 DPI, no alpha, top-left coordinate
+  origin, and were captured without crop or resize.
+- Startup lockup is centered on a dark neutral spotlight, has no white/dark
+  rounded icon card, and shows the transparent graphic and `tv` at the original
+  relative scale. No menu or navigation glyph is visible.
+- Live player begins with the passive 60×60 pt back glyph at physical
+  `(60,60)`. The 64 pt host avatar follows, then host name, room title, viewers,
+  and likes. The former `LIVE` capsule is absent.
+- Comment and live-chat inputs render as one complete rounded outline spanning
+  the full 836 pt task-content width. Placeholder text is vertically centered.
+- The comment composer’s six fixture emoji buttons render as `🙂 😂 👍 🌹 🫰 👏`
+  fallbacks instead of `[微笑] [笑哭] [赞] [玫瑰] [比心] [鼓掌]` text.
+- Comment input-to-emoji-strip and input-to-action-row gaps are at least 24 pt
+  in UI assertions and use a 28 pt composer stack spacing token.
+- Live controls visible over media use glass/translucent functional surfaces;
+  content-layer cards and tabs use monochrome white focus treatments rather than
+  glass. No screenshot contradicts the Liquid Glass layer split.
+- UI assertions passed for the full-width input surface, centered x-position,
+  focused input, emoji strip existence, 28 pt spacing, Live route ownership,
+  return-to-browser route, and unchanged live focus behavior.
+
+### Local screenshots and result bundles
+
+- Startup page:
+  `/tmp/DouTV-startup-r13-attachments.2MkaZO/88464F24-0493-4D84-B5CE-058098FCB2BB.png`
+- Comment composer with emoji fallbacks:
+  `/tmp/DouTV-comment-r4-attachments.z4pLJ9/B8910509-B2C9-4409-A2DA-F62B9C6D9C3E.png`
+- Live-chat composer:
+  `/tmp/DouTV-comment-r4-attachments.z4pLJ9/CCFDAE50-7DFD-4959-B3FE-A6ED1B2E7DE8.png`
+- Live player header and focused controls:
+  `/tmp/DouTV-comment-r4-attachments.z4pLJ9/D36B5DA3-9971-442C-920A-BB4C02DE9FF8.png`
+- Passing comment/Live UI result:
+  `/tmp/DouTV-v0.3.2-comment-emoji-spacing-ui-r4.xcresult`
+- Passing startup UI result:
+  `/tmp/DouTV-v0.3.2-startup-page-ui-r13.xcresult`
+- Passing focused input UI result before the final emoji-strip fallback:
+  `/tmp/DouTV-v0.3.2-input-focus-ui-r2.xcresult`
+
+### Decisions, uncertainty, and follow-up
+
+- Official remote emoji images remain preferred. Fixture data intentionally has
+  no URLs, so the screenshot proves the Unicode fallback path rather than image
+  download fidelity.
+- Real-network emoji image coverage was not captured in these static screenshots;
+  the catalog URL path remains covered by existing network behavior and source
+  validation.
+- Liquid Glass adaptation under Reduce Transparency is implemented through
+  `TVAdaptiveGlassFill`; the screenshots show normal transparency, not the
+  reduced-transparency variant.
+- Re-run the listed UI cases after changing shared input geometry, emoji
+  fallback, startup focus, or Live header composition.
+
+## v0.3.2 author header cover, identity metadata, and left alignment
+
+### Goal and completion state
+
+- Audit the author panel's cover/avatar layering, add Douyin ID and IP metadata,
+  remove the stats container, align every left-side text block, and keep the
+  cover ratio stable.
+- Complete. The author profile cover now spans the panel edge-to-edge, the
+  96 pt avatar and text sit in a foreground layer above it, and stats, bio, IP,
+  mode tabs, and works share one left baseline.
+
+### OCR visible in the supplied and final screenshots
+
+User-supplied red-box crop:
+
+```text
+城市漫游
+抖音号 doutv_demo-city
+128万 获赞    128 关注    18.6万 粉丝
+记录城市、海岸与日常光影。
+IP 属地：上海
+作品    相关
+```
+
+Final simulator capture:
+
+```text
+城市漫游
+抖音号 doutv_demo-city
+128万 获赞    128 关注    18.6万 粉丝
+记录城市、海岸与日常光影。
+IP 属地：上海
+作品    相关
+播放中
+```
+
+### Facts confirmed from images and UI tests
+
+- Supplied crop: `424×672` PNG, red annotation surrounds the metrics, bio, IP,
+  and mode tabs. It showed that the bio/IP row still used a different left edge
+  from the metrics and tabs.
+- Final capture: `1920×1080` PNG, top-left coordinate origin, no crop/resize.
+- The cover is a fixed 5:1 ratio across the full 560 pt author-panel width,
+  therefore 112 pt high, with no left or right inset.
+- The avatar is 96 pt and is visibly rendered above the cover, not behind it.
+- The name reserves two lines of height even when rendered on one line. The
+  Douyin ID stays at the reserved second-line position.
+- The Douyin ID appears below the name. IP is below the author bio.
+- Metrics, bio, IP, and the `作品 / 相关` tabs share a 36 pt content inset; the
+  UI test verifies equal `minX` within 2 pt.
+- The outer stats background/card is absent. Following and follower counts are
+  static and do not expose Button elements or relation-panel navigation.
+- Both work rows remain fully visible in the final capture.
+
+### Local images and verification artifacts
+
+- User-supplied red-box reference:
+  `/var/folders/d4/xkp1znvs0g7gzv21b8bhjsnh0000gn/T/codex-clipboard-28ebe366-3a7b-4732-bfb8-771364a57b2a.png`
+- Final author panel capture:
+  `/tmp/doutv-author-fixed-shot.CgFmX8/2B76AAAD-461A-4CE7-BE26-8BDF88976385.png`
+- Passing author header/alignment UI result:
+  `/tmp/DouTV-v0.3.2-author-fixed-ratio-final-ui.xcresult`
+- Passing author model tests:
+  `/tmp/DouTV-v0.3.2-profile-model-tests.xcresult` was not produced because the
+  Xcode Core scheme does not expose a test action; the equivalent focused
+  `swift test --package-path Packages/DouTVCore` selection passed.
+
+### Decisions, uncertainty, and follow-up
+
+- The fixed cover ratio is a product decision: 5:1. Do not reintroduce async
+  source-size-driven header height.
+- The fixture uses a 1280×256 cover so the screenshot exercises the intended
+  5:1 ratio. Real-network visual capture of every possible Douyin cover asset
+  was not performed in this pass; API field parsing for cover and Douyin ID was
+  covered by focused model tests.
+- Reopen the source images through the absolute paths above. Re-run
+  `testAuthorPanelUsesWorkGridAndMenuReturnsToVideo` after changing author
+  header spacing, avatar size, cover height, Douyin ID/IP presentation, or
+  stats alignment.
+
+## v0.3.2 real-network author cover ratio and no-occlusion focus verification
+
+### Goal and completion state
+
+- Replace the unsupported 5:1 and 16:9 guesses with the replicated app's
+  displayed backdrop proportion, then size the author panel so the complete
+  two-row work grid and both focused states remain visible without clipping.
+- Complete. Every trailing panel is 560 pt wide again. The author cover uses a
+  fixed 3:1 display crop, the lower-left and lower-right cover corners are
+  square, and the work cards use a 0.90 width-to-height ratio with an 18 pt row
+  gap.
+
+### Real network evidence
+
+- `testLivePublicAuthorProfileCoverWhenEnabled` fetched six real feed items.
+- First real author: `假牙碎片`; Douyin ID: `jiayasuipian`.
+- The feed author supplied a real `cover_url`; downloading that URL produced a
+  valid `1125×633` image, a 16:9 source asset.
+- The source asset ratio is not the display ratio. It is intentionally
+  fill-cropped into the replicated app's wide backdrop.
+- Passing live result:
+  `/tmp/DouTV-v0.3.2-real-author-profile-2.xcresult`
+- Downloaded source image:
+  `/tmp/doutv-real-author-cover.jpg`
+  (image format is PNG despite the temporary `.jpg` suffix)
+
+### Replicated-app ratio calculation
+
+- Source implementation:
+  `/Users/songlintao/Documents/appleProjects/DouTV/DouDuo/DouyinExtras.swift`
+- `DYSelfProfileBackdrop` uses a 720×240 pt logical backdrop with
+  `scaledToFill`.
+- Display aspect ratio: `720 ÷ 240 = 3:1`.
+- DouTV author panel width: 560 pt.
+- Computed cover height: `560 ÷ 3 = 186.666… pt`.
+- The source `1125×633` image is cropped into this 3:1 view; it must not set
+  the page height dynamically.
+
+### Facts confirmed from final screenshots and UI assertions
+
+- Final viewport: 1920×1080, top-left coordinate origin.
+- Author panel frame: x=1320, y=40, width=560, height=1000.
+- Cover frame spans the panel width and is 186.67 pt high.
+- Cover top corners are rounded; bottom-left and bottom-right corners are
+  square.
+- Avatar is 128 pt and remains above the cover.
+- Metrics, bio, IP, tabs, and work grid share the intended left edge.
+- All right-side panels are 560 pt wide.
+- The fixture profile has a one-line bio, so both work rows are visible.
+- First-row focus and second-row focus each draw a complete outline around the
+  full card. Neither focused card intersects the other row, the tabs, or the
+  panel bottom.
+- A multiline biography may reduce visible grid height; in that state the grid
+  scrolls and is not required to show both rows initially. Focus still scrolls
+  the complete card into view.
+
+### OCR in the final simulator capture
+
+```text
+城市漫游
+抖音号 doutv_demo-ci...
+128万 获赞    128 关注    18.6万 粉丝
+记录城市、海岸与日常光影。
+IP 属地：上海
+作品    相关
+播放中
+```
+
+### Local screenshots and result bundles
+
+- Final short-profile capture:
+  `/tmp/DouTV-v0.3.2-author-final-attachments-2/6195FEE8-5172-4510-970B-FC154F9D77C8.png`
+- First-row focused capture:
+  `/tmp/DouTV-v0.3.2-author-final-attachments-2/68B2D1B3-BAC5-4577-B8EB-E4151FB5BB69.png`
+- Second-row focused capture:
+  `/tmp/DouTV-v0.3.2-author-final-attachments-2/4029B821-FF1E-43D2-B8C6-586F30B3B0C7.png`
+- Passing final author UI result:
+  `/tmp/DouTV-v0.3.2-author-final-ui-2.xcresult`
+- Replicated-app reference screenshot:
+  `/Users/songlintao/Documents/appleProjects/DouTV/docs/classic-duo/author-inner.jpg`
+  (1440×1013)
+
+### Decisions and superseded material
+
+- The earlier 5:1/112 pt decision in this file is superseded.
+- The earlier 16:9/315 pt display decision is superseded.
+- The user-supplied red-box image is explicitly not authoritative:
+  `/var/folders/d4/xkp1znvs0g7gzv21b8bhjsnh0000gn/T/codex-clipboard-28ebe366-3a7b-4732-bfb8-771364a57b2a.png`
+- Re-run `testAuthorPanelUsesWorkGridAndMenuReturnsToVideo` after changing
+  cover geometry, panel width, work-card ratio, inter-row spacing, profile bio
+  layout, or focused-card scaling.
 

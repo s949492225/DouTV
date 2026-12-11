@@ -224,6 +224,7 @@ public enum LivePlayerRemoteRouter {
 public enum LivePlaybackControl: Hashable, Sendable {
     case playPause
     case followHost
+    case quality
     case chat
     case browse
 }

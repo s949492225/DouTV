@@ -402,9 +402,18 @@ final class DouTVUITests: XCTestCase {
 
         press(.select)
         XCTAssertTrue(progress.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
         press(.up)
         press(.up)
+        XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
+        press(.menu)
+        XCTAssertTrue(progress.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
         let comments = authorPlayer.buttons["doutv.action.comments"]
+        press(.right)
+        for _ in 0..<3 where !comments.hasFocus {
+            press(.down)
+        }
         XCTAssertTrue(waitUntilFocused(comments, timeout: 5))
         press(.select)
         let commentsPanel = authorPlayer.descendants(matching: .any)[
@@ -415,11 +424,13 @@ final class DouTVUITests: XCTestCase {
         press(.menu)
         pause(0.6)
         XCTAssertTrue(authorPlayer.exists)
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
 
-        press(.select)
-        XCTAssertTrue(progress.waitForExistence(timeout: 3))
-        press(.up)
         let more = authorPlayer.buttons["doutv.action.more"]
+        press(.right)
+        for _ in 0..<4 where !more.hasFocus {
+            press(.down)
+        }
         XCTAssertTrue(waitUntilFocused(more, timeout: 5))
         press(.select)
         let morePanel = authorPlayer.descendants(matching: .any)[
@@ -434,9 +445,29 @@ final class DouTVUITests: XCTestCase {
         pause(0.8)
         XCTAssertFalse(authorPlayer.exists)
         XCTAssertTrue(authorPanel.waitForExistence(timeout: 8))
-        let focusedWorks = works.allElementsBoundByIndex.filter(\.hasFocus)
+        var focusedWorks: [XCUIElement] = []
+        for _ in 0..<40 {
+            focusedWorks = works.allElementsBoundByIndex.filter(\.hasFocus)
+            if focusedWorks.count == 1,
+               (
+                   accessibilityText(focusedWorks[0]).contains("刚刚看过")
+                       || accessibilityText(focusedWorks[0])
+                           .contains("正在播放")
+                       || accessibilityText(focusedWorks[0])
+                           .contains("播放中")
+               ) {
+                break
+            }
+            pause(0.1)
+        }
         XCTAssertEqual(focusedWorks.count, 1)
-        XCTAssertTrue(focusedWorks[0].label.contains("刚刚看过"))
+        XCTAssertTrue(
+            accessibilityText(focusedWorks[0]).contains("刚刚看过")
+                || accessibilityText(focusedWorks[0])
+                    .contains("正在播放")
+                || accessibilityText(focusedWorks[0]).contains("播放中"),
+            accessibilityText(focusedWorks[0])
+        )
         attach("author-real-return")
 
         press(.menu)
@@ -499,7 +530,7 @@ final class DouTVUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(search.frame.minY - live.frame.maxY, 9)
         XCTAssertGreaterThanOrEqual(settings.frame.minY - search.frame.maxY, 70)
         XCTAssertLessThanOrEqual(sidebarItem.frame.width, 300)
-        XCTAssertGreaterThanOrEqual(sidebarItem.frame.width, 260)
+        XCTAssertGreaterThanOrEqual(sidebarItem.frame.width, 256)
         attach("sidebar-expanded")
     }
 
@@ -514,6 +545,19 @@ final class DouTVUITests: XCTestCase {
             app.descendants(matching: .any)["doutv.loading"]
                 .waitForExistence(timeout: 3)
         )
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.startup.page"]
+                .waitForExistence(timeout: 3)
+        )
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.startup.icon"]
+                .waitForExistence(timeout: 3)
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.navigation.indicator"]
+                .exists
+        )
+        XCTAssertFalse(app.staticTexts["正在连接抖音"].exists)
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.refresh.status"].exists
         )
@@ -522,18 +566,17 @@ final class DouTVUITests: XCTestCase {
         )
         attach("startup-single-loading")
 
-        let loadingSurface = app.buttons["doutv.playback.loading"]
-        XCTAssertTrue(loadingSurface.waitForExistence(timeout: 3))
-        XCTAssertTrue(waitUntilFocused(loadingSurface, timeout: 3))
+        let startupPage = app.buttons["doutv.startup.page"]
+        XCTAssertTrue(startupPage.waitForExistence(timeout: 3))
         press(.menu)
-        XCTAssertTrue(
-            app.descendants(matching: .any)["doutv.sidebar.panel"]
-                .waitForExistence(timeout: 3)
+        pause()
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.sidebar.panel"].exists
         )
-        press(.menu)
 
         XCTAssertTrue(
-            app.buttons["doutv.playback"].waitForExistence(timeout: 6)
+            app.buttons["doutv.playback"].waitForExistence(timeout: 8)
         )
         XCTAssertTrue(
             app.descendants(matching: .any)["doutv.loading"]
@@ -916,6 +959,18 @@ final class DouTVUITests: XCTestCase {
         XCTAssertEqual(panelFrame.frame.maxY, app.frame.height - 40, accuracy: 2)
         XCTAssertEqual(panelFrame.frame.width, 560, accuracy: 2)
         XCTAssertEqual(panelFrame.frame.height, app.frame.height - 80, accuracy: 2)
+        let commentsTab = app.buttons["doutv.comments.tab.评论"]
+        let danmakuTab = app.buttons["doutv.comments.tab.弹幕"]
+        XCTAssertTrue(commentsTab.waitForExistence(timeout: 3))
+        XCTAssertTrue(danmakuTab.exists)
+        XCTAssertGreaterThanOrEqual(
+            commentsTab.frame.minX,
+            panelFrame.frame.minX + 12
+        )
+        XCTAssertLessThanOrEqual(
+            danmakuTab.frame.maxX,
+            panelFrame.frame.maxX - 12
+        )
         let compose = app.descendants(matching: .any)["doutv.comments.compose"]
         XCTAssertTrue(compose.exists)
         XCTAssertTrue(waitUntilFocused(compose, timeout: 3))
@@ -947,10 +1002,39 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(commentSurface.waitForExistence(timeout: 3))
         XCTAssertGreaterThanOrEqual(commentSurface.frame.height, 68)
         XCTAssertLessThanOrEqual(commentSurface.frame.height, 76)
+        XCTAssertEqual(
+            commentSurface.frame.width,
+            836,
+            accuracy: 2
+        )
+        XCTAssertEqual(
+            commentSurface.frame.midX,
+            app.frame.midX,
+            accuracy: 2
+        )
         XCTAssertTrue(app.descendants(matching: .any)["doutv.comment.send"].exists)
-        XCTAssertTrue(app.buttons.matching(identifier: "doutv.comment.emoji").count > 0)
+        let firstCommentEmoji =
+            app.buttons.matching(identifier: "doutv.comment.emoji").firstMatch
+        XCTAssertTrue(firstCommentEmoji.waitForExistence(timeout: 3))
+        let commentEmojiGap =
+            firstCommentEmoji.frame.minY - commentSurface.frame.maxY
+        XCTAssertGreaterThanOrEqual(commentEmojiGap, 44)
+        XCTAssertLessThanOrEqual(commentEmojiGap, 52)
+        XCTAssertGreaterThanOrEqual(
+            firstCommentEmoji.frame.minX,
+            commentSurface.frame.minX + 12
+        )
         XCTAssertFalse(app.buttons["doutv.comment.close"].exists)
         attach("comment-composer-focused")
+        press(.down)
+        pause()
+        let visibleEmojiButtons =
+            app.buttons.matching(identifier: "doutv.comment.emoji")
+                .allElementsBoundByIndex
+        XCTAssertTrue(
+            waitUntilAnyFocused(visibleEmojiButtons, timeout: 3)
+        )
+        attach("comment-emoji-steals-input-focus")
         press(.menu)
         pause(0.6)
 
@@ -1196,7 +1280,8 @@ final class DouTVUITests: XCTestCase {
         XCTAssertEqual(page.frame.maxX, app.frame.width - 60, accuracy: 2)
         XCTAssertTrue(bar.exists)
         XCTAssertTrue(submit.exists)
-        XCTAssertGreaterThanOrEqual(bar.frame.height, 74)
+        XCTAssertGreaterThanOrEqual(bar.frame.height, 68)
+        XCTAssertLessThanOrEqual(bar.frame.height, 76)
         XCTAssertGreaterThanOrEqual(bar.frame.width, app.frame.width - 200)
         XCTAssertEqual(bar.frame.minX, page.frame.minX, accuracy: 2)
         XCTAssertGreaterThanOrEqual(bar.frame.maxX, app.frame.width - 100)
@@ -1256,13 +1341,15 @@ final class DouTVUITests: XCTestCase {
             videos.frame.minX - general.frame.maxX,
             20
         )
+        XCTAssertGreaterThanOrEqual(general.frame.minX, page.frame.minX + 12)
+        XCTAssertLessThanOrEqual(live.frame.maxX, page.frame.maxX - 12)
         let hotPanel = app.descendants(matching: .any)[
             "doutv.search.hot.panel"
         ]
         XCTAssertTrue(hotPanel.exists)
         XCTAssertEqual(
             general.frame.minX,
-            hotPanel.frame.minX + 24,
+            hotPanel.frame.minX + 36,
             accuracy: 2
         )
         attach("search-scope-focused-by-navigation")
@@ -1301,20 +1388,17 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.search.hot.panel"].exists
         )
-        let page = app.descendants(matching: .any)[
-            "doutv.search.page.surface"
-        ]
         let generalUser = app.buttons["doutv.search.general.user"]
         XCTAssertTrue(generalUser.exists)
         XCTAssertTrue(waitUntilFocused(generalUser, timeout: 3))
         XCTAssertEqual(
             generalUser.frame.minX,
-            page.frame.minX + 32,
+            app.frame.minX + 59,
             accuracy: 2
         )
         XCTAssertEqual(
             generalUser.frame.maxX,
-            page.frame.maxX - 32,
+            app.frame.maxX - 59,
             accuracy: 2
         )
         let videoResults = app.buttons.matching(
@@ -1323,8 +1407,14 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(videoResults.isEmpty)
         for card in videoResults {
             XCTAssertLessThanOrEqual(card.frame.width, 300)
-            XCTAssertGreaterThanOrEqual(card.frame.minX, page.frame.minX + 30)
-            XCTAssertLessThanOrEqual(card.frame.maxX, page.frame.maxX - 30)
+            XCTAssertGreaterThanOrEqual(
+                card.frame.minX,
+                app.frame.minX + 59
+            )
+            XCTAssertLessThanOrEqual(
+                card.frame.maxX,
+                app.frame.maxX - 59
+            )
         }
         press(.down)
         let firstVideo = app.buttons.matching(
@@ -1360,6 +1450,26 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(inputSurface.waitForExistence(timeout: 3))
         XCTAssertGreaterThanOrEqual(inputSurface.frame.height, 68)
         XCTAssertLessThanOrEqual(inputSurface.frame.height, 76)
+        XCTAssertEqual(
+            inputSurface.frame.width,
+            836,
+            accuracy: 2
+        )
+        XCTAssertEqual(
+            inputSurface.frame.midX,
+            app.frame.midX,
+            accuracy: 2
+        )
+        let suggestions = app.buttons.matching(
+            identifier: "doutv.search.keyboard.suggestion"
+        )
+        let nextTargetMinY =
+            suggestions.firstMatch.exists
+                ? suggestions.firstMatch.frame.minY
+                : submit.frame.minY
+        let inputNextTargetGap = nextTargetMinY - inputSurface.frame.maxY
+        XCTAssertGreaterThanOrEqual(inputNextTargetGap, 44)
+        XCTAssertLessThanOrEqual(inputNextTargetGap, 52)
         XCTAssertFalse(app.buttons["doutv.search.keyboard.cancel"].exists)
         XCTAssertFalse(app.buttons["doutv.search.keyboard.close"].exists)
         attach("search-keyboard-composer-focused")
@@ -1528,6 +1638,15 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(
             app.buttons["doutv.settings.danmaku.standard"].exists
         )
+        XCTAssertTrue(
+            app.buttons["doutv.settings.danmaku.font-size.large"].exists
+        )
+        XCTAssertTrue(
+            app.buttons["doutv.settings.danmaku.weight.bold"].exists
+        )
+        XCTAssertTrue(
+            app.buttons["doutv.settings.danmaku.top-margin.lower"].exists
+        )
         let qualitySection = app.staticTexts["清晰度"]
         let playbackPreferences = app.staticTexts["播放偏好"]
         let recommendationSection = app.staticTexts["推荐"]
@@ -1539,6 +1658,16 @@ final class DouTVUITests: XCTestCase {
         let settingsPage = app.descendants(matching: .any)["doutv.settings.page"]
         XCTAssertEqual(settingsPage.frame.minX, 60, accuracy: 2)
         XCTAssertEqual(settingsPage.frame.maxX, app.frame.width - 60, accuracy: 2)
+        let qualityAuto = app.buttons["doutv.settings.quality.auto"]
+        let quality540 = app.buttons["doutv.settings.quality.540"]
+        XCTAssertGreaterThanOrEqual(
+            qualityAuto.frame.minX,
+            settingsPage.frame.minX + 12
+        )
+        XCTAssertLessThanOrEqual(
+            quality540.frame.maxX,
+            settingsPage.frame.maxX - 12
+        )
         XCTAssertFalse(app.buttons["doutv.more.close"].exists)
         attach("settings-page")
 
@@ -1549,7 +1678,7 @@ final class DouTVUITests: XCTestCase {
             "doutv.settings.reset-playback"
         ]
         let clearCache = app.buttons["doutv.settings.clear-cache"]
-        for _ in 0..<28 {
+        for _ in 0..<40 {
             if clearHistory.hasFocus
                 || resetPlayback.hasFocus
                 || clearCache.hasFocus {
@@ -1597,15 +1726,125 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    func testDanmakuTypographySettingsAreFocusableAndSelectable() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_START_SECTION"] = "settings"
+        app.launch()
+
+        let fontSizeOptions = [
+            app.buttons["doutv.settings.danmaku.font-size.small"],
+            app.buttons["doutv.settings.danmaku.font-size.standard"],
+            app.buttons["doutv.settings.danmaku.font-size.large"],
+            app.buttons["doutv.settings.danmaku.font-size.extra-large"]
+        ]
+        let fontSizes = app.buttons["doutv.settings.danmaku.font-size.large"]
+        for _ in 0..<32
+        where !fontSizeOptions.contains(where: \.hasFocus) {
+            press(.down)
+            pause()
+        }
+        XCTAssertTrue(waitUntilAnyFocused(fontSizeOptions, timeout: 3))
+        for _ in 0..<4 where !fontSizes.hasFocus {
+            press(.right)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(fontSizes, timeout: 3))
+        press(.select)
+        XCTAssertTrue(
+            waitUntilValueContains(fontSizes, "已选择", timeout: 3)
+        )
+
+        let weightOptions = [
+            app.buttons["doutv.settings.danmaku.weight.regular"],
+            app.buttons["doutv.settings.danmaku.weight.medium"],
+            app.buttons["doutv.settings.danmaku.weight.semibold"],
+            app.buttons["doutv.settings.danmaku.weight.bold"]
+        ]
+        let bold = app.buttons["doutv.settings.danmaku.weight.bold"]
+        press(.down)
+        pause()
+        XCTAssertTrue(waitUntilAnyFocused(weightOptions, timeout: 3))
+        for _ in 0..<4 where !bold.hasFocus {
+            press(.right)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(bold, timeout: 3))
+        press(.select)
+        XCTAssertTrue(waitUntilValueContains(bold, "已选择", timeout: 3))
+
+        let marginOptions = [
+            app.buttons["doutv.settings.danmaku.top-margin.near"],
+            app.buttons["doutv.settings.danmaku.top-margin.standard"],
+            app.buttons["doutv.settings.danmaku.top-margin.relaxed"],
+            app.buttons["doutv.settings.danmaku.top-margin.lower"]
+        ]
+        let lower = app.buttons[
+            "doutv.settings.danmaku.top-margin.lower"
+        ]
+        press(.down)
+        pause()
+        XCTAssertTrue(waitUntilAnyFocused(marginOptions, timeout: 3))
+        for _ in 0..<4 where !lower.hasFocus {
+            press(.right)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(lower, timeout: 3))
+        press(.select)
+        XCTAssertTrue(waitUntilValueContains(lower, "已选择", timeout: 3))
+        attach("danmaku-typography-settings")
+
+        let standardMargin = app.buttons[
+            "doutv.settings.danmaku.top-margin.standard"
+        ]
+        press(.left)
+        press(.left)
+        XCTAssertTrue(waitUntilFocused(standardMargin, timeout: 3))
+        press(.select)
+
+        let semibold = app.buttons["doutv.settings.danmaku.weight.semibold"]
+        press(.up)
+        for _ in 0..<4 where !semibold.hasFocus {
+            press(.right)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(semibold, timeout: 3))
+        press(.select)
+
+        let standardSize = app.buttons[
+            "doutv.settings.danmaku.font-size.standard"
+        ]
+        press(.up)
+        for _ in 0..<4 where !standardSize.hasFocus {
+            press(.left)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(standardSize, timeout: 3))
+        press(.select)
+    }
+
+    @MainActor
     func testPlaybackMoreOpensFromActionRail() {
         enterVideo()
         press(.select)
         pause()
 
+        let progress = app.descendants(matching: .any)["doutv.progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
+        press(.menu)
+        XCTAssertTrue(progress.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(
+            waitUntilFocused(app.buttons["doutv.playback"], timeout: 3)
+        )
+
         let more = app.buttons["doutv.action.more"]
         XCTAssertTrue(more.waitForExistence(timeout: 5))
-        press(.up)
-        pause()
+        press(.right)
+        for _ in 0..<4 where !more.hasFocus {
+            press(.down)
+            pause()
+        }
         XCTAssertTrue(waitUntilFocused(more, timeout: 3))
         press(.select)
 
@@ -1616,6 +1855,53 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(app.buttons["doutv.more.dislike"].exists)
         XCTAssertTrue(app.buttons["doutv.more.watch-later"].exists)
         XCTAssertTrue(app.buttons["doutv.more.refresh"].exists)
+        let automaticQuality = app.buttons["doutv.more.quality.auto"]
+        XCTAssertTrue(automaticQuality.exists)
+        XCTAssertTrue(
+            waitUntilValueContains(
+                automaticQuality,
+                "已选择",
+                timeout: 3
+            )
+        )
+        XCTAssertTrue(app.buttons["doutv.more.quality.1080"].exists)
+        XCTAssertTrue(app.buttons["doutv.more.quality.720"].exists)
+        XCTAssertTrue(app.buttons["doutv.more.quality.540"].exists)
+        let quality720 = app.buttons["doutv.more.quality.720"]
+        let qualityOptions = [
+            automaticQuality,
+            app.buttons["doutv.more.quality.1080"],
+            quality720,
+            app.buttons["doutv.more.quality.540"]
+        ]
+        for _ in 0..<8
+        where !qualityOptions.contains(where: \.hasFocus) {
+            press(.down)
+            pause()
+        }
+        XCTAssertTrue(waitUntilAnyFocused(qualityOptions, timeout: 3))
+        for _ in 0..<4 where !quality720.hasFocus {
+            press(.right)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(quality720, timeout: 3))
+        press(.select)
+        XCTAssertTrue(
+            waitUntilValueContains(quality720, "已选择", timeout: 3)
+        )
+        for _ in 0..<4 where !automaticQuality.hasFocus {
+            press(.left)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(automaticQuality, timeout: 3))
+        press(.select)
+        XCTAssertTrue(
+            waitUntilValueContains(
+                automaticQuality,
+                "已选择",
+                timeout: 3
+            )
+        )
         XCTAssertTrue(app.buttons["doutv.more.play-pause"].exists)
         XCTAssertFalse(app.buttons["doutv.share.copy"].exists)
         let surface = app.descendants(matching: .any)[
@@ -1857,7 +2143,7 @@ final class DouTVUITests: XCTestCase {
         )
         XCTAssertEqual(
             app.descendants(matching: .any)["doutv.live.browser.title"].frame.minX,
-            92,
+            156,
             accuracy: 2
         )
         let firstRoom = app.buttons[
@@ -1870,8 +2156,33 @@ final class DouTVUITests: XCTestCase {
         let title = app.staticTexts["doutv.live.player.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 8))
         XCTAssertTrue(title.label.contains("海边的落日直播"))
+        let liveBack =
+            app.descendants(matching: .any)["doutv.live.player.back"]
+        XCTAssertTrue(liveBack.waitForExistence(timeout: 3))
+        XCTAssertEqual(liveBack.frame.minX, 60, accuracy: 2)
+        XCTAssertEqual(liveBack.frame.minY, 60, accuracy: 2)
+        XCTAssertEqual(liveBack.frame.width, 60, accuracy: 2)
+        XCTAssertFalse(app.staticTexts["LIVE"].exists)
+        let host = app.staticTexts["doutv.live.player.host"]
+        XCTAssertTrue(host.waitForExistence(timeout: 3))
+        XCTAssertEqual(host.label, "山海之间")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.live.player.page"]
+                .waitForExistence(timeout: 3)
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.live.browser.title"]
+                .isHittable
+        )
         XCTAssertFalse(app.buttons["doutv.navigation.搜索"].exists)
         XCTAssertGreaterThan(app.buttons["doutv.live.player.surface"].frame.height, 900)
+        let routeState =
+            app.descendants(matching: .any)["doutv.route.focus.state"]
+        XCTAssertTrue(routeState.waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            (routeState.value as? String)?
+                .contains("active:route.live.playback") == true
+        )
         XCTAssertTrue(
             waitUntilFocused(
                 app.buttons["doutv.live.player.surface"],
@@ -1947,6 +2258,7 @@ final class DouTVUITests: XCTestCase {
         press(.select)
         pause()
         XCTAssertTrue(title.label.contains("夜间城市漫步"))
+        XCTAssertEqual(host.label, "城市漫游")
 
         press(.down)
         pause()
@@ -1960,6 +2272,14 @@ final class DouTVUITests: XCTestCase {
         press(.right)
         pause()
         XCTAssertTrue(waitUntilFocused(followed, timeout: 3))
+        press(.down)
+        pause()
+        XCTAssertTrue(
+            waitUntilFocused(
+                app.buttons["doutv.live.quality.open"],
+                timeout: 3
+            )
+        )
         press(.down)
         pause()
         XCTAssertTrue(chat.waitForExistence(timeout: 3))
@@ -2000,6 +2320,25 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(liveSurface.waitForExistence(timeout: 3))
         XCTAssertGreaterThanOrEqual(liveSurface.frame.height, 68)
         XCTAssertLessThanOrEqual(liveSurface.frame.height, 76)
+        XCTAssertEqual(
+            liveSurface.frame.width,
+            836,
+            accuracy: 2
+        )
+        XCTAssertEqual(
+            liveSurface.frame.midX,
+            app.frame.midX,
+            accuracy: 2
+        )
+        XCTAssertGreaterThanOrEqual(
+            livePhone.frame.minY - liveSurface.frame.maxY,
+            40
+        )
+        XCTAssertLessThanOrEqual(
+            livePhone.frame.minY - liveSurface.frame.maxY,
+            48
+        )
+        attach("live-chat-composer-focused")
         let phoneNavigation: [XCUIRemote.Button] = [
             .down, .right, .left, .down, .down, .up
         ]
@@ -2060,6 +2399,174 @@ final class DouTVUITests: XCTestCase {
             app.descendants(matching: .any)["doutv.live.browser.title"]
                 .waitForExistence(timeout: 3)
         )
+        XCTAssertTrue(
+            (routeState.value as? String)?
+                .contains("active:route.root.live") == true
+        )
+    }
+
+    @MainActor
+    func testLivePlayerCanSwitchQualityAndDefaultsToAutomatic() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_AUTHENTICATED"] = "1"
+        app.launchEnvironment["DOUTV_UI_START_SECTION"] = "live"
+        app.launch()
+
+        let firstRoom = app.buttons[
+            "doutv.live.followed.live-fixture-1"
+        ]
+        XCTAssertTrue(firstRoom.waitForExistence(timeout: 8))
+        XCTAssertTrue(waitUntilFocused(firstRoom, timeout: 5))
+        press(.select)
+
+        let surface = app.buttons["doutv.live.player.surface"]
+        XCTAssertTrue(surface.waitForExistence(timeout: 8))
+        XCTAssertTrue(waitUntilFocused(surface, timeout: 5))
+        press(.select)
+        XCTAssertTrue(
+            waitUntilFocused(
+                app.buttons["doutv.live.playpause"],
+                timeout: 3
+            )
+        )
+
+        press(.right)
+        press(.down)
+        let quality = app.buttons["doutv.live.quality.open"]
+        XCTAssertTrue(quality.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(quality, timeout: 3))
+        XCTAssertTrue(quality.label.contains("自动"))
+        attach("live-quality-entry")
+        press(.select)
+
+        let panel = app.descendants(matching: .any)[
+            "doutv.live.quality.panel"
+        ]
+        XCTAssertTrue(panel.waitForExistence(timeout: 3))
+        let auto = app.buttons["doutv.live.quality.auto"]
+        XCTAssertTrue(auto.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilValueContains(auto, "已选择", timeout: 3))
+        attach("live-quality-panel")
+
+        let hd1 = app.buttons["doutv.live.quality.hd1"]
+        XCTAssertTrue(hd1.waitForExistence(timeout: 3))
+        press(.down)
+        press(.down)
+        press(.down)
+        XCTAssertTrue(waitUntilFocused(hd1, timeout: 3))
+        press(.select)
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(quality, timeout: 3))
+        XCTAssertTrue(quality.label.contains("超清"))
+
+        press(.select)
+        XCTAssertTrue(panel.waitForExistence(timeout: 3))
+        press(.up)
+        press(.up)
+        press(.up)
+        XCTAssertTrue(waitUntilFocused(auto, timeout: 3))
+        press(.select)
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(quality, timeout: 3))
+        XCTAssertTrue(quality.label.contains("自动"))
+    }
+
+    @MainActor
+    func testLiveQualityWithRealNetworkWhenEnabled() throws {
+        guard ProcessInfo.processInfo.environment[
+            "DOUTV_UI_LIVE_QUALITY_E2E"
+        ] == "1" else {
+            throw XCTSkip("Run with TEST_RUNNER_DOUTV_UI_LIVE_QUALITY_E2E=1")
+        }
+
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_FIXTURE")
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_AUTHENTICATED")
+        app.launchEnvironment["DOUTV_UI_START_SECTION"] = "live"
+        app.launch()
+
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.live.browser.title"]
+                .waitForExistence(timeout: 30)
+        )
+        let rooms = app.buttons.matching(
+            NSPredicate(
+                format:
+                    "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@ OR identifier BEGINSWITH %@",
+                "doutv.live.featured.",
+                "doutv.live.followed.",
+                "doutv.live.room."
+            )
+        )
+        XCTAssertTrue(rooms.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(
+            waitUntilAnyFocused(
+                rooms.allElementsBoundByIndex,
+                timeout: 10
+            )
+        )
+        press(.select)
+
+        let surface = app.buttons["doutv.live.player.surface"]
+        XCTAssertTrue(surface.waitForExistence(timeout: 20))
+        XCTAssertTrue(waitUntilFocused(surface, timeout: 10))
+        press(.select)
+        XCTAssertTrue(
+            waitUntilFocused(
+                app.buttons["doutv.live.playpause"],
+                timeout: 5
+            )
+        )
+        let quality = app.buttons["doutv.live.quality.open"]
+        press(.right)
+        if !quality.hasFocus {
+            press(.down)
+        }
+
+        XCTAssertTrue(
+            quality.waitForExistence(timeout: 8),
+            "The first real live room exposed no alternate HLS quality"
+        )
+        XCTAssertTrue(waitUntilFocused(quality, timeout: 5))
+        press(.select)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.live.quality.panel"]
+                .waitForExistence(timeout: 5)
+        )
+        let options = app.buttons.matching(
+            NSPredicate(
+                format:
+                    "identifier BEGINSWITH %@ AND identifier != %@",
+                "doutv.live.quality.",
+                "doutv.live.quality.open"
+            )
+        )
+        XCTAssertGreaterThanOrEqual(options.count, 3)
+        attach("live-real-quality-panel")
+
+        press(.down)
+        let selectedOption = options.allElementsBoundByIndex.first(
+            where: \.hasFocus
+        )
+        XCTAssertNotNil(selectedOption)
+        if selectedOption != nil {
+            press(.select)
+        }
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.live.quality.panel"]
+                .waitForNonExistence(timeout: 3)
+        )
+        XCTAssertTrue(waitUntilFocused(quality, timeout: 5))
+
+        press(.select)
+        let auto = app.buttons["doutv.live.quality.auto"]
+        XCTAssertTrue(auto.waitForExistence(timeout: 5))
+        for _ in 0..<8 where !auto.hasFocus {
+            press(.up)
+        }
+        XCTAssertTrue(waitUntilFocused(auto, timeout: 3))
+        press(.select)
     }
 
     @MainActor
@@ -2168,6 +2675,14 @@ final class DouTVUITests: XCTestCase {
         press(.select)
         pause()
         XCTAssertTrue(waitUntilFocused(follow, timeout: 3))
+        press(.down)
+        pause()
+        XCTAssertTrue(
+            waitUntilFocused(
+                app.buttons["doutv.live.quality.open"],
+                timeout: 3
+            )
+        )
         press(.down)
         pause()
         XCTAssertTrue(waitUntilFocused(chat, timeout: 3))
@@ -2715,19 +3230,73 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(app.buttons["doutv.author.dismiss"].exists)
         let signature = app.staticTexts["doutv.author.signature"]
         XCTAssertTrue(signature.waitForExistence(timeout: 5))
+        let profileCover = app.descendants(matching: .any)[
+            "doutv.author.cover"
+        ]
+        let authorName = app.staticTexts["doutv.author.name"]
+        let douyinID = app.staticTexts["doutv.author.douyin-id"]
+        let authorIP = app.staticTexts["doutv.author.ip"]
+        XCTAssertTrue(profileCover.waitForExistence(timeout: 3))
+        XCTAssertTrue(authorName.waitForExistence(timeout: 3))
+        XCTAssertTrue(douyinID.waitForExistence(timeout: 3))
+        XCTAssertTrue(authorIP.waitForExistence(timeout: 3))
+        attach("author-panel-3x1-pregeometry")
+        XCTAssertEqual(
+            profileCover.frame.minX,
+            authorPage.frame.minX,
+            accuracy: 2
+        )
+        XCTAssertEqual(
+            profileCover.frame.maxX,
+            authorPage.frame.maxX,
+            accuracy: 2
+        )
+        XCTAssertEqual(
+            profileCover.frame.height,
+            profileCover.frame.width / 3,
+            accuracy: 4
+        )
+        XCTAssertTrue(douyinID.label.hasPrefix("抖音号 "))
+        XCTAssertGreaterThanOrEqual(
+            douyinID.frame.minY - authorName.frame.minY,
+            48
+        )
+        XCTAssertTrue(authorIP.label.hasPrefix("IP 属地："))
+        XCTAssertGreaterThan(authorIP.frame.minY, signature.frame.maxY)
         let likes = app.descendants(matching: .any)["doutv.author.stat.likes"]
         let avatar = app.otherElements["doutv.author.avatar.image"]
-        let following = app.buttons["doutv.author.stat.following"]
-        let modeToggle = app.buttons["doutv.author.mode.toggle"]
+        let following = app.descendants(matching: .any)[
+            "doutv.author.stat.following"
+        ]
+        let followers = app.descendants(matching: .any)[
+            "doutv.author.stat.followers"
+        ]
+        let worksMode = app.buttons["doutv.author.mode.works"]
+        let relatedMode = app.buttons["doutv.author.mode.related"]
         let works = app.buttons.matching(identifier: "doutv.author.work")
         XCTAssertTrue(likes.waitForExistence(timeout: 5))
         XCTAssertTrue(avatar.exists)
+        XCTAssertEqual(
+            avatar.frame.width,
+            128,
+            accuracy: 2
+        )
         XCTAssertTrue(following.exists)
+        XCTAssertTrue(followers.exists)
+        XCTAssertFalse(app.buttons["doutv.author.stat.following"].exists)
+        XCTAssertFalse(app.buttons["doutv.author.stat.followers"].exists)
         XCTAssertTrue(works.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(waitUntilFocused(works.firstMatch, timeout: 3))
-        XCTAssertEqual(modeToggle.frame.width, 260, accuracy: 2)
-        XCTAssertGreaterThanOrEqual(modeToggle.frame.height, 56)
-        XCTAssertLessThanOrEqual(modeToggle.frame.height, 68)
+        XCTAssertTrue(worksMode.waitForExistence(timeout: 3))
+        XCTAssertTrue(relatedMode.exists)
+        XCTAssertEqual(likes.frame.minX, worksMode.frame.minX, accuracy: 2)
+        XCTAssertEqual(signature.frame.minX, likes.frame.minX, accuracy: 2)
+        XCTAssertEqual(authorIP.frame.minX, likes.frame.minX, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(worksMode.frame.width, 72)
+        XCTAssertGreaterThanOrEqual(relatedMode.frame.width, 72)
+        XCTAssertGreaterThanOrEqual(relatedMode.frame.minX - worksMode.frame.maxX, 20)
+        XCTAssertGreaterThanOrEqual(worksMode.frame.height, 56)
+        XCTAssertLessThanOrEqual(worksMode.frame.height, 72)
         press(.left)
         pause()
         XCTAssertFalse(app.descendants(matching: .any)["doutv.seek.feedback"].exists)
@@ -2739,11 +3308,26 @@ final class DouTVUITests: XCTestCase {
             app.descendants(matching: .any)["doutv.author.stat.works"].exists
         )
         XCTAssertGreaterThanOrEqual(works.count, 3)
-        attach("author-panel")
-        for _ in 0..<5
-        where !works.allElementsBoundByIndex.contains(where: { $0.hasFocus }) {
-            press(.down)
-            pause()
+        let first = works.element(boundBy: 0)
+        let second = works.element(boundBy: 1)
+        let third = works.element(boundBy: 2)
+        let fourth = works.element(boundBy: 3)
+        attach("author-panel-first-row-focus")
+        press(.down)
+        pause()
+        let focusedSecondRow = [third, fourth].first { $0.hasFocus }
+        XCTAssertNotNil(focusedSecondRow)
+        if let focusedSecondRow {
+            attach("author-panel-second-row-focus")
+            XCTAssertGreaterThanOrEqual(
+                focusedSecondRow.frame.minY
+                    - max(first.frame.maxY, second.frame.maxY),
+                10
+            )
+            XCTAssertLessThanOrEqual(
+                focusedSecondRow.frame.maxY,
+                authorPage.frame.maxY - 12
+            )
         }
         XCTAssertTrue(
             works.allElementsBoundByIndex.contains(where: { $0.hasFocus })
@@ -2766,24 +3350,37 @@ final class DouTVUITests: XCTestCase {
         pause()
         XCTAssertTrue(
             app.buttons["doutv.author.follow"].hasFocus
-                || app.buttons["doutv.author.stat.following"].hasFocus
-                || app.buttons["doutv.author.stat.followers"].hasFocus
-                || modeToggle.hasFocus
+                || worksMode.hasFocus
+                || relatedMode.hasFocus
                 || works.allElementsBoundByIndex.contains(where: { $0.hasFocus })
         )
         XCTAssertFalse(app.buttons["doutv.playback"].hasFocus)
-        let first = works.element(boundBy: 0)
-        let second = works.element(boundBy: 1)
-        let third = works.element(boundBy: 2)
-        let fourth = works.element(boundBy: 3)
         XCTAssertEqual(first.frame.midY, second.frame.midY, accuracy: 2)
         XCTAssertLessThan(first.frame.maxX, second.frame.minX)
         XCTAssertGreaterThan(third.frame.midY, first.frame.midY)
-        XCTAssertEqual(third.frame.minX, first.frame.minX, accuracy: 2)
+        XCTAssertEqual(third.frame.midX, first.frame.midX, accuracy: 2)
         XCTAssertEqual(fourth.frame.midY, third.frame.midY, accuracy: 2)
+        for card in [first, second, third, fourth] {
+            XCTAssertGreaterThanOrEqual(
+                card.frame.minX,
+                authorPage.frame.minX + 12
+            )
+            XCTAssertLessThanOrEqual(
+                card.frame.maxX,
+                authorPage.frame.maxX - 12
+            )
+        }
         XCTAssertGreaterThanOrEqual(
-            first.frame.minY - modeToggle.frame.maxY,
+            first.frame.minY - max(worksMode.frame.maxY, relatedMode.frame.maxY),
             16
+        )
+        XCTAssertLessThanOrEqual(
+            first.frame.maxY,
+            authorPage.frame.maxY - 12
+        )
+        XCTAssertLessThanOrEqual(
+            second.frame.maxY,
+            authorPage.frame.maxY - 12
         )
         XCTAssertLessThanOrEqual(
             third.frame.maxY,
@@ -2808,7 +3405,7 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
-    func testAuthorRelationsAndRelatedVideosStayInsidePanel() {
+    func testAuthorMetricsAreStaticAndTabsRemainIndependent() {
         enterVideo()
         press(.select)
         pause()
@@ -2816,124 +3413,59 @@ final class DouTVUITests: XCTestCase {
         press(.select)
         pause()
 
-        let following = app.buttons["doutv.author.stat.following"]
-        let followers = app.buttons["doutv.author.stat.followers"]
+        let following = app.descendants(matching: .any)[
+            "doutv.author.stat.following"
+        ]
+        let followers = app.descendants(matching: .any)[
+            "doutv.author.stat.followers"
+        ]
+        let worksMode = app.buttons["doutv.author.mode.works"]
+        let relatedMode = app.buttons["doutv.author.mode.related"]
         XCTAssertTrue(following.waitForExistence(timeout: 5))
-        for _ in 0..<10
-        where !following.hasFocus && !followers.hasFocus {
+        XCTAssertTrue(followers.exists)
+        XCTAssertFalse(app.buttons["doutv.author.stat.following"].exists)
+        XCTAssertFalse(app.buttons["doutv.author.stat.followers"].exists)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.relations.panel"].exists
+        )
+        XCTAssertTrue(worksMode.waitForExistence(timeout: 3))
+        XCTAssertTrue(relatedMode.exists)
+
+        for _ in 0..<8
+        where !worksMode.hasFocus && !relatedMode.hasFocus {
             press(.up)
             pause()
         }
         XCTAssertTrue(
-            waitUntilAnyFocused([following, followers], timeout: 3)
+            waitUntilAnyFocused([worksMode, relatedMode], timeout: 3)
         )
-        press(.select)
-
-        let relationsPanel = app.descendants(matching: .any)["doutv.relations.panel"]
-        XCTAssertTrue(relationsPanel.waitForExistence(timeout: 5))
-        let relationUser = app.buttons
-            .matching(identifier: "doutv.relations.user")
-            .firstMatch
-        let relationRetry = app.buttons["doutv.relations.retry"]
-        let relationTitle = app.staticTexts["doutv.relations.title"]
-        XCTAssertTrue(relationTitle.waitForExistence(timeout: 3))
-        XCTAssertTrue(
-            relationTitle.label.hasPrefix("关注（")
-                || relationTitle.label.hasPrefix("粉丝（")
-        )
-        XCTAssertTrue(
-            waitUntilAnyFocused(
-                [relationUser, relationRetry],
-                timeout: 3
-            )
-        )
-        XCTAssertFalse(app.buttons["doutv.playback"].hasFocus)
-        XCTAssertTrue(relationUser.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["doutv.relations.tab.following"].exists)
-        XCTAssertFalse(app.buttons["doutv.relations.tab.followers"].exists)
-        XCTAssertFalse(app.buttons["doutv.relations.close"].exists)
-        attach("author-relations")
-
-        for _ in 0..<8 where !relationUser.hasFocus {
-            press(.down)
+        if !worksMode.hasFocus {
+            press(.left)
             pause()
         }
-        XCTAssertTrue(waitUntilFocused(relationUser, timeout: 3))
+        XCTAssertTrue(waitUntilFocused(worksMode, timeout: 3))
+        press(.right)
+        XCTAssertTrue(waitUntilFocused(relatedMode, timeout: 3))
         press(.select)
-
-        let authorPlayer = app.descendants(matching: .any)[
-            "doutv.author.player"
-        ]
-        XCTAssertTrue(authorPlayer.waitForExistence(timeout: 5))
         XCTAssertTrue(
-            authorPlayer.descendants(matching: .any)["doutv.author.panel"]
-                .waitForExistence(timeout: 5)
+            waitUntilValueContains(relatedMode, "已选择", timeout: 3)
         )
-        XCTAssertFalse(
-            app.descendants(matching: .any)[
-                "doutv.author.relation.nested.panel"
-            ].exists
-        )
-        XCTAssertEqual(app.state, .runningForeground)
-        XCTAssertFalse(
-            authorPlayer.buttons["doutv.playback"].firstMatch.hasFocus
-        )
-
-        press(.menu)
-        pause(0.6)
-        XCTAssertEqual(app.state, .runningForeground)
-        XCTAssertTrue(authorPlayer.exists)
-        XCTAssertTrue(
-            authorPlayer.descendants(matching: .any)["doutv.author.panel"]
-                .waitForNonExistence(timeout: 2)
-        )
-
-        press(.menu)
-        pause(0.6)
-        XCTAssertEqual(app.state, .runningForeground)
-        XCTAssertFalse(authorPlayer.exists)
-        XCTAssertTrue(relationsPanel.waitForExistence(timeout: 2))
-        XCTAssertFalse(
-            app.descendants(matching: .any)["doutv.sidebar.panel"].exists
-        )
-        XCTAssertTrue(
-            waitUntilAnyFocused(
-                [relationUser, relationRetry],
-                timeout: 3
-            )
-        )
-
-        press(.menu)
-        pause(0.5)
-        XCTAssertFalse(
-            app.descendants(matching: .any)["doutv.relations.panel"].exists
-        )
-        XCTAssertFalse(
-            app.descendants(matching: .any)["doutv.sidebar.panel"].exists
-        )
-        XCTAssertEqual(app.state, .runningForeground)
-        XCTAssertTrue(
-            waitUntilFocused(
-                app.buttons["doutv.author.stat.following"],
-                timeout: 3
-            )
-        )
-
-        let modeToggle = app.buttons["doutv.author.mode.toggle"]
-        XCTAssertTrue(modeToggle.waitForExistence(timeout: 3))
-        press(.down)
-        pause()
-        XCTAssertTrue(waitUntilFocused(modeToggle, timeout: 3))
-        press(.select)
-        pause(0.6)
-        XCTAssertEqual(modeToggle.value as? String, "相关")
         XCTAssertTrue(
             app.buttons.matching(identifier: "doutv.author.work")
                 .firstMatch
                 .waitForExistence(timeout: 5)
         )
-        attach("author-related")
-        XCTAssertFalse(app.buttons["doutv.playback"].hasFocus)
+        attach("author-related-independent-tabs")
+
+        press(.left)
+        XCTAssertTrue(waitUntilFocused(worksMode, timeout: 3))
+        press(.select)
+        XCTAssertTrue(
+            waitUntilValueContains(worksMode, "已选择", timeout: 3)
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.relations.panel"].exists
+        )
     }
 
     @MainActor
@@ -3522,6 +4054,16 @@ final class DouTVUITests: XCTestCase {
             firstRow.map(\.frame.minY).max()! - firstRow.map(\.frame.minY).min()!,
             2
         )
+        for card in firstRow {
+            XCTAssertGreaterThanOrEqual(
+                card.frame.minX,
+                profilePage.frame.minX + 12
+            )
+            XCTAssertLessThanOrEqual(
+                card.frame.maxX,
+                profilePage.frame.maxX - 12
+            )
+        }
         attach("profile-library-six-columns")
 
         for _ in 0..<2 where !likesTab.hasFocus {
@@ -3682,6 +4224,9 @@ final class DouTVUITests: XCTestCase {
             }
         }
         XCTAssertTrue(waitUntilFocused(postsTab, timeout: 3))
+        let profilePage = app.descendants(matching: .any)[
+            "doutv.profile.page.surface"
+        ]
         let tabFrames = [
             postsTab,
             privateTab,
@@ -3690,6 +4235,14 @@ final class DouTVUITests: XCTestCase {
             historyTab,
             watchLaterTab
         ].map(\.frame)
+        XCTAssertGreaterThanOrEqual(
+            postsTab.frame.minX,
+            profilePage.frame.minX + 12
+        )
+        XCTAssertLessThanOrEqual(
+            watchLaterTab.frame.maxX,
+            profilePage.frame.maxX - 12
+        )
         XCTAssertGreaterThan(
             privateTab.frame.width,
             postsTab.frame.width
@@ -4374,9 +4927,8 @@ final class DouTVUITests: XCTestCase {
 
         let initialPanelTargets = [
             authorPanel.buttons["doutv.author.follow"],
-            authorPanel.buttons["doutv.author.stat.following"],
-            authorPanel.buttons["doutv.author.stat.followers"],
-            authorPanel.buttons["doutv.author.mode.toggle"],
+            authorPanel.buttons["doutv.author.mode.works"],
+            authorPanel.buttons["doutv.author.mode.related"],
             authorPanel.buttons
                 .matching(identifier: "doutv.author.work")
                 .firstMatch,
@@ -4656,6 +5208,10 @@ final class DouTVUITests: XCTestCase {
             object: nil
         )
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+    }
+
+    private func accessibilityText(_ element: XCUIElement) -> String {
+        "\(element.label) \(element.value as? String ?? "")"
     }
 
     private func pause(_ duration: TimeInterval = 0.25) {

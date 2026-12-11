@@ -311,10 +311,11 @@ final class FocusAndFormattingTests: XCTestCase {
         XCTAssertNil(LivePlayerRemoteRouter.command(for: .down))
     }
 
-    func testLiveControlRailMovesFromFollowedDownToChat() {
+    func testLiveControlRailMovesThroughQualityToChat() {
         let controls: [LivePlaybackControl] = [
             .playPause,
             .followHost,
+            .quality,
             .chat,
             .browse
         ]
@@ -322,6 +323,14 @@ final class FocusAndFormattingTests: XCTestCase {
         XCTAssertEqual(
             LivePlaybackControlFocusRouter.move(
                 from: .followHost,
+                direction: .down,
+                available: controls
+            ),
+            .quality
+        )
+        XCTAssertEqual(
+            LivePlaybackControlFocusRouter.move(
+                from: .quality,
                 direction: .down,
                 available: controls
             ),
@@ -478,7 +487,9 @@ final class FocusAndFormattingTests: XCTestCase {
             avatar: "https://cdn.example/avatar.jpg",
             secUid: "fallback-sec",
             uid: "42",
+            douyinID: "fallback_author",
             signature: "公开主页简介",
+            cover: "https://cdn.example/profile-cover.jpg",
             followers: 18_600,
             following: 128,
             likes: 1_280_000,
@@ -489,6 +500,8 @@ final class FocusAndFormattingTests: XCTestCase {
         XCTAssertTrue(author.hasExtendedProfile)
         let profile = author.profile(followStatus: 1)
         XCTAssertEqual(profile.name, "fallback-author")
+        XCTAssertEqual(profile.douyinID, "fallback_author")
+        XCTAssertEqual(profile.cover, "https://cdn.example/profile-cover.jpg")
         XCTAssertEqual(profile.signature, "公开主页简介")
         XCTAssertEqual(profile.followers, 18_600)
         XCTAssertEqual(profile.following, 128)
@@ -496,5 +509,22 @@ final class FocusAndFormattingTests: XCTestCase {
         XCTAssertEqual(profile.works, 46)
         XCTAssertEqual(profile.ip, "上海")
         XCTAssertTrue(profile.isFollowing)
+    }
+
+    func testAuthorProfileDecodesDouyinIDAndCover() throws {
+        let data = Data(
+            #"""
+            {
+              "name": "city-author",
+              "avatar": "https://cdn.example/avatar.jpg",
+              "douyinID": "city_author",
+              "cover": "https://cdn.example/cover.jpg"
+            }
+            """#.utf8
+        )
+        let author = try JSONDecoder().decode(FeedAuthor.self, from: data)
+        XCTAssertEqual(author.douyinID, "city_author")
+        XCTAssertEqual(author.cover, "https://cdn.example/cover.jpg")
+        XCTAssertEqual(author.profile().douyinID, "city_author")
     }
 }

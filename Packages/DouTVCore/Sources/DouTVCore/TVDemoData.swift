@@ -46,10 +46,28 @@ public enum TVDemoData {
             height: vertical ? 1_920 : 1_080,
             duration: 72,
             play: "https://example.invalid/doutv/\(id).mp4",
-            cover: networkImageURL("\(id)-cover"),
+            cover: networkImageURL(
+                "\(id)-profile-cover",
+                width: 1_280,
+                height: 256
+            ),
             author: fixtureAuthor(id: id, name: author),
             stats: FeedStats(digg: likes, comment: 1_240, collect: 8_600, share: 920),
-            music: "DouTV · 原声"
+            music: "DouTV · 原声",
+            gears: [
+                FeedVideoGear(
+                    resolution: 1_080,
+                    url: "https://example.invalid/doutv/\(id)-1080.mp4"
+                ),
+                FeedVideoGear(
+                    resolution: 720,
+                    url: "https://example.invalid/doutv/\(id)-720.mp4"
+                ),
+                FeedVideoGear(
+                    resolution: 540,
+                    url: "https://example.invalid/doutv/\(id)-540.mp4"
+                )
+            ]
         )
     }
 
@@ -57,8 +75,13 @@ public enum TVDemoData {
         FeedAuthor(
             name: name,
             avatar: networkImageURL("\(id)-avatar"),
+            douyinID: "doutv_\(id)",
             signature: "记录城市、海岸与日常光影。",
-            cover: networkImageURL("\(id)-cover"),
+            cover: networkImageURL(
+                "\(id)-cover",
+                width: 1_125,
+                height: 633
+            ),
             followers: 186_000,
             following: 128,
             likes: 1_280_000,
@@ -67,7 +90,11 @@ public enum TVDemoData {
         )
     }
 
-    private static func networkImageURL(_ name: String) -> String {
-        "https://picsum.photos/seed/doutv-\(name)/640/960"
+    private static func networkImageURL(
+        _ name: String,
+        width: Int = 640,
+        height: Int = 960
+    ) -> String {
+        "https://picsum.photos/seed/doutv-\(name)/\(width)/\(height)"
     }
 }

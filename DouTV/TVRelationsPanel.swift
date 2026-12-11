@@ -168,7 +168,9 @@ struct TVRelationsPanel: View {
                 .font(.system(size: 24, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 60, height: 60)
-                .background(.ultraThinMaterial, in: Circle())
+                .background {
+                    TVAdaptiveGlassFill(shape: Circle())
+                }
                 .overlay {
                     Circle().stroke(
                         Color.white.opacity(TVDesign.glassBorderOpacity),

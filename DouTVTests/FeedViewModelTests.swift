@@ -79,6 +79,22 @@ final class FeedViewModelTests: XCTestCase {
                 "https://cdn.example/sd1.m3u8"
             ]
         )
+        XCTAssertEqual(
+            room.qualityOptions.map(\.title),
+            ["原画", "超清", "高清"]
+        )
+        XCTAssertEqual(
+            room.orderedQualityOptions(
+                preferredKey: "SD1"
+            ).map(\.key),
+            ["SD1", "ORIGION", "HD1"]
+        )
+        XCTAssertEqual(
+            room.orderedQualityOptions(
+                preferredKey: "MISSING"
+            ).map(\.key),
+            ["ORIGION", "HD1", "SD1"]
+        )
     }
 
     func testLibraryCacheRecordRoundTripsNetworkSnapshot() throws {
@@ -133,6 +149,7 @@ final class FeedViewModelTests: XCTestCase {
             signature: "账号简介",
             secUid: "self-sec",
             uid: "12345",
+            douyinID: "self_douyin",
             followers: 34,
             following: 12,
             likes: 56,
@@ -147,6 +164,7 @@ final class FeedViewModelTests: XCTestCase {
         )
 
         XCTAssertEqual(decoded, profile)
+        XCTAssertEqual(decoded.douyinID, "self_douyin")
     }
 
     func testExplicitLoginFailureIsDistinctFromTransientProfileErrors() {
@@ -362,6 +380,39 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testStartupSnapshotSeedsPlaybackBeforeNetworkFinishes() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FeedStartupRestoreTests.\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = FeedStartupCache(directory: directory)
+        let item = TVDemoData.items[0]
+        let snapshot = FeedStartupSnapshot(
+            items: [item],
+            currentID: item.id,
+            cachedAt: Date()
+        )
+        cache.saveInBackground(snapshot, scope: "guest")
+
+        var restored: FeedStartupSnapshot?
+        for _ in 0..<20 where restored == nil {
+            try await Task.sleep(for: .milliseconds(25))
+            restored = cache.load(scope: "guest")
+        }
+        XCTAssertEqual(restored, snapshot)
+
+        let model = FeedViewModel(
+            usesFixture: true,
+            startupCache: cache
+        )
+        model.restoreStartupSnapshotIfAvailable()
+
+        XCTAssertEqual(model.current?.id, item.id)
+        XCTAssertFalse(model.initialLoadFinished)
+        XCTAssertFalse(model.isWaitingForInitialFeed)
+        XCTAssertFalse(model.progressVisible)
+    }
+
+    @MainActor
     func testWebKitRelationListsWhenEnabled() async throws {
         guard ProcessInfo.processInfo.environment["DOUTV_WEBKIT_TEST"] == "1" else {
             throw XCTSkip("Set DOUTV_WEBKIT_TEST=1 to run the tvOS WebKit test")
@@ -418,6 +469,72 @@ final class FeedViewModelTests: XCTestCase {
         }
 
         try await verifyAuthenticatedReads(client)
+    }
+
+    @MainActor
+    func testLivePublicAuthorProfileCoverWhenEnabled() async throws {
+        guard ProcessInfo.processInfo.environment["DOUTV_LIVE_TEST"] == "1" else {
+            throw XCTSkip("Set DOUTV_LIVE_TEST=1 for the real author profile request")
+        }
+        let client = DouyinClient()
+        let feed = try await client.fetchFeed()
+        print("REAL_AUTHOR_FEED count=\(feed.items.count)")
+
+        var cover: URL?
+        var sampledAuthors: Set<String> = []
+        for item in feed.items.prefix(12) {
+            let author = item.author
+            let key = author.secUid ?? author.uid ?? author.name
+            guard sampledAuthors.insert(key).inserted else { continue }
+            print(
+                "REAL_AUTHOR_FEED_ITEM name=\(author.name) " +
+                    "secUid=\(author.secUid ?? "nil") " +
+                    "douyinID=\(author.douyinID ?? "nil") " +
+                    "cover=\(author.cover ?? "nil")"
+            )
+            if cover == nil {
+                cover = author.cover.flatMap(URL.init(string:))
+            }
+            guard let secUid = author.secUid else { continue }
+            do {
+                let profile = try await client.fetchAuthorProfile(secUid: secUid)
+                print(
+                    "REAL_AUTHOR_PROFILE name=\(profile.name) " +
+                        "douyinID=\(profile.douyinID ?? "nil") " +
+                        "cover=\(profile.cover ?? "nil")"
+                )
+                if cover == nil {
+                    cover = profile.cover.flatMap(URL.init(string:))
+                }
+            } catch {
+                print(
+                    "REAL_AUTHOR_PROFILE_FAILED name=\(author.name) " +
+                        "reason=\(error.localizedDescription)"
+                )
+            }
+            if cover != nil { break }
+        }
+
+        let resolvedCover = try XCTUnwrap(
+            cover,
+            "Real feed and author profiles returned no cover URL"
+        )
+        let (data, response) = try await URLSession.shared.data(from: resolvedCover)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        let image = try XCTUnwrap(UIImage(data: data))
+        XCTAssertGreaterThan(image.size.width, 0)
+        XCTAssertGreaterThan(image.size.height, 0)
+        let pixelWidth = Int(
+            image.size.width * image.scale
+        )
+        let pixelHeight = Int(
+            image.size.height * image.scale
+        )
+        let ratio = Double(pixelWidth) / Double(pixelHeight)
+        print(
+            "REAL_AUTHOR_COVER url=\(resolvedCover.absoluteString) " +
+                "pixel=\(pixelWidth)x\(pixelHeight) ratio=\(ratio)"
+        )
     }
 
     @MainActor
@@ -1513,7 +1630,88 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertTrue(model.danmakuEnabled)
     }
 
-    func testDanmakuUsesReplicaRegionLaneAndTravelMetrics() {
+    @MainActor
+    func testDanmakuIsGatedOffBeforeLiveRootSwap() async {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: "doutv.danmaku_enabled")
+        defaults.set(true, forKey: "doutv.danmaku_enabled")
+        defer {
+            if let previous {
+                defaults.set(previous, forKey: "doutv.danmaku_enabled")
+            } else {
+                defaults.removeObject(forKey: "doutv.danmaku_enabled")
+            }
+        }
+
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        for _ in 0..<20 where model.danmakuItems.isEmpty {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertTrue(model.shouldRenderDanmakuOverlay)
+        XCTAssertFalse(model.danmakuItems.isEmpty)
+
+        model.selectChannel(.live)
+
+        XCTAssertFalse(model.shouldRenderDanmakuOverlay)
+        XCTAssertTrue(model.danmakuItems.isEmpty)
+        XCTAssertTrue(model.danmakuEnabled)
+    }
+
+    @MainActor
+    func testDanmakuTypographySettingsPersistAndReset() {
+        let keys = [
+            "doutv.danmaku_font_size",
+            "doutv.danmaku_weight",
+            "doutv.danmaku_top_margin"
+        ]
+        let defaults = UserDefaults.standard
+        let previous = keys.reduce(into: [String: Any?]()) {
+            $0[$1] = defaults.object(forKey: $1)
+        }
+        defer {
+            for key in keys {
+                if let value = previous[key] ?? nil {
+                    defaults.set(value, forKey: key)
+                } else {
+                    defaults.removeObject(forKey: key)
+                }
+            }
+        }
+
+        let model = FeedViewModel(usesFixture: true)
+        model.setDanmakuFontSize(.extraLarge)
+        model.setDanmakuWeight(.bold)
+        model.setDanmakuTopMargin(.lower)
+
+        XCTAssertEqual(model.danmakuFontSize, .extraLarge)
+        XCTAssertEqual(model.danmakuWeight, .bold)
+        XCTAssertEqual(model.danmakuTopMargin, .lower)
+        XCTAssertEqual(
+            defaults.string(forKey: "doutv.danmaku_font_size"),
+            FeedDanmakuFontSize.extraLarge.rawValue
+        )
+        XCTAssertEqual(
+            defaults.string(forKey: "doutv.danmaku_weight"),
+            FeedDanmakuWeight.bold.rawValue
+        )
+        XCTAssertEqual(
+            defaults.string(forKey: "doutv.danmaku_top_margin"),
+            FeedDanmakuTopMargin.lower.rawValue
+        )
+
+        let restored = FeedViewModel(usesFixture: true)
+        XCTAssertEqual(restored.danmakuFontSize, .extraLarge)
+        XCTAssertEqual(restored.danmakuWeight, .bold)
+        XCTAssertEqual(restored.danmakuTopMargin, .lower)
+
+        restored.resetPlaybackSettings()
+        XCTAssertEqual(restored.danmakuFontSize, .standard)
+        XCTAssertEqual(restored.danmakuWeight, .semibold)
+        XCTAssertEqual(restored.danmakuTopMargin, .standard)
+    }
+
+    func testDanmakuUsesDefaultRegionLaneAndTravelMetrics() {
         let region = TVFeedDanmakuLayout.region(
             height: 1_080,
             topInset: 60
@@ -1522,8 +1720,8 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertEqual(TVFeedDanmakuLayout.topSpacing, 28)
         XCTAssertEqual(region.top, 88)
         XCTAssertEqual(region.bottom, 360)
-        XCTAssertEqual(TVFeedDanmakuLayout.laneHeight, 32)
-        XCTAssertEqual(TVFeedDanmakuLayout.fontSize, 17)
+        XCTAssertEqual(TVFeedDanmakuLayout.laneHeight, 48)
+        XCTAssertEqual(TVFeedDanmakuLayout.fontSize, 26)
         XCTAssertEqual(
             TVFeedDanmakuLayout.travelSeconds(
                 width: 0,
@@ -2136,6 +2334,31 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testLivePlaybackOwnsASeparateRouteUntilClosed() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.loadLiveRooms()
+        let room = try! XCTUnwrap(model.liveRooms.first)
+        model.resetFocusRoute(
+            to: "route.root.live",
+            focusScopeID: "root.live.focus"
+        )
+
+        model.playLive(room)
+
+        let context = try! XCTUnwrap(model.livePlaybackContext)
+        XCTAssertEqual(context.initialRoom.id, room.id)
+        XCTAssertEqual(model.activeRouteID, "route.live.playback")
+        XCTAssertTrue(model.isFocusRouteActive(context.routeToken))
+        XCTAssertTrue(model.playback.isPlaying)
+
+        model.endLivePlayback()
+
+        XCTAssertNil(model.livePlaybackContext)
+        XCTAssertEqual(model.activeRouteID, "route.root.live")
+        XCTAssertFalse(model.playback.isPlaying)
+    }
+
+    @MainActor
     func testFixtureAuthorWorksArePlayableAndUnique() async throws {
         let model = FeedViewModel(usesFixture: true)
         await model.start()
@@ -2440,7 +2663,7 @@ final class FeedViewModelTests: XCTestCase {
         let streams = DouyinLiveEnterStreams.parse(data)
 
         XCTAssertEqual(
-            streams?.hls["hd"],
+            streams?.hls["HD1"],
             "https://cdn.example/avc.m3u8"
         )
         XCTAssertFalse(streams?.hls.values.contains("https://cdn.example/hevc.m3u8") == true)

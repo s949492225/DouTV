@@ -4,7 +4,6 @@ import SwiftUI
 struct TVLiveBrowserScreen: View {
     @ObservedObject var model: FeedViewModel
     let onShowNavigation: () -> Void
-    @State private var playingRoom: DouyinLiveRoom?
     @State private var didLoad = false
     @State private var lastFocused: LiveBrowserFocusTarget?
     @State private var focusTask: Task<Void, Never>?
@@ -13,23 +12,13 @@ struct TVLiveBrowserScreen: View {
     @Namespace private var browserFocusScope
 
     private let gridColumns = [
-        GridItem(.flexible(), spacing: 24),
-        GridItem(.flexible(), spacing: 24),
-        GridItem(.flexible(), spacing: 24)
+        GridItem(.flexible(), spacing: 48),
+        GridItem(.flexible(), spacing: 48),
+        GridItem(.flexible(), spacing: 48)
     ]
 
     var body: some View {
         browser
-        .fullScreenCover(item: $playingRoom, onDismiss: {
-            model.stopLiveForBrowser()
-            restorePreferredFocus(preferCurrent: true)
-        }) { room in
-            TVLivePlayerScreen(
-                model: model,
-                room: room,
-                onReturn: returnToBrowser
-            )
-        }
         .task {
             guard !didLoad else { return }
             didLoad = true
@@ -39,6 +28,10 @@ struct TVLiveBrowserScreen: View {
             restorePreferredFocus(preferCurrent: true)
         }
         .focusScope(browserFocusScope)
+        .onChange(of: model.livePlaybackContext) { previous, current in
+            guard previous != nil, current == nil else { return }
+            restorePreferredFocus(preferCurrent: true)
+        }
         .onExitCommand(perform: onShowNavigation)
     }
 
@@ -169,7 +162,7 @@ struct TVLiveBrowserScreen: View {
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 24) {
+                    LazyHStack(spacing: 36) {
                         ForEach(
                             model.liveRooms.prefix(
                                 LiveBrowserFocusResolver.featuredLimit
@@ -197,7 +190,11 @@ struct TVLiveBrowserScreen: View {
                         }
                     }
                     .padding(.vertical, 24)
-                    .padding(.horizontal, 32)
+                    .padding(
+                        .horizontal,
+                        TVDesign.trailingPanelScreenInset
+                            + TVDesign.focusClearance
+                    )
                 }
                 .scrollIndicators(.hidden)
                 .focusSection()
@@ -226,7 +223,7 @@ struct TVLiveBrowserScreen: View {
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 18) {
+                    LazyHStack(spacing: 24) {
                         ForEach(model.followedLiveRooms) { room in
                             Button {
                                 open(room)
@@ -247,7 +244,11 @@ struct TVLiveBrowserScreen: View {
                         }
                     }
                     .padding(.vertical, 24)
-                    .padding(.horizontal, 32)
+                    .padding(
+                        .horizontal,
+                        TVDesign.trailingPanelScreenInset
+                            + TVDesign.focusClearance
+                    )
                 }
                 .scrollIndicators(.hidden)
                 .focusSection()
@@ -290,7 +291,10 @@ struct TVLiveBrowserScreen: View {
                 }
             }
             .padding(.vertical, 24)
-            .padding(.horizontal, 32)
+            .padding(
+                .horizontal,
+                TVDesign.trailingPanelScreenInset + TVDesign.focusClearance
+            )
             .focusSection()
         }
     }
@@ -461,7 +465,7 @@ struct TVLiveBrowserScreen: View {
     }
 
     private func reconcileFocus(preferCurrent: Bool = false) {
-        guard playingRoom == nil else { return }
+        guard model.livePlaybackContext == nil else { return }
         let followedIDs = model.followedLiveRooms.map(\.id)
         let liveIDs = model.liveRooms.map(\.id)
         let target: LiveBrowserFocusTarget
@@ -502,7 +506,7 @@ struct TVLiveBrowserScreen: View {
             guard
                 !Task.isCancelled,
                 generation == focusGeneration,
-                playingRoom == nil
+                model.livePlaybackContext == nil
             else {
                 return
             }
@@ -513,7 +517,7 @@ struct TVLiveBrowserScreen: View {
                 guard
                     !Task.isCancelled,
                     generation == focusGeneration,
-                    playingRoom == nil
+                    model.livePlaybackContext == nil
                 else {
                     return
                 }
@@ -595,11 +599,6 @@ struct TVLiveBrowserScreen: View {
             return
         }
         model.playLive(room)
-        playingRoom = room
-    }
-
-    private func returnToBrowser() {
-        playingRoom = nil
     }
 
     private func accessibilityLabel(_ room: DouyinLiveRoom) -> String {
@@ -759,6 +758,7 @@ private struct TVLiveSecondaryButtonBody: View {
                 )
             }
             .scaleEffect(isFocused ? 1.05 : 1)
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.2, radius: 12)
             .focusEffectDisabled()
             .animation(.easeInOut(duration: 0.15), value: isFocused)
             .opacity(

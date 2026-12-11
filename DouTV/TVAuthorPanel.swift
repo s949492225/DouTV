@@ -96,7 +96,6 @@ struct TVAuthorPanel: View {
     @State private var awaitingAuthorPlaybackExit = false
     @State private var recentWorkID: String?
     @State private var panelGeneration = 0
-    @State private var relationTarget: RelationTarget?
     @State private var handledActivationToken = Int.min
     @State private var activationFocusTask: Task<Void, Never>?
     @State private var selectActivationTask: Task<Void, Never>?
@@ -107,8 +106,7 @@ struct TVAuthorPanel: View {
 
     private enum AuthorPanelFocus: Hashable {
         case follow
-        case relation(FeedRelationKind)
-        case contentModePicker
+        case contentMode(AuthorContentMode)
         case loading
         case loginWorks
         case work(String)
@@ -120,13 +118,15 @@ struct TVAuthorPanel: View {
         case related = "相关"
 
         var id: Self { self }
-    }
 
-    private struct RelationTarget: Identifiable {
-        let id = UUID()
-        let kind: FeedRelationKind
-        let profile: FeedUserProfile
-        let routeToken: TVRouteFocusToken
+        var accessibilityKey: String {
+            switch self {
+            case .works:
+                "works"
+            case .related:
+                "related"
+            }
+        }
     }
 
     private let columns = [
@@ -195,11 +195,6 @@ struct TVAuthorPanel: View {
                 elevated: true
             )
             .clipShape(TVDesign.floatingPageShape)
-            .disabled(relationTarget != nil)
-            .accessibilityHidden(relationTarget != nil)
-            .opacity(relationTarget == nil ? 1 : 0)
-
-            relationOverlayLayer
         }
         .id(panelGeneration)
         .overlay {
@@ -333,10 +328,8 @@ struct TVAuthorPanel: View {
         switch focused {
         case .follow:
             "follow"
-        case .relation(let kind):
-            "relation.\(kind.rawValue)"
-        case .contentModePicker:
-            "content.mode"
+        case .contentMode(let mode):
+            "content.mode.\(mode.rawValue)"
         case .loading:
             "loading"
         case .loginWorks:
@@ -351,31 +344,8 @@ struct TVAuthorPanel: View {
     }
     #endif
 
-    @ViewBuilder
-    private var relationOverlayLayer: some View {
-        if let target = relationTarget {
-            TVRelationsPanel(
-                model: model,
-                profile: target.profile,
-                kind: target.kind,
-                isCovered: !model.isFocusRouteInstanceActive(
-                    target.routeToken.instanceID
-                ),
-                routeInstanceID: target.routeToken.instanceID,
-                onClose: closeRelations,
-                onOpenUser: openRelationUser
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .tvTrailingPanelEntrance(
-                distance: TVDesign.trailingPanelWidth
-            )
-            .transition(.identity)
-            .zIndex(3)
-        }
-    }
-
     private var profileSection: some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(alignment: .center, spacing: 16) {
             TVRemoteImage(
                 url: profileAvatarURL,
                 loadedAccessibilityIdentifier: "doutv.author.avatar.image"
@@ -384,56 +354,144 @@ struct TVAuthorPanel: View {
                     .fill(.white.opacity(0.16))
                     .overlay {
                         Text(String(profileName.prefix(1)))
-                            .font(.system(size: 36, weight: .bold))
+                            .font(.system(size: 44, weight: .bold))
                     }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("作者头像")
             .accessibilityIdentifier("doutv.author.avatar.image")
-            .frame(width: 76, height: 76)
+            .frame(
+                width: TVDesign.authorProfileAvatarSize,
+                height: TVDesign.authorProfileAvatarSize
+            )
             .clipShape(Circle())
             .overlay {
                 Circle().stroke(Color.white.opacity(0.8), lineWidth: 2)
             }
             .shadow(color: .black.opacity(0.55), radius: 16, y: 6)
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .center, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(profileName)
-                            .font(.system(size: TVDesign.itemTitleSize, weight: .bold))
-                            .lineLimit(1)
-                            .accessibilityIdentifier("doutv.author.name")
+            VStack(alignment: .leading, spacing: 5) {
+                Text(profileName)
+                    .font(.system(size: TVDesign.itemTitleSize, weight: .bold))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(height: 68, alignment: .topLeading)
+                    .accessibilityIdentifier("doutv.author.name")
 
-                        if let ip = profile?.ip, !ip.isEmpty {
-                            Text(ip)
-                                .font(.system(size: TVDesign.secondarySize, weight: .medium))
-                                .foregroundStyle(TVDesign.secondaryText)
-                                .lineLimit(1)
-                        }
-                    }
-
-                    Spacer(minLength: 0)
-                    followButton
-                }
-
-                if let followMessage, !followMessage.isEmpty {
-                    Text(followMessage)
-                        .font(.system(size: TVDesign.secondarySize, weight: .medium))
-                        .foregroundStyle(TVDesign.accent)
+                if let douyinIdentifier {
+                    Text("抖音号 \(douyinIdentifier)")
+                        .font(
+                            .system(
+                                size: TVDesign.secondarySize,
+                                weight: .medium
+                            )
+                        )
+                        .foregroundStyle(.white.opacity(0.78))
                         .lineLimit(1)
+                        .accessibilityIdentifier(
+                            "doutv.author.douyin-id"
+                        )
                 }
+
+            }
+
+            Spacer(minLength: 0)
+            followButton
+        }
+        .padding(.vertical, 4)
+        .padding(
+            .horizontal,
+            TVDesign.panelContentInset + TVDesign.focusClearance
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: TVDesign.authorProfileCoverHeight)
+        .background {
+            ZStack {
+                TVRemoteImage(
+                    url: profileCoverURL,
+                    maxPixel: 1_600
+                ) {
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.20, green: 0.24, blue: 0.30),
+                            Color(red: 0.06, green: 0.07, blue: 0.09)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+
+                LinearGradient(
+                    colors: [
+                        .clear,
+                        .black.opacity(0.20),
+                        .black.opacity(0.88)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
             }
         }
-        .padding(.horizontal, TVDesign.panelContentInset)
-        .padding(.top, TVDesign.panelTopInset)
-        .padding(.bottom, 16)
+        .clipShape(
+            profileCoverShape
+        )
+        .overlay {
+            ZStack {
+                profileCoverShape
+                    .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                Color.clear
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("作者主页背景")
+                    .accessibilityIdentifier("doutv.author.cover")
+            }
+        }
+    }
+
+    private var profileCoverShape: AnyShape {
+        AnyShape(
+            UnevenRoundedRectangle(
+                topLeadingRadius: 24,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: 24,
+                style: .continuous
+            )
+        )
     }
 
     private var profileBioSection: some View {
-        profileBio
-            .padding(.horizontal, TVDesign.panelContentInset)
-            .padding(.vertical, 4)
+        VStack(alignment: .leading, spacing: 8) {
+            profileBio
+            if let ip = profile?.ip, !ip.isEmpty {
+                Text("IP 属地：\(ip)")
+                    .font(
+                        .system(
+                            size: TVDesign.secondarySize,
+                            weight: .medium
+                        )
+                    )
+                    .foregroundStyle(TVDesign.secondaryText)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("doutv.author.ip")
+            }
+            if let followMessage, !followMessage.isEmpty {
+                Text(followMessage)
+                    .font(
+                        .system(
+                            size: TVDesign.secondarySize,
+                            weight: .medium
+                        )
+                    )
+                    .foregroundStyle(TVDesign.accent)
+                    .lineLimit(1)
+            }
+        }
+            .padding(
+                .horizontal,
+                TVDesign.panelContentInset + TVDesign.focusClearance
+            )
     }
 
     @ViewBuilder
@@ -467,59 +525,30 @@ struct TVAuthorPanel: View {
     }
 
     private var stats: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 32) {
             profileStat(
                 profile.map { FeedFormatting.compactCount($0.likes) }
                     ?? FeedFormatting.compactCount(item.stats.digg),
                 "获赞",
                 identifier: "doutv.author.stat.likes"
             )
-            relationStat(.following)
-            relationStat(.followers)
+            profileStat(
+                FeedFormatting.compactCount(profile?.following ?? 0),
+                "关注",
+                identifier: "doutv.author.stat.following"
+            )
+            profileStat(
+                FeedFormatting.compactCount(profile?.followers ?? 0),
+                "粉丝",
+                identifier: "doutv.author.stat.followers"
+            )
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(
-            Color.black.opacity(0.18),
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        .padding(.top, 12)
+        .padding(
+            .horizontal,
+            TVDesign.panelContentInset + TVDesign.focusClearance
         )
-        .padding(.horizontal, TVDesign.panelContentInset)
-        .focusSection()
-    }
-
-    private func relationStat(_ kind: FeedRelationKind) -> some View {
-        let value = kind == .following
-            ? (profile?.following ?? 0)
-            : (profile?.followers ?? 0)
-        return Button {
-            guard let profile else {
-                followMessage = "作者资料正在加载"
-                return
-            }
-            focused = nil
-            let routeToken = model.pushFocusRoute(
-                routeID: "route.relations.\(kind.rawValue)",
-                focusScopeID: "relations.\(kind.rawValue).focus"
-            )
-            relationTarget = RelationTarget(
-                kind: kind,
-                profile: profile,
-                routeToken: routeToken
-            )
-        } label: {
-            profileStatContent(
-                FeedFormatting.compactCount(value),
-                kind.title
-            )
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(minHeight: 44)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .buttonStyle(TVAuthorStatButtonStyle())
-        .focused($focused, equals: .relation(kind))
-        .accessibilityHint("查看\(kind.title)列表")
-        .accessibilityIdentifier("doutv.author.stat.\(kind.rawValue)")
     }
 
     private var followButton: some View {
@@ -546,6 +575,10 @@ struct TVAuthorPanel: View {
         }
         .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
         .focused($focused, equals: .follow)
+        .onMoveCommand { direction in
+            guard direction == .down else { return }
+            focused = .contentMode(.works)
+        }
         .disabled(followBusy)
         .accessibilityIdentifier("doutv.author.follow")
     }
@@ -556,6 +589,18 @@ struct TVAuthorPanel: View {
 
     private var profileAvatarURL: URL? {
         validatedURL(profile?.avatar ?? item.author.avatar)
+    }
+
+    private var profileCoverURL: URL? {
+        validatedURL(profile?.cover ?? item.author.cover)
+    }
+
+    private var douyinIdentifier: String? {
+        let value = profile?.douyinID ?? item.author.douyinID
+        let trimmed = value?.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+        return trimmed?.isEmpty == false ? trimmed : nil
     }
 
     private func validatedURL(_ raw: String?) -> URL? {
@@ -576,10 +621,7 @@ struct TVAuthorPanel: View {
         identifier: String
     ) -> some View {
         profileStatContent(value, label)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
             .frame(minHeight: 44)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier(identifier)
     }
@@ -603,14 +645,12 @@ struct TVAuthorPanel: View {
     }
 
     private var worksHeader: some View {
-        HStack {
-            Button {
-                selectContentMode(
-                    contentMode == .works ? .related : .works
-                )
-            } label: {
-                HStack(spacing: 0) {
-                    ForEach(AuthorContentMode.allCases) { mode in
+        HStack(spacing: 26) {
+            ForEach(AuthorContentMode.allCases) { mode in
+                Button {
+                    selectContentMode(mode)
+                } label: {
+                    VStack(spacing: 7) {
                         Text(mode.rawValue)
                             .font(
                                 .system(
@@ -618,42 +658,50 @@ struct TVAuthorPanel: View {
                                     weight: .semibold
                                 )
                             )
-                            .foregroundStyle(
+                        Capsule()
+                            .fill(
                                 contentMode == mode
                                     ? Color.white
-                                    : TVDesign.secondaryText
+                                    : Color.clear
                             )
-                            .frame(maxWidth: .infinity, minHeight: 56)
-                            .background(
-                                contentMode == mode
-                                    ? Color.white.opacity(0.16)
-                                    : Color.clear,
-                                in: Capsule()
-                            )
-                            .accessibilityIdentifier(
-                                "doutv.author.mode.\(mode.rawValue)"
-                            )
+                            .frame(width: 28, height: 4)
+                    }
+                    .frame(minWidth: 72, minHeight: 64, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(
+                    TVAuthorContentModeButtonStyle(
+                        isSelected: contentMode == mode
+                    )
+                )
+                .focused($focused, equals: .contentMode(mode))
+                .onMoveCommand { direction in
+                    switch (mode, direction) {
+                    case (.works, .right):
+                        focused = .contentMode(.related)
+                    case (.related, .left):
+                        focused = .contentMode(.works)
+                    case (_, .up):
+                        focused = .follow
+                    case (_, .down):
+                        if let first = works.first {
+                            focused = .work(first.id)
+                        }
+                    default:
+                        return
                     }
                 }
-                .padding(4)
-                .background(
-                    Color.white.opacity(0.045),
-                    in: Capsule()
+                .accessibilityLabel("内容模式 \(mode.rawValue)")
+                .accessibilityValue(
+                    contentMode == mode ? "已选择" : "未选择"
                 )
-                .frame(width: 260, height: 56)
+                .accessibilityHint(
+                    contentMode == mode ? "当前已选择" : "按下切换显示"
+                )
+                .accessibilityIdentifier(
+                    "doutv.author.mode.\(mode.accessibilityKey)"
+                )
             }
-            .buttonStyle(
-                TVFocusedButtonStyle(shape: AnyShape(Capsule()))
-            )
-            .focused($focused, equals: .contentModePicker)
-            .accessibilityLabel(
-                "内容模式，当前\(contentMode.rawValue)"
-            )
-            .accessibilityHint(
-                "按下切换到\(contentMode == .works ? "相关" : "作品")"
-            )
-            .accessibilityValue(contentMode.rawValue)
-            .accessibilityIdentifier("doutv.author.mode.toggle")
             Spacer()
             if contentMode == .works, worksNeedsLogin, !model.isLoggedIn {
                 Button("登录查看全部作品") {
@@ -664,7 +712,10 @@ struct TVAuthorPanel: View {
                 .accessibilityIdentifier("doutv.author.login")
             }
         }
-        .padding(.horizontal, TVDesign.panelContentInset)
+        .padding(
+            .horizontal,
+            TVDesign.panelContentInset + TVDesign.focusClearance
+        )
     }
 
     @ViewBuilder
@@ -746,7 +797,7 @@ struct TVAuthorPanel: View {
                     LazyVGrid(
                         columns: columns,
                         alignment: .leading,
-                        spacing: TVDesign.controlSpacing
+                        spacing: 18
                     ) {
                         ForEach(works) { work in
                             Button {
@@ -766,7 +817,16 @@ struct TVAuthorPanel: View {
                                 "\(FeedFormatting.compactCount(work.stats.digg)) 个赞" +
                                 (isCurrentWork(work)
                                     ? "，正在播放"
-                                    : (recentWorkID == work.id ? "，刚刚看过" : ""))
+                                    : (recentWorkID == work.id
+                                        ? "，刚刚看过"
+                                        : ""))
+                            )
+                            .accessibilityValue(
+                                isCurrentWork(work)
+                                    ? "正在播放"
+                                    : (recentWorkID == work.id
+                                        ? "刚刚看过"
+                                        : "")
                             )
                             .accessibilityIdentifier("doutv.author.work")
                             .onAppear {
@@ -776,8 +836,12 @@ struct TVAuthorPanel: View {
                             }
                         }
                     }
-                    .padding(.horizontal, TVDesign.panelContentInset)
-                    .padding(.top, TVDesign.panelContentInset)
+                    .padding(
+                        .horizontal,
+                        TVDesign.panelContentInset
+                            + TVDesign.focusClearance
+                    )
+                    .padding(.top, 7)
                     .padding(.bottom, TVDesign.panelBottomInset)
 
                     if loading {
@@ -952,9 +1016,9 @@ struct TVAuthorPanel: View {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
             )
         }
-        // Keep two complete rows inside the 1000 pt trailing panel,
-        // including the 4% focus scale and its outline/shadow.
-        .aspectRatio(0.86, contentMode: .fit)
+        // Keep both rows inside the shared 1000 pt panel for short
+        // profiles while preserving a portrait media ratio.
+        .aspectRatio(0.90, contentMode: .fit)
     }
 
     private func load(reset: Bool) async {
@@ -1126,41 +1190,6 @@ struct TVAuthorPanel: View {
         }
     }
 
-    private func closeRelations() {
-        guard let target = relationTarget else { return }
-        focused = nil
-        model.popFocusRoute(
-            model.activeRouteToken(
-                for: target.routeToken.instanceID
-            ) ?? target.routeToken
-        )
-        let restoredRouteToken = model.activeRouteToken
-        relationTarget = nil
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(60))
-            guard
-                let restoredRouteToken,
-                model.isFocusRouteActive(restoredRouteToken)
-            else {
-                return
-            }
-            focused = .relation(target.kind)
-            resetFocus(in: panelFocusScope)
-        }
-    }
-
-    private func openRelationUser(
-        _ user: FeedRelationUser,
-        _ returnState: FeedRelationListReturnState
-    ) {
-        Task {
-            await model.openRelationAuthorPlayback(
-                user,
-                returnState: returnState
-            )
-        }
-    }
-
     private func focusInitialControl() async {
         for _ in 0..<20 where works.isEmpty {
             try? await Task.sleep(for: .milliseconds(50))
@@ -1261,7 +1290,6 @@ struct TVAuthorPanel: View {
     }
 
     private var routeAllowsAuthorPanelFocus: Bool {
-        guard relationTarget == nil else { return false }
         if let routeIsActiveOverride {
             return routeIsActiveOverride
         }
@@ -1303,10 +1331,8 @@ struct TVAuthorPanel: View {
         switch target {
         case .follow:
             "follow"
-        case .relation(let kind):
-            "relation.\(kind.rawValue)"
-        case .contentModePicker:
-            "content.mode"
+        case .contentMode(let mode):
+            "content.mode.\(mode.rawValue)"
         case .loading:
             "loading"
         case .loginWorks:
@@ -1479,6 +1505,45 @@ struct TVAuthorPanel: View {
     }
 }
 
+private struct TVAuthorContentModeButtonStyle: ButtonStyle {
+    let isSelected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        TVAuthorContentModeButtonBody(
+            configuration: configuration,
+            isSelected: isSelected
+        )
+    }
+}
+
+private struct TVAuthorContentModeButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let isSelected: Bool
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .foregroundStyle(
+                Color.white.opacity(
+                    isFocused || isSelected ? 1 : 0.68
+                )
+            )
+            .brightness(isFocused ? 0.08 : 0)
+            .scaleEffect(isFocused ? 1.055 : 1, anchor: .leading)
+            .shadow(
+                color: isFocused
+                    ? .black.opacity(0.58)
+                    : .clear,
+                radius: 14,
+                y: 5
+            )
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.18, radius: 12)
+            .focusEffectDisabled()
+            .animation(.easeOut(duration: 0.14), value: isFocused)
+            .opacity(configuration.isPressed ? 0.82 : 1)
+    }
+}
+
 private struct TVAuthorWorkButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         TVAuthorWorkButtonBody(configuration: configuration)
@@ -1491,7 +1556,6 @@ private struct TVAuthorWorkButtonBody: View {
 
     var body: some View {
         configuration.label
-            .scaleEffect(isFocused ? 1.04 : 1)
             .overlay {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .tvStrokeInside(
@@ -1499,6 +1563,10 @@ private struct TVAuthorWorkButtonBody: View {
                         lineWidth: isFocused ? 3 : 1
                     )
             }
+            // Scale the content and its border in one geometry pass. Applying
+            // scale before the overlay left the enlarged cover outside an
+            // unscaled focus outline.
+            .scaleEffect(isFocused ? 1.04 : 1)
             .shadow(
                 color: isFocused ? .white.opacity(0.32) : .black.opacity(0.35),
                 radius: isFocused ? 18 : 8,

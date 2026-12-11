@@ -87,6 +87,7 @@ private struct TVAccountActionBody: View {
                     )
             }
             .scaleEffect(isFocused ? 1.04 : 1)
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.2, radius: 12)
             .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
     }

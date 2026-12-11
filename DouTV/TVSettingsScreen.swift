@@ -11,7 +11,10 @@ struct TVSettingsScreen: View {
     private enum SettingsFocus: Hashable {
         case quality(FeedVideoQuality)
         case danmakuEnabled
-        case danmaku(FeedDanmakuDensity)
+        case danmakuDensity(FeedDanmakuDensity)
+        case danmakuFontSize(FeedDanmakuFontSize)
+        case danmakuWeight(FeedDanmakuWeight)
+        case danmakuTopMargin(FeedDanmakuTopMargin)
         case startsMuted
         case ambient
         case blockedKeywords
@@ -44,6 +47,7 @@ struct TVSettingsScreen: View {
                             )
                     }
                 }
+                .padding(.horizontal, TVDesign.focusClearance)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.hidden)
@@ -152,7 +156,7 @@ struct TVSettingsScreen: View {
     private var playbackPreferencesSection: some View {
         TVSettingsSection(
             title: "播放偏好",
-            subtitle: "控制画面氛围与启动声音"
+            subtitle: "控制画面氛围、启动声音与弹幕样式"
         ) {
             VStack(alignment: .leading, spacing: TVDesign.controlSpacing) {
                 HStack(spacing: TVDesign.controlSpacing) {
@@ -192,7 +196,7 @@ struct TVSettingsScreen: View {
                     ) {
                         model.toggleDanmaku()
                     }
-                    Text("弹幕显示")
+                    Text("弹幕密度")
                         .font(.system(size: TVDesign.secondarySize, weight: .semibold))
                         .foregroundStyle(TVDesign.secondaryText)
                     HStack(spacing: TVDesign.controlSpacing) {
@@ -221,16 +225,108 @@ struct TVSettingsScreen: View {
                                     isSelected: model.danmakuDensity == density
                                 )
                             )
-                            .focused($focused, equals: .danmaku(density))
+                            .focused($focused, equals: .danmakuDensity(density))
                             .disabled(!model.danmakuEnabled)
                             .accessibilityIdentifier(
                                 "doutv.settings.danmaku.\(density.rawValue)"
                             )
                         }
                     }
+
+                    danmakuChoiceRowLabel("弹幕字号")
+                    HStack(spacing: TVDesign.controlSpacing) {
+                        ForEach(FeedDanmakuFontSize.allCases) { fontSize in
+                            danmakuChoiceButton(
+                                title: fontSize.title,
+                                accessibilityCategory: "弹幕字号",
+                                isSelected: model.danmakuFontSize == fontSize,
+                                focus: .danmakuFontSize(fontSize),
+                                identifier:
+                                    "doutv.settings.danmaku.font-size." +
+                                    fontSize.rawValue
+                            ) {
+                                model.setDanmakuFontSize(fontSize)
+                            }
+                        }
+                    }
+
+                    danmakuChoiceRowLabel("弹幕字重")
+                    HStack(spacing: TVDesign.controlSpacing) {
+                        ForEach(FeedDanmakuWeight.allCases) { weight in
+                            danmakuChoiceButton(
+                                title: weight.title,
+                                accessibilityCategory: "弹幕字重",
+                                displayWeight: weight.swiftUIWeight,
+                                isSelected: model.danmakuWeight == weight,
+                                focus: .danmakuWeight(weight),
+                                identifier:
+                                    "doutv.settings.danmaku.weight." +
+                                    weight.rawValue
+                            ) {
+                                model.setDanmakuWeight(weight)
+                            }
+                        }
+                    }
+
+                    danmakuChoiceRowLabel("顶部距离")
+                    HStack(spacing: TVDesign.controlSpacing) {
+                        ForEach(FeedDanmakuTopMargin.allCases) { margin in
+                            danmakuChoiceButton(
+                                title: margin.title,
+                                accessibilityCategory: "弹幕顶部距离",
+                                isSelected: model.danmakuTopMargin == margin,
+                                focus: .danmakuTopMargin(margin),
+                                identifier:
+                                    "doutv.settings.danmaku.top-margin." +
+                                    margin.rawValue
+                            ) {
+                                model.setDanmakuTopMargin(margin)
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private func danmakuChoiceRowLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+            .foregroundStyle(TVDesign.secondaryText)
+    }
+
+    private func danmakuChoiceButton(
+        title: String,
+        accessibilityCategory: String,
+        displayWeight: Font.Weight = .semibold,
+        isSelected: Bool,
+        focus: SettingsFocus,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                Text(title)
+                    .font(
+                        .system(
+                            size: TVDesign.bodySize,
+                            weight: displayWeight
+                        )
+                    )
+                if isSelected {
+                    Capsule()
+                        .fill(TVDesign.accent)
+                        .frame(width: 34, height: 4)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 64)
+        }
+        .buttonStyle(TVSettingsChoiceStyle(isSelected: isSelected))
+        .focused($focused, equals: focus)
+        .disabled(!model.danmakuEnabled)
+        .accessibilityLabel("\(accessibilityCategory) \(title)")
+        .accessibilityValue(isSelected ? "已选择" : "未选择")
+        .accessibilityIdentifier(identifier)
     }
 
     private var dataSection: some View {
@@ -338,39 +434,55 @@ private struct TVBlockedKeywordsScreen: View {
                         title: "添加关键词",
                         subtitle: "一次输入一个词，可省略 #"
                     ) {
-                        HStack(spacing: TVDesign.controlSpacing) {
-                            TVShadowTextInput(
-                                text: $input,
-                                prompt: "例如：美食、vlog、旅行",
-                                accessibilityIdentifier:
-                                    "doutv.blocked-keywords.input",
-                                height: TVDesign.inputHeight,
-                                multiline: false,
-                                onSubmit: add
-                            )
-
-                            Button("添加") {
-                                add()
-                            }
-                            .buttonStyle(TVSettingsActionStyle(shapeRadius: 20))
-                            .focused($focused, equals: .add)
-                            .disabled(
-                                input.trimmingCharacters(
-                                    in: .whitespacesAndNewlines
-                                ).isEmpty
-                            )
-                            .accessibilityIdentifier(
-                                "doutv.blocked-keywords.add"
-                            )
-                        }
-
-                        if let feedback {
-                            Text(feedback)
-                                .font(.system(size: TVDesign.secondarySize, weight: .medium))
-                                .foregroundStyle(.orange)
-                                .accessibilityIdentifier(
-                                    "doutv.blocked-keywords.feedback"
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack(
+                                spacing: TVDesign.inputAdjacentContentSpacing
+                            ) {
+                                TVShadowTextInput(
+                                    text: $input,
+                                    prompt: "例如：美食、vlog、旅行",
+                                    accessibilityIdentifier:
+                                        "doutv.blocked-keywords.input",
+                                    height: TVDesign.inputHeight,
+                                    multiline: false,
+                                isExternallyFocused: focused == nil,
+                                    onSubmit: add
                                 )
+
+                                Button("添加") {
+                                    add()
+                                }
+                                .buttonStyle(
+                                    TVSettingsActionStyle(shapeRadius: 20)
+                                )
+                                .focused($focused, equals: .add)
+                                .disabled(
+                                    input.trimmingCharacters(
+                                        in: .whitespacesAndNewlines
+                                    ).isEmpty
+                                )
+                                .accessibilityIdentifier(
+                                    "doutv.blocked-keywords.add"
+                                )
+                            }
+
+                            if let feedback {
+                                Text(feedback)
+                                    .font(
+                                        .system(
+                                            size: TVDesign.secondarySize,
+                                            weight: .medium
+                                        )
+                                    )
+                                    .foregroundStyle(.orange)
+                                    .padding(
+                                        .top,
+                                        TVDesign.inputAdjacentContentSpacing
+                                    )
+                                    .accessibilityIdentifier(
+                                        "doutv.blocked-keywords.feedback"
+                                    )
+                            }
                         }
                     }
 

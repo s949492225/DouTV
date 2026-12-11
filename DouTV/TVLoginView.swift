@@ -142,43 +142,55 @@ struct TVLoginView: View {
     }
 
     private var mfaContent: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: 0) {
             Image(systemName: "lock.shield.fill")
                 .font(.system(size: 52, weight: .light))
                 .foregroundStyle(TVDesign.accent)
             Text(login.mfaHint.isEmpty ? "抖音要求短信验证" : login.mfaHint)
                 .font(.system(size: TVDesign.itemTitleSize, weight: .semibold))
+                .padding(.top, TVDesign.moduleSpacing)
             TVShadowTextInput(
                 text: $mfaCode,
                 prompt: "短信验证码",
                 accessibilityIdentifier: "doutv.login.mfa.code",
                 height: TVDesign.inputHeight,
                 multiline: false,
+                isExternallyFocused: focused == nil,
                 keyboardType: .numberPad
             )
             .frame(width: 460)
-            if !login.mfaError.isEmpty {
-                Text(login.mfaError)
-                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
-                    .foregroundStyle(TVDesign.accent)
-            }
-            HStack(spacing: 16) {
-                Button("提交验证码") {
-                    Task { await login.submitMFACode(mfaCode) }
+            .padding(.top, TVDesign.moduleSpacing)
+            VStack(spacing: TVDesign.moduleSpacing) {
+                if !login.mfaError.isEmpty {
+                    Text(login.mfaError)
+                        .font(
+                            .system(
+                                size: TVDesign.secondarySize,
+                                weight: .medium
+                            )
+                        )
+                        .foregroundStyle(TVDesign.accent)
                 }
-                .buttonStyle(TVLoginCapsuleStyle())
-                .focused($focused, equals: .submitMFA)
-                .disabled(login.busy)
-                .accessibilityIdentifier("doutv.login.mfa.submit")
 
-                Button("重新发送") {
-                    Task { await login.resendMFACode() }
+                HStack(spacing: 16) {
+                    Button("提交验证码") {
+                        Task { await login.submitMFACode(mfaCode) }
+                    }
+                    .buttonStyle(TVLoginCapsuleStyle())
+                    .focused($focused, equals: .submitMFA)
+                    .disabled(login.busy)
+                    .accessibilityIdentifier("doutv.login.mfa.submit")
+
+                    Button("重新发送") {
+                        Task { await login.resendMFACode() }
+                    }
+                    .buttonStyle(TVLoginCapsuleStyle())
+                    .focused($focused, equals: .resendMFA)
+                    .disabled(login.busy)
+                    .accessibilityIdentifier("doutv.login.mfa.resend")
                 }
-                .buttonStyle(TVLoginCapsuleStyle())
-                .focused($focused, equals: .resendMFA)
-                .disabled(login.busy)
-                .accessibilityIdentifier("doutv.login.mfa.resend")
             }
+            .padding(.top, TVDesign.inputAdjacentContentSpacing)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -16,6 +16,14 @@ enum DouyinScripts {
       }
       return first(value) || (typeof value.url === 'string' ? value.url : null);
     };
+    const scalarText = value => {
+      if (value === null || value === undefined) return null;
+      const text = String(value).trim();
+      return text && text !== '0' ? text : null;
+    };
+    const douyinID = user => user
+      ? scalarText(user.unique_id) || scalarText(user.short_id) || scalarText(user.uid)
+      : null;
     const base = {
       device_platform: 'webapp', aid: '6383', channel: 'channel_pc_web', pc_client_type: '1',
       pc_libra_divert: 'Mac', update_version_code: '170400', support_h265: '1',
@@ -103,6 +111,7 @@ enum DouyinScripts {
           avatar: first(author.avatar_thumb),
           secUid: author.sec_uid || null,
           uid: author.uid ? String(author.uid) : null,
+          douyinID: douyinID(author),
           signature: author.signature || '',
           cover: imageURL(author.cover_url) || imageURL(author.white_cover_url),
           followers: author.follower_count || author.mplatform_followers_count || 0,
@@ -844,6 +853,7 @@ enum DouyinScripts {
         signature: user.signature || '',
         secUid: user.sec_uid || '',
         uid: user.uid ? String(user.uid) : '',
+        douyinID: douyinID(user),
         followers: user.follower_count || user.mplatform_followers_count || 0,
         following: user.following_count || 0,
         likes: user.total_favorited || 0,
@@ -1185,6 +1195,7 @@ enum DouyinScripts {
         signature: user.signature || '',
         secUid: user.sec_uid || '',
         uid: user.uid ? String(user.uid) : '',
+        douyinID: douyinID(user),
         followers: user.follower_count || user.mplatform_followers_count || 0,
         following: user.following_count || 0,
         likes: user.total_favorited || 0,

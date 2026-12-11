@@ -5,6 +5,7 @@ public struct FeedAuthor: Codable, Equatable, Hashable, Sendable {
     public let avatar: String?
     public let secUid: String?
     public let uid: String?
+    public let douyinID: String?
     public let signature: String
     public let cover: String?
     public let followers: Int
@@ -18,6 +19,7 @@ public struct FeedAuthor: Codable, Equatable, Hashable, Sendable {
         avatar: String? = nil,
         secUid: String? = nil,
         uid: String? = nil,
+        douyinID: String? = nil,
         signature: String = "",
         cover: String? = nil,
         followers: Int = 0,
@@ -30,6 +32,7 @@ public struct FeedAuthor: Codable, Equatable, Hashable, Sendable {
         self.avatar = avatar
         self.secUid = secUid
         self.uid = uid
+        self.douyinID = douyinID
         self.signature = signature
         self.cover = cover
         self.followers = followers
@@ -44,6 +47,7 @@ public struct FeedAuthor: Codable, Equatable, Hashable, Sendable {
         case avatar
         case secUid
         case uid
+        case douyinID
         case signature
         case cover
         case followers
@@ -59,6 +63,7 @@ public struct FeedAuthor: Codable, Equatable, Hashable, Sendable {
         avatar = try values.decodeIfPresent(String.self, forKey: .avatar)
         secUid = try values.decodeIfPresent(String.self, forKey: .secUid)
         uid = try values.decodeIfPresent(String.self, forKey: .uid)
+        douyinID = try values.decodeIfPresent(String.self, forKey: .douyinID)
         signature = try values.decodeIfPresent(String.self, forKey: .signature) ?? ""
         cover = try values.decodeIfPresent(String.self, forKey: .cover)
         followers = try values.decodeIfPresent(Int.self, forKey: .followers) ?? 0
@@ -70,6 +75,7 @@ public struct FeedAuthor: Codable, Equatable, Hashable, Sendable {
 
     public var hasExtendedProfile: Bool {
         !signature.isEmpty
+            || douyinID?.isEmpty == false
             || cover?.isEmpty == false
             || followers > 0
             || following > 0
@@ -85,6 +91,7 @@ public struct FeedAuthor: Codable, Equatable, Hashable, Sendable {
             signature: signature,
             secUid: secUid ?? "",
             uid: uid ?? "",
+            douyinID: douyinID,
             followers: followers,
             following: following,
             likes: likes,
@@ -103,6 +110,7 @@ public struct FeedUserProfile: Codable, Equatable, Sendable {
     public let signature: String
     public let secUid: String
     public let uid: String
+    public let douyinID: String?
     public let followers: Int
     public let following: Int
     public let likes: Int
@@ -118,6 +126,7 @@ public struct FeedUserProfile: Codable, Equatable, Sendable {
         signature: String = "",
         secUid: String,
         uid: String,
+        douyinID: String? = nil,
         followers: Int = 0,
         following: Int = 0,
         likes: Int = 0,
@@ -132,6 +141,7 @@ public struct FeedUserProfile: Codable, Equatable, Sendable {
         self.signature = signature
         self.secUid = secUid
         self.uid = uid
+        self.douyinID = douyinID
         self.followers = followers
         self.following = following
         self.likes = likes
@@ -153,6 +163,7 @@ public struct FeedUserProfile: Codable, Equatable, Sendable {
             signature: signature,
             secUid: secUid,
             uid: uid,
+            douyinID: douyinID,
             followers: followers,
             following: following,
             likes: likes,
@@ -171,6 +182,7 @@ public struct FeedUserProfile: Codable, Equatable, Sendable {
             signature: signature.isEmpty ? author.signature : signature,
             secUid: secUid.isEmpty ? (author.secUid ?? "") : secUid,
             uid: uid.isEmpty ? (author.uid ?? "") : uid,
+            douyinID: douyinID ?? author.douyinID,
             followers: followers > 0 ? followers : author.followers,
             following: following > 0 ? following : author.following,
             likes: likes > 0 ? likes : author.likes,
@@ -265,6 +277,87 @@ public enum FeedDanmakuDensity: String, CaseIterable, Identifiable, Sendable {
         case .light: 3
         case .standard: 6
         case .high: 12
+        }
+    }
+}
+
+public enum FeedDanmakuFontSize: String, CaseIterable, Identifiable, Sendable {
+    case small
+    case standard
+    case large
+    case extraLarge = "extra-large"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .small: "小"
+        case .standard: "标准"
+        case .large: "大"
+        case .extraLarge: "特大"
+        }
+    }
+
+    public var pointSize: CGFloat {
+        switch self {
+        case .small: 22
+        case .standard: 26
+        case .large: 30
+        case .extraLarge: 34
+        }
+    }
+}
+
+public enum FeedDanmakuWeight: String, CaseIterable, Identifiable, Sendable {
+    case regular
+    case medium
+    case semibold
+    case bold
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .regular: "常规"
+        case .medium: "中等"
+        case .semibold: "半粗"
+        case .bold: "粗体"
+        }
+    }
+
+    public var widthScale: CGFloat {
+        switch self {
+        case .regular: 0.98
+        case .medium: 1
+        case .semibold: 1.04
+        case .bold: 1.08
+        }
+    }
+}
+
+public enum FeedDanmakuTopMargin: String, CaseIterable, Identifiable, Sendable {
+    case near
+    case standard
+    case relaxed
+    case lower
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .near: "近"
+        case .standard: "标准"
+        case .relaxed: "远"
+        case .lower: "更低"
+        }
+    }
+
+    public var points: CGFloat {
+        switch self {
+        case .near: 12
+        case .standard: 28
+        case .relaxed: 48
+        case .lower: 72
         }
     }
 }

@@ -72,6 +72,7 @@ private struct TVSettingsChoiceBody: View {
                     )
             }
             .scaleEffect(isFocused ? 1.035 : 1)
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.2, radius: 12)
             .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.82 : 1)

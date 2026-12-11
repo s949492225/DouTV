@@ -11,7 +11,7 @@ struct TVSearchScreen: View {
     @State private var showKeyboard = false
     @State private var showAllHotSearches = false
     @State private var authorTarget: FeedItem?
-    @State private var playingLiveRoom: DouyinLiveRoom?
+    @State private var livePlaybackSourceRoomID: String?
     @State private var pendingResultFocusScope: DouyinSearchScope?
     @FocusState private var focused: SearchFocus?
 
@@ -139,14 +139,9 @@ struct TVSearchScreen: View {
             }
             .preferredColorScheme(.dark)
         }
-        .fullScreenCover(item: $playingLiveRoom, onDismiss: {
-            model.stopLiveForBrowser()
-        }) { room in
-            TVLivePlayerScreen(
-                model: model,
-                room: room,
-                onReturn: { playingLiveRoom = nil }
-            )
+        .onChange(of: model.livePlaybackContext) { previous, current in
+            guard previous != nil, current == nil else { return }
+            restoreLiveResultFocus()
         }
         .onChange(of: model.searchLoading) { _, loading in
             guard !loading else { return }
@@ -199,6 +194,7 @@ struct TVSearchScreen: View {
                                 : Color.white
                         )
                         .lineLimit(1)
+                        .frame(maxHeight: .infinity, alignment: .center)
                     Spacer(minLength: 0)
                     if query.isEmpty {
                         Image(systemName: "keyboard")
@@ -245,34 +241,23 @@ struct TVSearchScreen: View {
         )
         .frame(height: TVDesign.inputHeight)
         .background {
-            RoundedRectangle(
-                cornerRadius: TVDesign.inputCornerRadius,
-                style: .continuous
-            )
-                .fill(.ultraThinMaterial)
-                .clipShape(
-                    RoundedRectangle(
-                        cornerRadius: TVDesign.inputCornerRadius,
-                        style: .continuous
-                    )
+            TVAdaptiveGlassFill(
+                shape: RoundedRectangle(
+                    cornerRadius: TVDesign.inputCornerRadius,
+                    style: .continuous
                 )
+            )
         }
         .overlay {
             RoundedRectangle(
                 cornerRadius: TVDesign.inputCornerRadius,
                 style: .continuous
             )
-                .stroke(
+                .strokeBorder(
                     isSearchControlFocused
                         ? Color.white.opacity(0.92)
                         : Color.white.opacity(TVDesign.glassBorderOpacity),
                     lineWidth: isSearchControlFocused ? 3 : 1
-                )
-                .clipShape(
-                    RoundedRectangle(
-                        cornerRadius: TVDesign.inputCornerRadius,
-                        style: .continuous
-                    )
                 )
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("搜索栏")
@@ -284,6 +269,11 @@ struct TVSearchScreen: View {
                 : .black.opacity(0.34),
             radius: isSearchControlFocused ? 24 : 16,
             y: 10
+        )
+        .tvFocusGlow(
+            isFocused: isSearchControlFocused,
+            opacity: 0.22,
+            radius: 18
         )
         .scaleEffect(
             isSearchControlFocused
@@ -329,7 +319,10 @@ struct TVSearchScreen: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 24)
+        .padding(
+            .horizontal,
+            TVDesign.panelContentInset + TVDesign.focusClearance
+        )
         .focusSection()
     }
 
@@ -492,6 +485,7 @@ struct TVSearchScreen: View {
                 }
                 .padding(.top, 8)
             }
+            .padding(.horizontal, TVDesign.pageContentInset)
             .padding(.bottom, TVDesign.safeAreaInset)
         }
         .scrollIndicators(.hidden)
@@ -518,6 +512,7 @@ struct TVSearchScreen: View {
                     loadMoreButton
                 }
             }
+            .padding(.horizontal, TVDesign.pageContentInset)
             .padding(.bottom, TVDesign.safeAreaInset)
         }
         .scrollIndicators(.hidden)
@@ -548,6 +543,7 @@ struct TVSearchScreen: View {
                     loadMoreButton
                 }
             }
+            .padding(.horizontal, TVDesign.pageContentInset)
             .padding(.bottom, TVDesign.safeAreaInset)
         }
         .scrollIndicators(.hidden)
@@ -566,8 +562,8 @@ struct TVSearchScreen: View {
             ) {
                 ForEach(model.searchLiveRooms) { room in
                     Button {
+                        livePlaybackSourceRoomID = room.id
                         model.playLive(room)
-                        playingLiveRoom = room
                     } label: {
                         searchLiveCard(room)
                     }
@@ -582,6 +578,7 @@ struct TVSearchScreen: View {
                     loadMoreButton
                 }
             }
+            .padding(.horizontal, TVDesign.pageContentInset)
             .padding(.bottom, TVDesign.safeAreaInset)
         }
         .scrollIndicators(.hidden)
@@ -665,7 +662,9 @@ struct TVSearchScreen: View {
                 }
             }
         }
-        .padding(TVDesign.panelContentInset)
+        .padding(
+            TVDesign.panelContentInset + TVDesign.focusClearance
+        )
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: false)
         .padding(.top, 4)
@@ -764,7 +763,9 @@ struct TVSearchScreen: View {
                 }
             }
         }
-        .padding(TVDesign.panelContentInset)
+        .padding(
+            TVDesign.panelContentInset + TVDesign.focusClearance
+        )
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: false)
         .accessibilityElement(children: .contain)
@@ -830,6 +831,15 @@ struct TVSearchScreen: View {
             }
             pendingResultFocusScope = nil
             focused = target
+        }
+    }
+
+    private func restoreLiveResultFocus() {
+        guard let roomID = livePlaybackSourceRoomID else { return }
+        Task { @MainActor in
+            await Task.yield()
+            guard model.livePlaybackContext == nil else { return }
+            focused = .result(roomID)
         }
     }
 
@@ -1091,6 +1101,7 @@ private struct SearchScopeTabBody: View {
                 radius: 14,
                 y: 5
             )
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.18, radius: 12)
             .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.82 : 1)
@@ -1122,7 +1133,7 @@ private struct TVSearchInput: View {
 
     var body: some View {
         TVModalScaffold(width: 900) {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("搜索抖音")
@@ -1138,6 +1149,7 @@ private struct TVSearchInput: View {
                     }
                     Spacer()
                 }
+                .padding(.bottom, TVDesign.moduleSpacing)
 
                 TVShadowTextInput(
                     text: $draft,
@@ -1147,6 +1159,7 @@ private struct TVSearchInput: View {
                     height: TVDesign.inputHeight,
                     multiline: false,
                     focusRequest: inputFocusRequest,
+                    isExternallyFocused: focused == nil,
                     onSubmit: submit
                 )
                 .overlay {
@@ -1177,8 +1190,10 @@ private struct TVSearchInput: View {
                                 .accessibilityIdentifier("doutv.search.keyboard.suggestion")
                             }
                         }
+                        .padding(.horizontal, TVDesign.pageContentInset)
                     }
                     .scrollIndicators(.hidden)
+                    .padding(.top, TVDesign.inputAdjacentContentSpacing)
                 }
 
                 Button {
@@ -1197,6 +1212,12 @@ private struct TVSearchInput: View {
                     draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 )
                 .accessibilityIdentifier("doutv.search.keyboard.submit")
+                .padding(
+                    .top,
+                    model.searchSuggestions.isEmpty
+                        ? TVDesign.inputAdjacentContentSpacing
+                        : TVDesign.moduleSpacing
+                )
             }
             .frame(
                 maxWidth: .infinity,
@@ -1265,6 +1286,7 @@ private struct TVSearchActionBody: View {
                 radius: 16,
                 y: 7
             )
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.18, radius: 12)
             .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.82 : 1)
@@ -1311,6 +1333,7 @@ private struct SearchUserRowBody: View {
                 radius: 18,
                 y: 7
             )
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.18, radius: 12)
             .focusEffectDisabled()
             .animation(.easeOut(duration: 0.15), value: isFocused)
             .opacity(configuration.isPressed ? 0.82 : 1)
@@ -1357,6 +1380,7 @@ private struct TVSearchChipBody: View {
                 radius: 14,
                 y: 5
             )
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.18, radius: 12)
             .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.82 : 1)
@@ -1388,6 +1412,7 @@ private struct TVSearchHistoryBody: View {
             }
             .scaleEffect(isFocused ? 1.025 : 1)
             .shadow(color: isFocused ? .black.opacity(0.36) : .clear, radius: 12, y: 5)
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.18, radius: 12)
             .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
     }

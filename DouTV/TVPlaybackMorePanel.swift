@@ -13,6 +13,7 @@ struct TVPlaybackMorePanel: View {
         case dislike
         case watchLater
         case refresh
+        case quality(FeedVideoQuality)
         case speed(Float)
         case playPause
         case seekBackward
@@ -31,6 +32,7 @@ struct TVPlaybackMorePanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: TVDesign.moduleSpacing) {
                     contentSection
+                    qualitySection
                     transportSection
                 }
                 .padding(TVDesign.panelContentInset)
@@ -217,6 +219,61 @@ struct TVPlaybackMorePanel: View {
         }
     }
 
+    @ViewBuilder
+    private var qualitySection: some View {
+        if hasVideoQualityChoices {
+            TVSettingsSection(
+                title: "清晰度",
+                subtitle: "默认自动；切换后保留当前播放位置"
+            ) {
+                HStack(spacing: 10) {
+                    ForEach(FeedVideoQuality.allCases) { quality in
+                        Button {
+                            model.setVideoQuality(quality)
+                        } label: {
+                            VStack(spacing: 6) {
+                                Text(quality.title)
+                                    .font(
+                                        .system(
+                                            size: TVDesign.secondarySize,
+                                            weight: .semibold
+                                        )
+                                    )
+                                if model.videoQuality == quality {
+                                    Capsule()
+                                        .fill(TVDesign.accent)
+                                        .frame(width: 30, height: 4)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 58)
+                        }
+                        .buttonStyle(
+                            TVSettingsChoiceStyle(
+                                isSelected: model.videoQuality == quality
+                            )
+                        )
+                        .focused(
+                            $focused,
+                            equals: .quality(quality)
+                        )
+                        .accessibilityValue(
+                            model.videoQuality == quality
+                                ? "已选择"
+                                : "未选择"
+                        )
+                        .accessibilityIdentifier(
+                            "doutv.more.quality.\(quality.rawValue)"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private var hasVideoQualityChoices: Bool {
+        model.current?.gears?.contains(where: { $0.resolution > 0 }) == true
+    }
+
     private func moreAction(
         title: String,
         detail: String,
@@ -254,6 +311,7 @@ struct TVPlaybackMorePanel: View {
         case .dislike: "dislike"
         case .watchLater: "watch-later"
         case .refresh: "refresh"
+        case .quality(let quality): "quality-\(quality.rawValue)"
         case .speed: "speed"
         case .playPause: "play-pause"
         case .seekBackward: "seek-back"
