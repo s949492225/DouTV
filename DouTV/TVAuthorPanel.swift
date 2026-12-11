@@ -1560,9 +1560,12 @@ struct TVAuthorPanel: View {
 }
 
 private enum TVAuthorGridLayout {
+    static let columnSpacing: CGFloat = 20
+    static let rowSpacing: CGFloat = 24
+
     static let columns = [
-        GridItem(.flexible(), spacing: 20),
-        GridItem(.flexible(), spacing: 20)
+        GridItem(.flexible(), spacing: columnSpacing),
+        GridItem(.flexible(), spacing: columnSpacing)
     ]
 
     static let horizontalFocusGutter: CGFloat = TVDesign.focusClearance
@@ -1594,7 +1597,7 @@ private struct TVAuthorWorksGrid: View, Equatable {
         LazyVGrid(
             columns: TVAuthorGridLayout.columns,
             alignment: .leading,
-            spacing: 20
+            spacing: TVAuthorGridLayout.rowSpacing
         ) {
             ForEach(works) { work in
                 TVAuthorWorkButton(
@@ -1653,7 +1656,7 @@ private struct TVAuthorWorkStatusGrid: View {
         LazyVGrid(
             columns: TVAuthorGridLayout.columns,
             alignment: .leading,
-            spacing: 20
+            spacing: TVAuthorGridLayout.rowSpacing
         ) {
             ForEach(works) { work in
                 TVAuthorWorkStatusCard(
