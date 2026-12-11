@@ -123,7 +123,7 @@ xcodebuild \
   build
 ```
 
-`project-tv.yml` 生成 tvOS 工程 `DouTV.xcodeproj`；根目录的 `project.yml` 属于 iOS 参考工程，不是 DouTV 的 tvOS 构建入口。
+`project-tv.yml` 是唯一工程描述文件，用于生成 `DouTV.xcodeproj`。
 
 需要在本机运行时，打开 `DouTV.xcodeproj`，选择 `DouTV` scheme 和 Apple TV 模拟器或真机。真机运行需要配置自己的 Apple ID 与 tvOS 开发签名。
 
@@ -191,7 +191,7 @@ git push origin refs/tags/vX.Y.Z:refs/tags/vX.Y.Z
 
 - `DouTV/`：tvOS SwiftUI 界面、播放器、登录和原生请求实现。
 - `Packages/DouTVCore/`：推荐队列、播放状态、遥控器映射、焦点路由和作者作品分页模型。
-- `DouDuo/`：从上游复用并做严格边界校验的纯 Swift 签名代码。
+- `DouTV/NativeSupport/`：当前 tvOS App 使用的原生签名与设备特征辅助代码。
 - `.github/workflows/`：CI、Release 构建、IPA 打包与发布。
 - `docs/`：tvOS 设计规范、请求引擎、能力对照和版本说明。
 

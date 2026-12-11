@@ -4977,7 +4977,7 @@ final class FeedViewModel: ObservableObject {
 
     private static func fixtureAuthorWorks(startingWith item: FeedItem) -> [FeedItem] {
         let source = [item] + TVDemoData.items.filter { $0.id != item.id }
-        return source.prefix(6).enumerated().map { index, work in
+        let works = source.prefix(6).enumerated().map { index, work in
             FeedItem(
                 id: index == 0 ? item.id : "\(item.id)-author-\(work.id)",
                 desc: work.desc,
@@ -4993,6 +4993,30 @@ final class FeedViewModel: ObservableObject {
                 publishedAt: work.publishedAt,
                 userDigged: work.userDigged,
                 isCollect: work.isCollect
+            )
+        }
+        guard ProcessInfo.processInfo.environment[
+            "DOUTV_UI_AUTHOR_LONG_WORKS"
+        ] == "1" else {
+            return works
+        }
+        return works + (1...2).map { index in
+            let sourceWork = source[(index - 1) % source.count]
+            return FeedItem(
+                id: "\(item.id)-author-more-\(index)",
+                desc: sourceWork.desc,
+                width: sourceWork.width,
+                height: sourceWork.height,
+                duration: sourceWork.duration,
+                play: sourceWork.play ?? item.play,
+                cover: sourceWork.cover ?? item.cover,
+                author: item.author,
+                stats: sourceWork.stats,
+                music: sourceWork.music,
+                isAd: nil,
+                publishedAt: sourceWork.publishedAt,
+                userDigged: sourceWork.userDigged,
+                isCollect: sourceWork.isCollect
             )
         }
     }

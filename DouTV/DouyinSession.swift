@@ -238,7 +238,7 @@ enum DouyinPassport {
         }
         let rawQuery = query(params)
         let form = body.map { "\($0.0)=\(encComponent($0.1))" }.joined(separator: "&")
-        let signature = DYABogus.sign(
+        let signature = DouTVABogus.sign(
             query: rawQuery,
             form: form,
             userAgent: DouyinQueryBuilder.userAgent
@@ -258,7 +258,7 @@ enum DouyinPassport {
         }
         let rawQuery = query(params)
         let form = body.map { "\($0.0)=\(encComponent($0.1))" }.joined(separator: "&")
-        let signature = DYABogus.sign(
+        let signature = DouTVABogus.sign(
             query: rawQuery,
             form: form,
             userAgent: DouyinQueryBuilder.userAgent

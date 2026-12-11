@@ -526,3 +526,33 @@ limitations make slider captchas unreliable; QR/original-device or SMS options
 must be preferred. The researched implementation boundary is recorded in
 [`tvos-secondary-verification.md`](tvos-secondary-verification.md). It is not
 shipped in v0.3.2 without a real-account challenge run.
+
+### v0.3.3 author-panel linked scrolling and reference-app cleanup
+
+- The author cover, identity, statistics, bio, IP, mode tabs, and work grid now
+  share one vertical `ScrollView`. Focus on deeper work rows moves the profile
+  header out of view instead of leaving a large fixed header over a second
+  scroll surface.
+- Work-card navigation uses the single ScrollView's native directional focus
+  to scroll off-screen lazy rows into view. Programmatic current-work
+  restoration still resolves the scroll anchor first, waits for layout, and
+  then assigns focus so a card that has not entered the viewport is not made
+  the focus owner.
+- Current-work activation uses `TVAuthorPanelScrollPolicy`: items in the first
+  row keep the profile header visible, while deeper current items scroll the
+  header away and center the complete focused card inside the 560×1000 pt
+  panel. The first row therefore retains author context, and a long queue does
+  not sacrifice the card that is actually playing.
+- `testAuthorPanelScrollsProfileAndFocusesCurrentWork` passed on tvOS 27.2 in
+  27.674 seconds. It verifies the six-work fixture, header scroll-out, deep
+  current-work focus and `正在播放` value, complete-card clearance, and Menu
+  restoration to playback focus.
+- The iOS reference application, its Xcode project/tests, VLCKit, upstream-only
+  scripts/assets, and `project.yml` were removed. The two Swift implementations
+  still required by tvOS were moved into `DouTV/NativeSupport/` and renamed to
+  `DouTVNativeSign.swift`, `DouTVDeviceTrait.swift`, `DouTVABogus`,
+  `DouTVSM3`, and `DouTVDeviceTrait`.
+- Section 10 was reviewed for the changed author panel and retained width,
+  material, typography, focus clearance, current-work positioning, panel
+  input isolation, and Menu single-layer behavior. Unchanged live, comments,
+  search, profile, and private-WebKit surfaces were not replayed.

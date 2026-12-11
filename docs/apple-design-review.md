@@ -539,3 +539,38 @@ The separate official write-challenge SDK is feasible only as a private-WebKit
 sideload experiment; Siri Remote slider interaction and unstable page module
 identifiers remain material risks. It is documented rather than silently
 approximated.
+
+### v0.3.3 author-panel scrolling and repository cleanup
+
+**Summary: Good.** The author panel now uses its vertical space according to
+content priority: profile context is visible on entry, then yields to the work
+grid as focus moves deeper. The deep current work remains the primary target
+and is centered with complete focus feedback.
+
+`layout.md › Visual hierarchy` supports scrollable sections and progressive
+disclosure for media-focused layouts. The cover, identity, statistics, bio,
+IP, tabs, and grid now form one scrollable section rather than reserving almost
+half of the 1000 pt panel for permanent profile chrome.
+
+`scroll-views.md › Best practices` warns against nested same-orientation scroll
+views. The implementation uses one vertical scroll surface; no synchronized
+secondary offset is maintained. Native directional focus scrolls lazy rows,
+while programmatic current-work restoration scrolls the resolved anchor into
+view before assigning focus.
+
+`focus-and-selection.md › Best practices` asks focus movement to remain
+predictable. Exiting the first work row upward returns to the selected mode
+tab, deeper rows move exactly one row at a time, and opening the panel from a
+deep author-playback queue restores focus to the current work rather than the
+first item. The focused card and its 1.04 scale, outline, and glow remain at
+least 12 pt inside the panel boundary.
+
+The focused tvOS 27.2 UI case passed. The retained screen recording and UI
+hierarchy confirm the profile header scrolls above the panel top, the current
+work is the single focused item, and the cover no longer occupies fixed space
+while browsing a third row. Physical remote feel remains the manual acceptance
+item.
+
+The reference iOS app and VLCKit are no longer shipped in the repository. The
+remaining native request helpers are owned under `DouTV/NativeSupport/` with
+consistent `DouTV*` names, while third-party attribution remains in `NOTICE`.

@@ -483,7 +483,7 @@ final class DouyinClient: ObservableObject {
         extra.append(contentsOf: identityQueryItems())
         let query = DouyinQueryBuilder.query(DouyinQueryBuilder.safariParams + extra)
         let signedQuery = query + "&a_bogus=" + DouyinQueryBuilder.enc(
-            DYABogus.sign(query: query, userAgent: DouyinQueryBuilder.userAgent)
+            DouTVABogus.sign(query: query, userAgent: DouyinQueryBuilder.userAgent)
         )
         let url = URL(string: DouyinQueryBuilder.host + "/aweme/v1/web/tab/feed/?" + signedQuery)!
         let (data, response) = try await request(
@@ -1340,7 +1340,7 @@ final class DouyinClient: ObservableObject {
             "offset": String(cursor.offset),
             "maxTime": String(cursor.maxTime),
             "minTime": String(cursor.minTime),
-            "dtrait": DYDtrait.session
+            "dtrait": DouTVDeviceTrait.session
         ]
         var lastError: Error?
         do {
@@ -1408,7 +1408,7 @@ final class DouyinClient: ObservableObject {
         let arguments = [
             "kind": kind.rawValue,
             "cursor": cursor,
-            "dtrait": DYDtrait.session
+            "dtrait": DouTVDeviceTrait.session
         ]
         var lastError: Error?
         do {
@@ -1465,7 +1465,7 @@ final class DouyinClient: ObservableObject {
             "kind": kind.rawValue,
             "topicID": topicID,
             "cursor": cursor,
-            "dtrait": DYDtrait.session
+            "dtrait": DouTVDeviceTrait.session
         ]
         var lastError: Error?
         do {
@@ -1526,7 +1526,7 @@ final class DouyinClient: ObservableObject {
             "kind": kind.rawValue,
             "cursor": cursor,
             "secUid": secUid,
-            "dtrait": DYDtrait.session
+            "dtrait": DouTVDeviceTrait.session
         ]
 
         var lastError: Error?
@@ -1724,7 +1724,7 @@ final class DouyinClient: ObservableObject {
                 arguments: [
                     "secUid": secUid,
                     "cursor": cursor,
-                    "dtrait": DYDtrait.session
+                    "dtrait": DouTVDeviceTrait.session
                 ],
                 requestHandler: { [weak self] request in
                     guard let self else {
@@ -1756,7 +1756,7 @@ final class DouyinClient: ObservableObject {
                 arguments: [
                     "secUid": secUid,
                     "cursor": cursor,
-                    "dtrait": DYDtrait.session
+                    "dtrait": DouTVDeviceTrait.session
                 ]
             )
             let page = try JSONDecoder().decode(FeedPage.self, from: data)
@@ -1773,7 +1773,7 @@ final class DouyinClient: ObservableObject {
         try await prepare()
         let arguments = [
             "id": item.id,
-            "dtrait": DYDtrait.session
+            "dtrait": DouTVDeviceTrait.session
         ]
         var lastError: Error?
         do {
@@ -1832,7 +1832,7 @@ final class DouyinClient: ObservableObject {
             "group": String(group.rawValue),
             "maxTime": String(Int(maxTime)),
             "markRead": markRead ? "1" : "0",
-            "dtrait": DYDtrait.session
+            "dtrait": DouTVDeviceTrait.session
         ]
         var lastError: Error?
         do {
@@ -1880,7 +1880,7 @@ final class DouyinClient: ObservableObject {
         try await prepare()
         let arguments = [
             "id": id,
-            "dtrait": DYDtrait.session
+            "dtrait": DouTVDeviceTrait.session
         ]
         var lastError: Error?
         do {
@@ -2232,7 +2232,7 @@ final class DouyinClient: ObservableObject {
         extra.append(contentsOf: identityQueryItems())
         let query = DouyinQueryBuilder.query(DouyinQueryBuilder.safariParams + extra)
         let signedQuery = query + "&a_bogus=" + DouyinQueryBuilder.enc(
-            DYABogus.sign(query: query, userAgent: DouyinQueryBuilder.userAgent)
+            DouTVABogus.sign(query: query, userAgent: DouyinQueryBuilder.userAgent)
         )
         let url = URL(string: DouyinQueryBuilder.host + "/aweme/v1/web/comment/list/?" + signedQuery)!
         let (data, response) = try await request(
@@ -2532,7 +2532,7 @@ final class DouyinClient: ObservableObject {
             ]
             + identityQueryItems()
         let query = DouyinQueryBuilder.query(pairs)
-        let signature = DYABogus.sign(
+        let signature = DouTVABogus.sign(
             query: query,
             userAgent: DouyinQueryBuilder.userAgent
         )
@@ -2718,7 +2718,7 @@ final class DouyinClient: ObservableObject {
             for (key, value) in identityQueryItems() where !query.contains("\(key)=") {
                 query += (query.isEmpty ? "" : "&") + "\(DouyinQueryBuilder.enc(key))=\(DouyinQueryBuilder.enc(value))"
             }
-            let signature = DYABogus.sign(
+            let signature = DouTVABogus.sign(
                 query: query,
                 form: request.body ?? "",
                 userAgent: DouyinQueryBuilder.userAgent
@@ -2848,7 +2848,7 @@ final class DouyinClient: ObservableObject {
         append("uifid", uifid)
         append("msToken", cookieValue(named: "msToken"))
 
-        let signature = DYABogus.sign(
+        let signature = DouTVABogus.sign(
             query: query,
             userAgent: DouyinQueryBuilder.userAgent
         )
@@ -3021,7 +3021,7 @@ final class DouyinClient: ObservableObject {
         request.setValue(DouyinQueryBuilder.host, forHTTPHeaderField: "Origin")
         if argus {
             request.setValue("1", forHTTPHeaderField: "x-tt-argus")
-            let sessionDTrait = DYDtrait.session
+            let sessionDTrait = DouTVDeviceTrait.session
             if !sessionDTrait.isEmpty {
                 request.setValue(sessionDTrait, forHTTPHeaderField: "x-tt-session-dtrait")
             }
@@ -3192,7 +3192,7 @@ final class DouyinClient: ObservableObject {
             + identityQueryItems()
         let query = DouyinQueryBuilder.query(pairs)
         let bodyString = String(decoding: body, as: UTF8.self)
-        let signature = DYABogus.sign(
+        let signature = DouTVABogus.sign(
             query: query,
             form: bodyString,
             userAgent: DouyinQueryBuilder.userAgent

@@ -4,9 +4,9 @@
 
 **DouTV 版本**：`v0.2.39`
 
-**DouDuo 基线**：仓库内 `ab00f18`（2.0.8），并参考 `81199000/DouDuo` `b090554` / `v2.1.1`
+**DouDuo 基线**：公开仓库 `81199000/DouDuo` 的 `b090554` / `v2.1.1` 及相关 `2.0.8` 快照；参考 iOS App 不再保存在本仓库。
 
-本文记录已复刻能力、tvOS 适配方式、代码落点，以及仍需保留的边界。所有 tvOS 焦点、Menu、遥控器和沉浸播放冲突仍以 [`tvos-design-spec.md`](tvos-design-spec.md) 为最高权威。
+本文记录已移植能力、tvOS 适配方式、当前代码落点，以及仍需保留的边界。所有 tvOS 焦点、Menu、遥控器和沉浸播放冲突仍以 [`tvos-design-spec.md`](tvos-design-spec.md) 为最高权威。
 
 逐接口差异、真实网络结果、认证缺口和上游独有端点清单见 [`api-parity-report.md`](api-parity-report.md)。
 

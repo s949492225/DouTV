@@ -13,8 +13,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.3.2"
-    CURRENT_PROJECT_VERSION: "57"
+    MARKETING_VERSION: "0.3.3"
+    CURRENT_PROJECT_VERSION: "58"
     DEVELOPMENT_TEAM: ""
     OTHER_SWIFT_FLAGS: "$(inherited) -file-prefix-map $(HOME)=~ -debug-prefix-map $(HOME)=~"
 targets:
@@ -23,8 +23,6 @@ targets:
     platform: tvOS
     sources:
       - path: DouTV
-      - path: DouDuo/DYNativeSign.swift
-      - path: DouDuo/DYDtrait.swift
     info:
       path: DouTV/Info.plist
       properties:
@@ -77,8 +75,8 @@ targets:
       - path: DouTV/DouyinClient.swift
       - path: DouTV/DouyinLoginCoordinator.swift
       - path: DouTV/DouyinSession.swift
-      - path: DouDuo/DYNativeSign.swift
-      - path: DouDuo/DYDtrait.swift
+      - path: DouTV/NativeSupport/DouTVNativeSign.swift
+      - path: DouTV/NativeSupport/DouTVDeviceTrait.swift
       - path: DouTVMacTests
     dependencies:
       - package: DouTVCore
