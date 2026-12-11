@@ -88,7 +88,7 @@ Messages is a top-level destination. Its leading content follows the reference m
 
 The author page follows the iPad reference's hierarchy without taking over half the display. It uses the same 600 pt trailing-panel width as every other right-side panel, with 40 pt screen clearance, full 34 pt corners, the navigation panel's `ultraThinMaterial`, border, highlight, and shadow, a fixed 24 pt content inset, a compact identity header, a single-row text metrics band, a multiline left-aligned bio, and a works-only two-column grid. A short profile fully shows the first two rows; a multiline bio is allowed to push the grid down and scroll. Focused cards remain fully visible without overlapping adjacent cards or boundaries. Avatar, metrics, bio, and grid are separated by explicit module boundaries.
 
-Opening a work follows the replicated app's standalone list-player behavior: the author panel remains as the source return context, while a separate full-screen SwiftUI page owns the video. It reuses the home player's persistent metadata/actions, Select-only progress, auto-hide, and Menu layering, replaces the navigation Menu control with a persistent non-focusable leading back indicator, filters navigation to the source author, prefetches the next author page four items from the tail, and deduplicates merged works. Author playback horizontal directions both enter the persistent action rail; only progress owns Seek. Author, Comments, and More panels open within this new page rather than navigating back to the home layer. The page owns a fresh author-panel cache: the first grid presentation is seeded from the active author queue, and repeated presentations switch to Works, scroll to the current item, and reuse profile and pagination state instead of reloading. On dismissal, the last watched work is merged back into the source grid, scrolled into focus, and marked “刚刚看过.” This keeps the viewing session and the profile's browsing state distinct instead of silently replacing the home feed.
+Opening a work follows the replicated app's standalone list-player behavior: the author panel remains as the source return context, while a separate full-screen SwiftUI page owns the video. It reuses the home player's persistent metadata/actions, Select-only progress, auto-hide, and Menu layering, replaces the navigation Menu control with a persistent non-focusable leading back indicator, filters navigation to the source author, prefetches the next author page four items from the tail, and deduplicates merged works. Author playback horizontal directions both enter the persistent action rail; only progress owns Seek. Author, Comments, and More panels open within this new page rather than navigating back to the home layer. The page owns a separate author-panel cache whose first grid presentation is seeded from the active author queue and whose profile, works, pagination, focus, and “刚刚看过” state remain local to that panel instance. Closing and reopening the same panel restores its last focused work and position unless playback changed. On dismissal, the source panel returns with its own unchanged queue, cursor, focus, scroll position, and “刚刚看过” state; secondary state is never merged into the home surface.
 
 Following and follower destinations now mirror the replicated app as single-purpose list pages instead of adding a second in-panel tab hierarchy. The title carries the loaded/total count, each row uses the familiar avatar, nickname, and one-line signature pattern, pagination continues at the list edge, and completion uses the restrained “到底了” footer. tvOS keeps its larger type and focus highlight without adding chevrons or duplicate relationship labels. Selecting a relationship user enters the existing author-playback subroute with its author panel already visible, rather than opening a nested author panel. The user’s own follower rows replace the mobile context menu with one visible secondary Remove focus target and a system confirmation alert, preserving the capability without inventing a remote long-press.
 
@@ -261,7 +261,7 @@ The overlay container now explicitly fills the physical screen and ignores the t
 
 **Applied:** the author panel remains on the shared 600×1000 pt floating surface with a fixed 24 pt ScrollView inset. A short profile fully shows the first two rows, while a multiline bio may scroll the grid. Focused captures verify that the complete focused card, scale, stroke, and glow stay above the panel-bottom clearance and do not overlap the other row or profile modules. The standalone author player ignores only the inherited horizontal container safe area, so its left return mark and right action rail sit on the physical-screen 60 pt margins instead of approximately 120 pt.
 
-The secondary player's information architecture now follows DouDuo's list-player behavior while retaining the tvOS focus contract: opening uses the selected author-work queue; Up/Down stay inside that queue; preloading covers the next three works; the next author page begins four items from the tail and is author-filtered, cursor-guarded, and ID-deduplicated. Returning merges the final queue/cursor into the source panel, focuses the last watched card as “刚刚看过,” restores the source feed item and play state, and gives the revealed full-screen playback surface a fresh focus node after the covered author route closes.
+The secondary player's information architecture now follows DouDuo's list-player behavior while retaining the tvOS focus contract: opening uses the selected author-work queue; Up/Down stay inside that queue; preloading covers the next three works; the next author page begins four items from the tail and is author-filtered, cursor-guarded, and ID-deduplicated. Panel close/reopen restores the retained work and frame instead of recentering the current item when the card was already visible. Returning restores the source feed item and play state while leaving the source panel's queue, cursor, focus, scroll position, and “刚刚看过” state untouched; the secondary panel never overwrites those values.
 
 ## Craft notes
 
@@ -606,3 +606,27 @@ Final focused checks passed for initial playback paging, works-only metrics,
 two-row visibility, current-work restoration, and the 12-work/6-row boundary
 path. Comments, Live, Search Menu return, Core scroll policy, focused tvOS
 units, and generic Debug/Release builds also passed.
+
+### v0.3.5 author-panel instance ownership
+
+**Summary: Good.** Author panels now behave as independent retained instances.
+Closing and reopening one restores its own last focused work and frame, while
+returning from secondary author playback leaves the home panel exactly as it
+was before the route opened.
+
+`focus-and-selection.md > Best practices` asks focus changes to remain
+predictable and to avoid making people search for their previous position.
+The panel cache now records the source work before the secondary route covers
+the panel and ignores focus churn while covered. A delayed scene-wide reset is
+removed; one panel-owned restoration task returns the saved work.
+
+`scroll-views.md > Best practices` says automatic scrolling should move only as
+far as necessary to restore context. Reopening a panel first restores its
+retained work at the prior position; it recenters only when the retained work
+is invalid or playback has advanced to a different item.
+
+Queue, cursor, pagination, retained focus, and “刚刚看过” are now scoped to the
+panel that owns them. Secondary selections no longer leak back into the source
+panel. Four focused UI cases and the directly affected playback restoration
+unit passed. The real-network author journey also passed after switching a
+work in the secondary panel, closing/reopening its panel, and returning home.

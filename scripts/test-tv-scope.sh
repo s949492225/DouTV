@@ -130,6 +130,9 @@ case "$scope" in
     tv-author-ui)
         run_tv_tests \
             "DouTVUITests/DouTVUITests/testAuthorPanelUsesWorkGridAndMenuReturnsToVideo" \
+            "DouTVUITests/DouTVUITests/testAuthorPanelReopensAtCurrentVideoAfterPaging" \
+            "DouTVUITests/DouTVUITests/testSecondaryAuthorPanelCloseReopenPreservesFocusedWorkPosition" \
+            "DouTVUITests/DouTVUITests/testSecondaryAuthorSelectionKeepsHomePanelFocusAndPosition" \
             "DouTVUITests/DouTVUITests/testAuthorMetricsAreStaticAndWorksOnlySurfaceRemainsIndependent" \
             "DouTVUITests/DouTVUITests/testAuthorPanelScrollHandlesDirectionalBoundaries" \
             "DouTVUITests/DouTVUITests/testAuthorPanelMenuClosesWithoutLeavingApp" \
