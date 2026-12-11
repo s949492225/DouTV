@@ -140,7 +140,7 @@ All user-readable TV text is at least 21 pt for secondary copy, 25 pt for body c
 
 `materials.md > Liquid Glass` and `liquid-glass.md > Layer discipline` distinguish floating functional surfaces from content cards, while the repository's tvOS specification requires one shared panel treatment. Search, Profile, and Live Browser previously sat on page-wide dark scrims, and dialogs used centered strokes that could read as a second outer ring around the glass. Focus surfaces also mixed system focus effects with custom outlines, causing some capsules to highlight the inner text rather than the full control frame.
 
-**Applied:** Search, Profile, Live Browser, Messages, Settings, and About use full-page shells with 60 pt outer clearance. Login and input tasks remain full-screen material surfaces without a system `.sheet` card. All custom button styles disable the system focus effect and draw their own inset outline over the complete padded target. Profile metrics use fixed single-line 150 x 64 pt targets with 12 pt separation so “获赞、关注、粉丝、作品” remain aligned and never wrap. The signed-in sidebar nickname stays at the 21 pt secondary tier.
+**Applied:** Search, Profile, Live Browser, Messages, Settings, and About use full-page shells with 60 pt outer clearance. Login and input tasks remain full-screen material surfaces without a system `.sheet` card. All custom button styles disable the system focus effect and draw their own inset outline over the complete padded target. Profile metrics use content-driven single-line slots with horizontal padding so “获赞、关注、粉丝” remain aligned and never wrap. There is no duplicate top “作品” entry; the content-library Works tab is the sole works destination. The signed-in sidebar nickname stays at the 21 pt secondary tier.
 
 The full-screen dialog material is intentionally more opaque than a playback HUD. `materials.md > Liquid Glass` recommends the regular variant when a surface contains significant text or its background could hurt legibility, so the shared scaffold now uses `.regularMaterial` directly, followed by a 30% black backdrop and a 76% dark panel surface. This keeps only a subdued trace of video context visible while preserving television-distance text contrast; the former near-clear and ultra-thin treatments made dense settings and comment forms harder to read and were rejected.
 
@@ -204,7 +204,7 @@ Simulator stress testing found that a duplicate Menu event after closing Live Co
 
 The reference app keeps application settings, the current-video action menu, messages, and personal content in separate destinations. TV width also supports denser grids than the phone source.
 
-**Applied:** Settings and About are standalone full-screen pages. Current-video controls, refresh, watch later, and not-interested now open from the right action rail’s More entry in a 560 pt trailing panel; sharing is intentionally omitted. Messages is a top-level destination. My follows the reference structure with left-aligned “获赞、关注、粉丝、作品,” six content-library tabs, and a responsive six-column grid. Search uses the reference text-tab hierarchy (“综合、视频、用户、直播”), two-column user rows, and portrait live cards. Messages and relationship lists use two TV columns. Comments remain single-column for reading.
+**Applied:** Settings and About are standalone full-screen pages. Current-video controls, refresh, watch later, and not-interested now open from the right action rail’s More entry in a 560 pt trailing panel; sharing is intentionally omitted. Messages is a top-level destination. My follows the reference structure with left-aligned “获赞、关注、粉丝,” followed by six content-library tabs where Works appears only as a tab, and a responsive six-column grid. Search uses the reference text-tab hierarchy (“综合、视频、用户、直播”), two-column user rows, and portrait live cards. Messages and relationship lists use two TV columns. Comments remain single-column for reading.
 
 The progress track is 4 pt high and 8 pt focused. Background, buffered, elapsed, thumb, outline, and halo share a neutral white visual family. When hidden, all of those elements leave layout and the persistent metadata falls to the 60 pt bottom-safe position. When visible, the title/music and status/time rows use balanced compact clearance around the timeline, and the status row lands on the 60 pt safe edge. The focus capsule keeps 12 pt around the track ends and remains visually separate from the status row. Module gaps remain at least 16 pt between controls and 28 pt between independent modules.
 
@@ -234,7 +234,7 @@ The overlay container now explicitly fills the physical screen and ignores the t
 
 `loading.md > Best practices` favors immediate context and feedback rather than making a new surface wait for avoidable work. The author panel only created its profile/works cache when selected, delaying content and default focus.
 
-**Applied:** the current video now prefetches author profile and first-page works into the page-scoped cache. Opening the main-feed author panel consumes that cache and focuses the first grid work by default; author-playback routes still focus the currently playing work.
+**Applied:** the current video now prefetches author profile and first-page works into the page-scoped cache. Every author-panel activation starts in Works mode, seeds the grid from the active playback queue, and focuses the currently playing work across the main feed, author playback, and root library playback. A focusable loading placeholder covers the gap before the current work card is available.
 
 ### Medium: live and Messages still performed avoidable cold work
 
@@ -370,3 +370,46 @@ route instance, so a popped route cannot reacquire focus.
 
 The final review found no new visual system, no additional top-level route, and
 no accessibility target that can remain active beneath the current subroute.
+
+### v0.3.0 Profile hierarchy, adaptive tabs, and playback layering
+
+**Summary: Good.** The updated Profile hierarchy keeps one Works entry, uses
+content-sized metrics and tabs, and returns focus to the final visible video or
+source control after each layer closes.
+
+`layout.md › Visual hierarchy` calls for related information to be grouped and
+for negative space to express boundaries. The top metrics now contain only likes,
+following, and followers; the content-library selection directly below contains
+the sole Works entry. Tab widths follow their labels plus 24 pt horizontal
+padding, with 16 pt separation, so the row reads as adaptive controls rather
+than six equal layout slots.
+
+`focus-and-selection.md › Best practices` asks focus to remain predictable when
+content appears or disappears. Following and followers open full-height glass
+pages with a passive leading return glyph. The glyph does not participate in
+remote focus; Menu is the only dismissal action and restores the source metric.
+Author panels use a dedicated loading target until the current work can be
+scrolled into view, then focus that work and preserve it during later pagination.
+
+`accessibility.md › Vision` requires state to remain legible without color alone,
+while `motion.md › Best practices` favors restrained, purposeful feedback.
+Library-tab focus uses a complete capsule, shadow, and foreground contrast but no
+frame-changing scale, so short and multi-character tabs retain identical
+geometry across focus changes. Focus is layered above neighbors and the shelf so
+its shadow is not visually occluded.
+
+`playing-video.md › Best practices` favors a custom player only when it preserves
+familiar context and avoids mixed audio. Library playback is a root overlay over
+the still-mounted Profile page; Menu returns to the source card. When the source
+is Profile, the restored recommendation player is created paused at its previous
+position, keeping hidden video from producing a transient audio start.
+
+`materials.md › Liquid Glass` and `liquid-glass.md › Review checklist` limit glass
+to floating functional surfaces. The relation page continues to use the existing
+34 pt continuous glass treatment and adds no second material layer. The passive
+return glyph uses the same restrained circular control language without becoming
+an action focus target.
+
+The final review found no new critical or high design issue. Persistent
+full-screen surfaces remain content-first, and adaptive tabs retain stable focus
+and layout geometry at 1920×1080.

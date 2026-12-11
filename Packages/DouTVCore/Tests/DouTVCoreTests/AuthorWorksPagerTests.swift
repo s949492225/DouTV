@@ -64,6 +64,37 @@ final class AuthorWorksPagerTests: XCTestCase {
         XCTAssertFalse(pager.hasMore)
     }
 
+    func testCursorProgressSurvivesPageWithoutPlayableWorks() {
+        let unavailable = FeedItem(
+            id: "gallery",
+            desc: "",
+            width: 0,
+            height: 0,
+            duration: 0,
+            author: FeedAuthor(name: "author")
+        )
+        var pager = AuthorWorksPager()
+
+        XCTAssertEqual(
+            pager.accept(
+                FeedPage(
+                    status: 200,
+                    items: [unavailable],
+                    hasMore: true,
+                    cursor: "10"
+                )
+            ),
+            0
+        )
+
+        XCTAssertTrue(pager.items.isEmpty)
+        XCTAssertEqual(pager.cursor, "10")
+        XCTAssertTrue(
+            pager.hasMore,
+            "A cursor-advancing page with no playable work must allow the next request"
+        )
+    }
+
     func testFallbackKeepsOnlyPlayableCurrentWork() {
         let playable = work(id: "playable")
         let unavailable = FeedItem(

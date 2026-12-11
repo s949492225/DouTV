@@ -117,6 +117,9 @@ struct TVProfileScreen: View {
     @State private var selectedLibraryKind: DouyinLibraryKind = .posts
     @State private var navigationReopenBlockedUntil: TimeInterval = 0
     @State private var authorPlaybackMenuDispatch = 0
+    @State private var libraryFocusArmed = false
+    @State private var pendingLibraryReturn:
+        (kind: DouyinLibraryKind, itemID: String)?
     @Namespace private var authorPlaybackFocusScope
     @FocusState private var focused: ProfileFocus?
 
@@ -151,21 +154,59 @@ struct TVProfileScreen: View {
                     ) {
                         profileHeader
 
-                        ScrollView {
-                            VStack(
-                                alignment: .leading,
-                                spacing: TVDesign.shelfSpacing
-                            ) {
-                                librarySection
+                        ScrollViewReader { scrollProxy in
+                            ScrollView {
+                                VStack(
+                                    alignment: .leading,
+                                    spacing: TVDesign.shelfSpacing
+                                ) {
+                                    librarySection
+                                }
+                                .padding(.top, TVDesign.pageSectionSpacing)
+                                .padding(.bottom, TVDesign.safeAreaInset)
+                                .frame(
+                                    maxWidth: .infinity,
+                                    alignment: .leading
+                                )
                             }
-                            .padding(.top, TVDesign.pageSectionSpacing)
-                            .padding(.bottom, 24)
-                            .frame(
-                                maxWidth: .infinity,
-                                alignment: .leading
-                            )
+                            .scrollIndicators(.hidden)
+                            .onChange(
+                                of: pendingLibraryReturn?.itemID
+                            ) { _, itemID in
+                                guard
+                                    itemID != nil,
+                                    let pending = pendingLibraryReturn
+                                else {
+                                    return
+                                }
+                                selectedLibraryKind = pending.kind
+                                Task { @MainActor in
+                                    try? await Task.sleep(
+                                        for: .milliseconds(60)
+                                    )
+                                    let scrollID =
+                                        "profile-library-\(pending.itemID)"
+                                    withAnimation(.easeOut(duration: 0.18)) {
+                                        scrollProxy.scrollTo(
+                                            scrollID,
+                                            anchor: .center
+                                        )
+                                    }
+                                    try? await Task.sleep(
+                                        for: .milliseconds(120)
+                                    )
+                                    guard routeController.current == .root else {
+                                        pendingLibraryReturn = nil
+                                        return
+                                    }
+                                    focused = .libraryItem(
+                                        pending.kind,
+                                        pending.itemID
+                                    )
+                                    pendingLibraryReturn = nil
+                                }
+                            }
                         }
-                        .scrollIndicators(.hidden)
                     }
                     .frame(
                         maxWidth: .infinity,
@@ -196,11 +237,22 @@ struct TVProfileScreen: View {
             authorPlaybackOverlayLayer
         }
         .preferredColorScheme(.dark)
+        .disabled(model.libraryPlaybackContext != nil)
+        .allowsHitTesting(model.libraryPlaybackContext == nil)
+        .accessibilityHidden(model.libraryPlaybackContext != nil)
         .defaultFocus($focused, defaultFocus)
         .fullScreenCover(isPresented: $showLogin, onDismiss: {
             Task {
                 await model.reloadAfterLoginIfNeeded()
-                await model.loadProfileLibraries(force: true)
+                await model.loadAccountProfile()
+                guard model.isLoggedIn,
+                      routeController.current == .root else {
+                    return
+                }
+                focused = .relation(.following)
+                try? await Task.sleep(for: .milliseconds(180))
+                guard focused == .relation(.following) else { return }
+                libraryFocusArmed = true
             }
         }) {
             TVLoginView(model: model, login: model.login)
@@ -208,13 +260,16 @@ struct TVProfileScreen: View {
         .task(id: model.isLoggedIn) {
             if model.isLoggedIn {
                 await model.loadAccountProfile()
-                await model.loadProfileLibraries()
-            }
-        }
-        .onChange(of: selectedLibraryKind) { _, kind in
-            guard model.isLoggedIn else { return }
-            Task {
-                await model.loadLibrary(kind)
+                guard routeController.current == .root else { return }
+                if focused == nil || focused == .login {
+                    focused = .relation(.following)
+                }
+                try? await Task.sleep(for: .milliseconds(180))
+                guard routeController.current == .root else { return }
+                focused = .relation(.following)
+                libraryFocusArmed = true
+            } else {
+                libraryFocusArmed = false
             }
         }
         .onChange(of: focused) { _, target in
@@ -222,8 +277,23 @@ struct TVProfileScreen: View {
             guard case let .libraryTab(kind) = target else {
                 return
             }
-            if selectedLibraryKind != kind {
-                selectedLibraryKind = kind
+            guard libraryFocusArmed else { return }
+            selectedLibraryKind = kind
+            guard model.isLoggedIn else { return }
+            Task { await model.loadLibrary(kind) }
+        }
+        .onChange(of: model.libraryPlaybackContext) {
+            previous,
+            current in
+            guard
+                previous != nil,
+                current == nil,
+                routeController.current == .root
+            else {
+                return
+            }
+            pendingLibraryReturn = previous.map {
+                ($0.kind, $0.sourceItemID)
             }
         }
         .alert("退出抖音账号？", isPresented: $confirmLogout) {
@@ -257,7 +327,10 @@ struct TVProfileScreen: View {
             "last:\(active?.lastFocusedControlID ?? "none")",
             "depth:\(routeController.focusStack.nodes.count)",
             "generation:\(routeController.focusStack.generation)",
-            "queue:\(model.authorPlaybackQueueInstanceID?.uuidString ?? "none")"
+            "queue:\(model.authorPlaybackQueueInstanceID?.uuidString ?? "none")",
+            "libraryLoads:" + DouyinLibraryKind.allCases.map {
+                "\($0.rawValue):\(model.libraryLoadCounts[$0] ?? 0)"
+            }.joined(separator: ",")
         ].joined(separator: ",")
     }
 
@@ -278,6 +351,7 @@ struct TVProfileScreen: View {
     private var profileOverlayVisible: Bool {
         showCollections
             || routeController.current != .root
+            || model.libraryPlaybackContext != nil
     }
 
     private func handleMenuExit() {
@@ -523,11 +597,6 @@ struct TVProfileScreen: View {
                         value: profile.followers,
                         profile: profile
                     )
-                    profileStaticMetric(
-                        title: "作品",
-                        value: profile.works,
-                        identifier: "profile.metrics.works"
-                    )
                     Spacer(minLength: 24)
                     logoutButton
                 }
@@ -535,6 +604,13 @@ struct TVProfileScreen: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onMoveCommand { direction in
+            if direction == .down {
+                DispatchQueue.main.async {
+                    focused = .libraryTab(selectedLibraryKind)
+                }
+            }
+        }
         .focusSection()
     }
 
@@ -571,15 +647,19 @@ struct TVProfileScreen: View {
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.trailing, 16)
-            .frame(
-                minWidth: 150,
-                alignment: .leading
-            )
+            .padding(.horizontal, 20)
+            .frame(alignment: .center)
             .frame(minHeight: 64)
         }
         .buttonStyle(TVProfileMetricStyle())
         .focused($focused, equals: .relation(kind))
+        .onMoveCommand { direction in
+            if direction == .down {
+                DispatchQueue.main.async {
+                    focused = .libraryTab(selectedLibraryKind)
+                }
+            }
+        }
         .accessibilityLabel("\(kind.title) \(value)")
         .accessibilityHint("查看\(kind.title)列表")
         .accessibilityIdentifier("profile.relations.\(kind.rawValue)")
@@ -601,11 +681,8 @@ struct TVProfileScreen: View {
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.trailing, 16)
-        .frame(
-            minWidth: 150,
-            alignment: .leading
-        )
+        .padding(.horizontal, 20)
+        .frame(alignment: .center)
         .frame(minHeight: 64)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title) \(value)")
@@ -658,43 +735,29 @@ struct TVProfileScreen: View {
     }
 
     private var libraryTabBar: some View {
-        HStack(spacing: 26) {
+        HStack(spacing: TVDesign.controlSpacing) {
             ForEach(DouyinLibraryKind.allCases) { kind in
                 Button {
                     selectedLibraryKind = kind
                 } label: {
-                    VStack(spacing: 7) {
-                        Text(kind.title)
-                            .font(
-                                .system(
-                                    size: TVDesign.secondarySize,
-                                    weight: selectedLibraryKind == kind
-                                        ? .semibold
-                                        : .regular
-                                )
+                    Text(kind.title)
+                        .font(
+                            .system(
+                                size: TVDesign.secondarySize,
+                                weight: .semibold
                             )
-                        Capsule()
-                            .fill(
-                                selectedLibraryKind == kind
-                                    ? Color.white
-                                    : Color.clear
-                            )
-                            .frame(width: 28, height: 4)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 58)
-                    .contentShape(Rectangle())
-                    .scaleEffect(
-                        focused == .libraryTab(kind)
-                            ? 1.02
-                            : 1
-                    )
-                    .animation(
-                        .easeOut(duration: 0.14),
-                        value: focused == .libraryTab(kind)
-                    )
+                        )
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 24)
+                        .frame(minHeight: 58)
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(TVProfileLibraryTabStyle())
+                .buttonStyle(
+                    TVProfileLibraryTabStyle(
+                        isSelected: selectedLibraryKind == kind
+                    )
+                )
                 .focused($focused, equals: .libraryTab(kind))
                 .zIndex(
                     focused == .libraryTab(kind)
@@ -713,8 +776,9 @@ struct TVProfileScreen: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, TVDesign.focusClearance)
-        .zIndex(1)
+        .padding(.horizontal, TVDesign.focusClearance)
+        .padding(.vertical, TVDesign.focusClearance + 4)
+        .zIndex(2)
         .focusSection()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("profile.library.tabs")
@@ -791,13 +855,16 @@ struct TVProfileScreen: View {
                 ) {
                         ForEach(items) { item in
                             Button {
-                                model.playLibraryItem(item, kind: kind)
-                                onOpenCurrentVideo()
+                                _ = model.beginLibraryPlayback(
+                                    item,
+                                    kind: kind
+                                )
                             } label: {
                                 libraryItemCard(item, kind: kind)
                             }
                             .buttonStyle(TVProfileCardStyle())
                             .focused($focused, equals: .libraryItem(kind, item.id))
+                            .id("profile-library-\(item.id)")
                             .accessibilityLabel(
                                 "\(item.desc.isEmpty ? kind.title : item.desc)，作者 \(item.author.name)"
                             )
@@ -830,7 +897,8 @@ struct TVProfileScreen: View {
                             .accessibilityIdentifier("profile.library.more.\(kind.rawValue)")
                         }
                     }
-                .padding(.vertical, 4)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 20)
                 .focusSection()
 
                 if let error = model.libraryError(for: kind) {
@@ -978,7 +1046,7 @@ struct TVProfileScreen: View {
         if !model.isLoggedIn {
             return .login
         }
-        return .libraryTab(selectedLibraryKind)
+        return .relation(.following)
     }
 
     private func updateRootRouteFocus(_ target: ProfileFocus?) {
@@ -1058,31 +1126,32 @@ private struct TVProfileHeaderBody: View {
 }
 
 private struct TVProfileLibraryTabStyle: ButtonStyle {
+    let isSelected: Bool
+
     func makeBody(configuration: Configuration) -> some View {
-        TVProfileLibraryTabBody(configuration: configuration)
+        TVProfileLibraryTabBody(
+            configuration: configuration,
+            isSelected: isSelected
+        )
     }
 }
 
 private struct TVProfileLibraryTabBody: View {
     let configuration: ButtonStyleConfiguration
+    let isSelected: Bool
     @Environment(\.isFocused) private var isFocused
 
     var body: some View {
         configuration.label
-            .foregroundStyle(.white)
+            .foregroundStyle(
+                isFocused ? Color.black : Color.white
+            )
             .background(
                 isFocused
-                    ? Color.white.opacity(0.14)
-                    : Color.clear,
-                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    ? Color.white.opacity(0.94)
+                    : Color.white.opacity(isSelected ? 0.13 : 0.001),
+                in: Capsule()
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(
-                        Color.white.opacity(isFocused ? 0.92 : 0),
-                        lineWidth: 3
-                    )
-            }
             .shadow(
                 color: isFocused ? .white.opacity(0.16) : .clear,
                 radius: 12

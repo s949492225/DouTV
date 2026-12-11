@@ -2501,6 +2501,12 @@ final class DouTVUITests: XCTestCase {
         let originalTime = app.staticTexts[
             "doutv.progress.current-time"
         ].label
+        let currentTime = app.staticTexts[
+            "doutv.progress.current-time"
+        ]
+        let status = app.staticTexts["doutv.progress.status"]
+        let currentTimeMinX = currentTime.frame.minX
+        let statusMinX = status.frame.minX
 
         for input in [XCUIRemote.Button.up, .down, .select] {
             press(input)
@@ -2527,8 +2533,20 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(feedback.label.contains("快进"), feedback.label)
         XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
         XCTAssertNotEqual(
-            app.staticTexts["doutv.progress.current-time"].label,
+            currentTime.label,
             originalTime
+        )
+        XCTAssertEqual(
+            currentTime.frame.minX,
+            currentTimeMinX,
+            accuracy: 1,
+            "Status changes must not move the current-time slot"
+        )
+        XCTAssertEqual(
+            status.frame.minX,
+            statusMinX,
+            accuracy: 1,
+            "Status icon/text changes must not move the status slot"
         )
         XCTAssertEqual(title.label, originalTitle)
 
@@ -2816,6 +2834,44 @@ final class DouTVUITests: XCTestCase {
         )
         attach("author-related")
         XCTAssertFalse(app.buttons["doutv.playback"].hasFocus)
+    }
+
+    @MainActor
+    func testAuthorPanelReopensAtCurrentVideoAfterPaging() {
+        enterVideo()
+        let title = app.staticTexts["doutv.title"]
+        let firstTitle = title.label
+
+        focusAuthorFromPlaybackControls()
+        press(.select)
+        let panel = app.descendants(matching: .any)["doutv.author.panel"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        let focusedFirst = panel.buttons
+            .matching(identifier: "doutv.author.work")
+            .allElementsBoundByIndex
+            .first(where: \.hasFocus)
+        XCTAssertNotNil(focusedFirst)
+        XCTAssertTrue(focusedFirst?.label.contains("正在播放") == true)
+        let firstFocusedLabel = focusedFirst?.label
+
+        press(.menu)
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
+        press(.down)
+        pause(0.8)
+        let secondTitle = title.label
+        XCTAssertNotEqual(secondTitle, firstTitle)
+
+        focusAuthorFromPlaybackControls()
+        press(.select)
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        let focusedSecond = panel.buttons
+            .matching(identifier: "doutv.author.work")
+            .allElementsBoundByIndex
+            .first(where: \.hasFocus)
+        XCTAssertNotNil(focusedSecond)
+        XCTAssertTrue(focusedSecond?.label.contains("正在播放") == true)
+        XCTAssertNotEqual(focusedSecond?.label, firstFocusedLabel)
+        XCTAssertTrue(focusedSecond?.label.contains(secondTitle) == true)
     }
 
     @MainActor
@@ -3313,12 +3369,13 @@ final class DouTVUITests: XCTestCase {
         let followingMetric = app.buttons["profile.relations.following"]
         let followersMetric = app.buttons["profile.relations.followers"]
         let likesMetric = app.descendants(matching: .any)["profile.metrics.likes"]
-        let worksMetric = app.descendants(matching: .any)["profile.metrics.works"]
         XCTAssertTrue(likesMetric.exists)
-        XCTAssertTrue(worksMetric.exists)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["profile.metrics.works"].exists,
+            "The content-library Works tab is the only works entry"
+        )
         XCTAssertLessThan(likesMetric.frame.maxX, followingMetric.frame.minX)
         XCTAssertLessThan(followingMetric.frame.maxX, followersMetric.frame.minX)
-        XCTAssertLessThan(followersMetric.frame.maxX, worksMetric.frame.minX)
         XCTAssertGreaterThanOrEqual(
             followersMetric.frame.minX - followingMetric.frame.maxX,
             10
@@ -3331,6 +3388,25 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(postsTab.exists)
         XCTAssertTrue(privateTab.exists)
         XCTAssertTrue(likesTab.exists)
+        XCTAssertTrue(
+            waitUntilFocused(followingMetric, timeout: 3)
+        )
+        XCTAssertFalse(postsTab.hasFocus)
+        XCTAssertFalse(
+            app.buttons
+                .matching(identifier: "profile.library.item.posts")
+                .firstMatch
+                .exists,
+            "Default Following focus must not request the first works page"
+        )
+        press(.down)
+        pause()
+        if !postsTab.hasFocus {
+            for _ in 0..<4 where !postsTab.hasFocus {
+                press(.left)
+                pause()
+            }
+        }
         XCTAssertTrue(waitUntilFocused(postsTab, timeout: 3))
         XCTAssertTrue(
             app.buttons.matching(identifier: "profile.library.item.posts")
@@ -3480,14 +3556,50 @@ final class DouTVUITests: XCTestCase {
         )
         let libraryTitle = app.staticTexts["profile.library.title"]
         let postsTab = app.buttons["profile.library.tab.posts"]
+        let privateTab = app.buttons["profile.library.tab.privatePosts"]
         let likesTab = app.buttons["profile.library.tab.likes"]
+        let collectionsTab = app.buttons["profile.library.tab.collections"]
+        let historyTab = app.buttons["profile.library.tab.history"]
+        let watchLaterTab = app.buttons["profile.library.tab.watchLater"]
         let postsShelfTitle = app.staticTexts[
             "profile.library.shelf.title.posts"
         ]
         XCTAssertTrue(libraryTitle.waitForExistence(timeout: 3))
         XCTAssertTrue(postsTab.waitForExistence(timeout: 3))
         XCTAssertTrue(postsShelfTitle.waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            waitUntilFocused(
+                app.buttons["profile.relations.following"],
+                timeout: 3
+            )
+        )
+        press(.down)
+        pause()
+        if !postsTab.hasFocus {
+            for _ in 0..<4 where !postsTab.hasFocus {
+                press(.left)
+                pause()
+            }
+        }
         XCTAssertTrue(waitUntilFocused(postsTab, timeout: 3))
+        let tabFrames = [
+            postsTab,
+            privateTab,
+            likesTab,
+            collectionsTab,
+            historyTab,
+            watchLaterTab
+        ].map(\.frame)
+        XCTAssertGreaterThan(
+            privateTab.frame.width,
+            postsTab.frame.width
+        )
+        for index in 1..<tabFrames.count {
+            XCTAssertGreaterThanOrEqual(
+                tabFrames[index].minX - tabFrames[index - 1].maxX,
+                12
+            )
+        }
         assertLibraryTabFocusClearance(
             postsTab,
             below: libraryTitle,
@@ -3500,6 +3612,12 @@ final class DouTVUITests: XCTestCase {
             pause()
         }
         XCTAssertTrue(waitUntilFocused(likesTab, timeout: 3))
+        XCTAssertEqual(postsTab.frame.width, tabFrames[0].width, accuracy: 1)
+        XCTAssertEqual(
+            privateTab.frame.width,
+            tabFrames[1].width,
+            accuracy: 1
+        )
         let likesShelfTitle = app.staticTexts[
             "profile.library.shelf.title.likes"
         ]
@@ -3541,6 +3659,115 @@ final class DouTVUITests: XCTestCase {
             )
         }
         attach("playback-author-avatar-stable")
+    }
+
+    @MainActor
+    func testProfileLibraryOpensRootPlaybackAndRestoresSourceCard() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_AUTHENTICATED"] = "1"
+        app.launchEnvironment["DOUTV_UI_START_SECTION"] = "profile"
+        app.launch()
+
+        let following = app.buttons["profile.relations.following"]
+        let postsTab = app.buttons["profile.library.tab.posts"]
+        XCTAssertTrue(following.waitForExistence(timeout: 8))
+        XCTAssertTrue(waitUntilFocused(following, timeout: 5))
+        let profileRouteState = app.descendants(matching: .any)[
+            "doutv.profile.route.state"
+        ]
+        XCTAssertTrue(profileRouteState.waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            (profileRouteState.value as? String)?
+                .contains("libraryLoads:posts:0,") == true,
+            "Following default focus must not fetch the works page"
+        )
+
+        press(.down)
+        pause()
+        if !postsTab.hasFocus {
+            for _ in 0..<4 where !postsTab.hasFocus {
+                press(.left)
+                pause()
+            }
+        }
+        XCTAssertTrue(waitUntilFocused(postsTab, timeout: 3))
+
+        let sourceItem = app.buttons
+            .matching(identifier: "profile.library.item.posts")
+            .firstMatch
+        XCTAssertTrue(sourceItem.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !sourceItem.hasFocus {
+            press(.down)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(sourceItem, timeout: 3))
+        let sourceFrame = sourceItem.frame
+        let sourceLabel = sourceItem.label
+
+        press(.select)
+        let libraryPlayer = app.descendants(matching: .any)[
+            "doutv.library.player"
+        ]
+        let playback = libraryPlayer.buttons["doutv.playback"].firstMatch
+        XCTAssertTrue(libraryPlayer.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 5))
+        XCTAssertTrue(
+            libraryPlayer.descendants(matching: .any)[
+                "doutv.library.player.back"
+            ].exists
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.author.player"].exists
+        )
+        let coveredProfile = app.descendants(matching: .any)[
+            "doutv.profile.page.surface"
+        ]
+        XCTAssertFalse(coveredProfile.isHittable)
+        let routeState = app.descendants(matching: .any)[
+            "doutv.route.focus.state"
+        ]
+        XCTAssertTrue(
+            (routeState.value as? String)?
+                .contains("active:route.root.library.playback.posts") == true
+        )
+        attach("profile-library-root-playback")
+
+        press(.right)
+        XCTAssertTrue(
+            waitUntilFocused(
+                libraryPlayer.buttons["doutv.action.author"],
+                timeout: 3
+            )
+        )
+        press(.menu)
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+        press(.menu)
+        pause(0.6)
+
+        XCTAssertTrue(libraryPlayer.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(
+            app.descendants(matching: .any)[
+                "doutv.profile.page.surface"
+            ].waitForExistence(timeout: 3)
+        )
+        let restoredItem = app.buttons
+            .matching(identifier: "profile.library.item.posts")
+            .firstMatch
+        XCTAssertTrue(waitUntilFocused(restoredItem, timeout: 5))
+        XCTAssertEqual(restoredItem.label, sourceLabel)
+        XCTAssertEqual(
+            restoredItem.frame.minX,
+            sourceFrame.minX,
+            accuracy: 2
+        )
+        XCTAssertEqual(
+            restoredItem.frame.minY,
+            sourceFrame.minY,
+            accuracy: 2
+        )
+        XCTAssertEqual(app.state, .runningForeground)
+        attach("profile-library-source-restored")
     }
 
     @MainActor
@@ -3638,6 +3865,10 @@ final class DouTVUITests: XCTestCase {
 
         let relations = app.descendants(matching: .any)["doutv.relations.panel"]
         XCTAssertTrue(relations.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.relations.back"]
+                .waitForExistence(timeout: 3)
+        )
         let relationTitle = app.staticTexts["doutv.relations.title"]
         XCTAssertTrue(relationTitle.waitForExistence(timeout: 3))
         XCTAssertTrue(relationTitle.label.hasPrefix("粉丝（"))

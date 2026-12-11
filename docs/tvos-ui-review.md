@@ -164,7 +164,7 @@ Section 10 was reviewed item by item. Playback-specific and affected cross-layer
 - Following retains its sequence/current item across channel switches, merges new pages by work ID, requires login before first-page access, and treats an empty page or stalled cursor as the end of pagination. Refreshing the first page preserves the current work when it still exists.
 - Danmaku is loaded automatically for the active video, starts 28 pt below the top safe area, is bounded by the upper third, and remains a non-focusable scrolling overlay. It uses a 17 pt semibold style, 32 pt lanes, the reference app's width-dependent 8.5–6.0 second travel time, and 2/4/6 lane density with 3/6/12 spawns per second.
 - The danmaku surface explicitly ignores the tvOS safe area and fills the physical 1920×1080 screen before applying its `60 + 28 pt` top origin. The first lane therefore begins at physical `y=88`, close to the top edge while remaining below the 60 pt overscan boundary. The prior `60 + 100 pt` origin was visually too low and is superseded.
-- The current video prefetches author profile and first-page works into the page-scoped author cache. Opening the author panel consumes that cache and focuses the first work on the main feed; author playback still restores the currently playing work.
+- The current video prefetches author profile and first-page works into the page-scoped author cache after a short playback-stability delay. Every presentation of the author panel starts in Works mode, seeds the grid from the active playback queue, merges the cached network page by work ID, and focuses the current work on the main feed, author playback, and root library playback. A current-work loading placeholder owns focus when the card cannot be constructed yet.
 - Live playback keeps the forward neighbour continuously connected and decoding in a muted hidden `AVPlayerLayer`. Selecting that room adopts the running player instead of resolving and connecting again. Full preload is never downgraded by low-power, cellular, or thermal policy; background and memory-pressure paths still release it, and foreground presentation rebuilds it.
 - Messages preload the default notice page, friend strip, and their first visible artwork while video playback is already on screen. The cache remains account-scoped, so opening Messages with the same session starts from prepared data without crossing login scopes.
 - The secondary author-work player now explicitly follows DouDuo's `DYAuthorScreen` / `DYListPlayback` / `DYPreloader` contract: it starts from the selected index in the author queue, preloads three following works, requests the next author page when fewer than four works remain, filters by author and work ID, and never enters another author or the recommendation feed on vertical movement.
@@ -396,3 +396,46 @@ Section 10 was reviewed item by item. Playback-specific and affected cross-layer
   `testAuthorRelationsAndRelatedVideosStayInsidePanel` also passes in 34.372
   seconds. The scenarios verify that the top-level route depth remains one
   while the Profile subroute depth moves from one to three and back.
+
+### v0.3.0 Profile default focus, library playback, and current-work ownership
+
+- “My” now defaults to the Following metric after account identity is ready,
+  and to the login identity header for guests. The initial transient geometry
+  focus is gated so it does not request the first works page.
+- The duplicate top-level Works entry is removed. The content-library Works tab
+  is the only works destination. Following and followers open full-page Profile
+  subroutes with a passive 60×60 pt leading back glyph; Menu restores the
+  originating relation metric.
+- Library tabs select on focus and use intrinsic text widths with 24 pt
+  horizontal padding and 16 pt separation. Focus uses a complete white capsule,
+  shadow, and foreground contrast without changing the target frame; its layer
+  stays above adjacent tabs and the shelf.
+- Profile metrics are content-sized and vertically centered. Library grids keep
+  12–24 pt horizontal focus clearance and at least 60 pt bottom clearance.
+- Selecting a library video opens `LibraryPlaybackContext` at the application
+  root. Profile, source tab, card, queue, scroll position, and pagination remain
+  mounted while the root player owns focus. Menu closes the overlay and restores
+  the source card. The recommendation session is rebuilt paused at its previous
+  position, so hidden content cannot briefly output audio.
+- Author-panel activation is current-work based in every playback context. The
+  panel resets to Works mode, seeds from the active page queue, merges
+  account-scoped author pages by work ID, and focuses the current item. A
+  dedicated loading target owns focus until that card is available.
+- Library and author pagination revalidate HTTP(S) playback URLs at the queue
+  boundary. Cursor progress is independent from fresh playable count; empty or
+  gallery-only pages continue within an eight-page budget and expose a
+  recoverable error when that budget is reached.
+- Playback status rows reserve fixed slots for icon, status, elapsed time, and
+  duration. Play/Pause/seeking transitions leave the track and persistent
+  metadata geometry unchanged.
+- Focused verification: Core pagination/enqueuing tests passed 14/14;
+  `testLibraryPlaybackUsesRootQueueAndRestoresRecommendationSnapshot` and the
+  author-cache account-scope test passed; `testProfileLibraryTabFocusClearanceAndPlaybackAvatarStability`
+  passed in 33.015 seconds; `testProfileLibraryOpensRootPlaybackAndRestoresSourceCard`
+  passed in 23.593 seconds; `testAuthorPanelReopensAtCurrentVideoAfterPaging`
+  passed in 17.377 seconds; `testProgressConsumesVerticalInputAndActionRailRemainsSeparate`
+  passed in 25.328 seconds; `testProfileFollowersPanelClosesWithMenuBeforeNavigation`
+  passed in 28.560 seconds.
+- Section 10 was reviewed for the changed Profile, shorts playback, author, and
+  progress surfaces. Unchanged live, search, messages, comments transport, and
+  private-WebKit paths were not replayed, per scoped verification policy.

@@ -1053,6 +1053,13 @@ final class PlaybackController: ObservableObject {
         isPlaying = rate > 0
     }
 
+    func setPreferredRate(_ rate: Float) {
+        playbackRate = rate
+        if isTransportBusy {
+            seekResumeRate = rate
+        }
+    }
+
     func showTransport() {
         transport.show(
             at: displayTime,

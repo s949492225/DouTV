@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 final class TVAuthorPanelCache: ObservableObject {
     let authorKey: String
+    let accountScope: String
     var pager: AuthorWorksPager
     var relatedPager = AuthorWorksPager()
     var contentModeRawValue = "作品"
@@ -28,11 +29,15 @@ final class TVAuthorPanelCache: ObservableObject {
         initialWorks: [FeedItem] = [],
         initialCursor: String = "0",
         initialHasMore: Bool = false,
-        profile: FeedUserProfile? = nil
+        profile: FeedUserProfile? = nil,
+        accountScope: String = "default",
+        initialWorksComplete: Bool? = nil
     ) {
-        authorKey = item.author.secUid
+        self.accountScope = accountScope
+        let authorIdentity = item.author.secUid
             ?? item.author.uid
             ?? item.author.name
+        authorKey = "\(accountScope)\u{0}\(authorIdentity)"
         var seededPager = AuthorWorksPager()
         seededPager.merge(
             initialWorks,
@@ -41,14 +46,21 @@ final class TVAuthorPanelCache: ObservableObject {
         )
         pager = seededPager
         self.profile = profile
-        worksLoaded = !initialWorks.isEmpty
+        worksLoaded = initialWorksComplete ?? !initialWorks.isEmpty
     }
 
-    func matches(_ item: FeedItem) -> Bool {
-        let key = item.author.secUid
+    func matches(
+        _ item: FeedItem,
+        accountScope requestedAccountScope: String? = nil
+    ) -> Bool {
+        if let requestedAccountScope,
+           requestedAccountScope != accountScope {
+            return false
+        }
+        let authorIdentity = item.author.secUid
             ?? item.author.uid
             ?? item.author.name
-        return key == authorKey
+        return "\(accountScope)\u{0}\(authorIdentity)" == authorKey
     }
 
     func notifyChanged() {
@@ -60,7 +72,6 @@ struct TVAuthorPanel: View {
     @ObservedObject var model: FeedViewModel
     let item: FeedItem
     let onClose: () -> Void
-    let focusesCurrentWorkOnOpen: Bool
     let activationToken: Int
     let isPresented: Bool
     let routeIsActiveOverride: Bool?
@@ -98,6 +109,7 @@ struct TVAuthorPanel: View {
         case follow
         case relation(FeedRelationKind)
         case contentModePicker
+        case loading
         case loginWorks
         case work(String)
         case retry
@@ -127,7 +139,6 @@ struct TVAuthorPanel: View {
         item: FeedItem,
         onClose: @escaping () -> Void,
         cache: TVAuthorPanelCache? = nil,
-        focusesCurrentWorkOnOpen: Bool = false,
         activationToken: Int = 0,
         isPresented: Bool = true,
         routeIsActiveOverride: Bool? = nil,
@@ -137,12 +148,12 @@ struct TVAuthorPanel: View {
             item: item,
             profile: item.author.hasExtendedProfile
                 ? item.author.profile()
-                : nil
+                : nil,
+            accountScope: model.currentAccountCacheScope
         )
         _model = ObservedObject(wrappedValue: model)
         self.item = item
         self.onClose = onClose
-        self.focusesCurrentWorkOnOpen = focusesCurrentWorkOnOpen
         self.activationToken = activationToken
         self.isPresented = isPresented
         self.routeIsActiveOverride = routeIsActiveOverride
@@ -150,13 +161,7 @@ struct TVAuthorPanel: View {
         _cache = ObservedObject(wrappedValue: resolvedCache)
         _pager = State(initialValue: resolvedCache.pager)
         _relatedPager = State(initialValue: resolvedCache.relatedPager)
-        _contentMode = State(
-            initialValue: focusesCurrentWorkOnOpen
-                ? .works
-                : (AuthorContentMode(
-                    rawValue: resolvedCache.contentModeRawValue
-                ) ?? .works)
-        )
+        _contentMode = State(initialValue: .works)
         _errorMessage = State(initialValue: resolvedCache.errorMessage)
         _worksNeedsLogin = State(
             initialValue: resolvedCache.worksNeedsLogin
@@ -214,7 +219,8 @@ struct TVAuthorPanel: View {
             guard isPresented else { return }
             scheduleSelectActivation()
             resetFocus(in: panelFocusScope)
-            if let preferredWorkID {
+            if let preferredWorkID,
+               works.contains(where: { $0.id == preferredWorkID }) {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(120))
                     guard routeAllowsAuthorPanelFocus else {
@@ -223,7 +229,7 @@ struct TVAuthorPanel: View {
                     focused = .work(preferredWorkID)
                 }
             } else {
-                focused = .relation(.following)
+                focused = .loading
             }
         }
         .task {
@@ -241,12 +247,8 @@ struct TVAuthorPanel: View {
             if !hasCachedContent {
                 await load(reset: true)
             }
-            if focusesCurrentWorkOnOpen {
-                if isPresented {
-                    await focusCurrentPlaybackWork(reset: true)
-                }
-            } else if isPresented {
-                await focusInitialControl()
+            if isPresented {
+                await focusCurrentPlaybackWork(reset: true)
             }
             persistCache()
         }
@@ -273,13 +275,11 @@ struct TVAuthorPanel: View {
         }
         .onChange(of: isPresented) { _, presented in
             if presented {
+                contentMode = .works
+                persistCache()
                 scheduleSelectActivation()
                 Task {
-                    if focusesCurrentWorkOnOpen {
-                        await focusCurrentPlaybackWork(reset: true)
-                    } else {
-                        await focusInitialControl()
-                    }
+                    await focusCurrentPlaybackWork(reset: true)
                 }
             } else {
                 activationFocusTask?.cancel()
@@ -337,6 +337,8 @@ struct TVAuthorPanel: View {
             "relation.\(kind.rawValue)"
         case .contentModePicker:
             "content.mode"
+        case .loading:
+            "loading"
         case .loginWorks:
             "login.works"
         case .work(let id):
@@ -667,12 +669,36 @@ struct TVAuthorPanel: View {
 
     @ViewBuilder
     private var worksContent: some View {
-        if loading || initialPlaybackLoading, works.isEmpty {
+        if loading
+            || initialPlaybackLoading
+            || !cache.worksLoaded,
+           works.isEmpty {
             VStack(spacing: 18) {
                 ProgressView().controlSize(.large)
-                Text("正在加载作者作品")
-                    .font(.system(size: TVDesign.bodySize, weight: .medium))
-                    .foregroundStyle(TVDesign.secondaryText)
+                Button(action: {}) {
+                    Label(
+                        "正在定位当前作品",
+                        systemImage: "scope"
+                    )
+                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
+                    .padding(.horizontal, 24)
+                    .frame(minHeight: 64)
+                    .background(
+                        Color.white.opacity(0.1),
+                        in: Capsule()
+                    )
+                }
+                .buttonStyle(
+                    TVFocusedButtonStyle(shape: AnyShape(Capsule()))
+                )
+                .focused($focused, equals: .loading)
+                .prefersDefaultFocus(
+                    focused == .loading,
+                    in: panelFocusScope
+                )
+                .accessibilityLabel("正在定位当前播放作品")
+                .accessibilityHint("加载完成后焦点会移动到当前作品")
+                .accessibilityIdentifier("doutv.author.current.loading")
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let errorMessage, works.isEmpty {
@@ -766,7 +792,6 @@ struct TVAuthorPanel: View {
                 .focusSection()
                 .onChange(of: activationToken, initial: true) { _, token in
                     guard
-                        focusesCurrentWorkOnOpen,
                         isPresented,
                         handledActivationToken != token
                     else {
@@ -901,7 +926,11 @@ struct TVAuthorPanel: View {
             guard !loading else { return }
             if requestedMode == .works {
                 worksLoadCount += 1
+                let seed = model.authorPanelSeed(for: item)?.items ?? []
                 pager.reset()
+                if !seed.isEmpty {
+                    pager.merge(seed)
+                }
             } else {
                 relatedPager.reset()
             }
@@ -915,25 +944,73 @@ struct TVAuthorPanel: View {
         }
 
         do {
-            let page: FeedPage
-            if requestedMode == .works {
-                let requestedCursor = reset ? "0" : pager.cursor
-                page = try await model.fetchAuthorWorks(
-                    for: item,
-                    cursor: requestedCursor
-                )
-            } else {
-                page = try await model.fetchRelatedVideos(for: item)
+            var requestedCursor = reset
+                ? "0"
+                : (requestedMode == .works ? pager.cursor : "0")
+            var pagesFetched = 0
+            var freshPlayableCount = 0
+            var lastNextCursor = requestedCursor
+            var lastPageHasMore = false
+
+            while true {
+                let page: FeedPage
+                if requestedMode == .works {
+                    page = try await model.fetchAuthorWorks(
+                        for: item,
+                        cursor: requestedCursor
+                    )
+                } else {
+                    page = try await model.fetchRelatedVideos(for: item)
+                }
+                guard requestedMode == contentMode else { return }
+                pagesFetched += 1
+                let acceptedPage = requestedMode == .works
+                    ? FeedPage(
+                        status: page.status,
+                        items: page.items.filter {
+                            item.author.matchesAuthor(of: $0)
+                        },
+                        hasMore: page.hasMore,
+                        message: page.message,
+                        cursor: page.cursor
+                    )
+                    : page
+                let accepted: Int
+                if requestedMode == .works {
+                    accepted = pager.accept(acceptedPage)
+                    cache.worksLoaded = true
+                } else {
+                    accepted = relatedPager.accept(acceptedPage)
+                    cache.relatedLoaded = true
+                }
+                freshPlayableCount += accepted
+                let nextCursor = acceptedPage.cursor ?? requestedCursor
+                lastNextCursor = nextCursor
+                lastPageHasMore = acceptedPage.hasMore
+                guard PlayablePageFillPolicy.shouldContinue(
+                    pagesFetched: pagesFetched,
+                    freshPlayableCount: accepted,
+                    pageHasMore: acceptedPage.hasMore,
+                    requestedCursor: requestedCursor,
+                    nextCursor: nextCursor
+                ) else {
+                    break
+                }
+                requestedCursor = nextCursor
             }
-            guard requestedMode == contentMode else { return }
-            if requestedMode == .works {
-                pager.accept(page)
-                cache.worksLoaded = true
+            if PlayablePageFillPolicy
+                .reachedBudgetWithoutPlayableContent(
+                    pagesFetched: pagesFetched,
+                    freshPlayableCount: freshPlayableCount,
+                    pageHasMore: lastPageHasMore,
+                    requestedCursor: requestedCursor,
+                    nextCursor: lastNextCursor
+                ) {
+                errorMessage =
+                    "连续 \(pagesFetched) 页未找到可播放作品，可重新加载"
             } else {
-                relatedPager.accept(page)
-                cache.relatedLoaded = true
+                errorMessage = nil
             }
-            errorMessage = nil
             worksNeedsLogin = false
             await focusInitialWork(reset: reset)
         } catch {
@@ -1049,7 +1126,7 @@ struct TVAuthorPanel: View {
             focused = .work(preferredWorkID)
         } else if initialPlaybackLoading {
             if isAtInitialFocusAnchor {
-                focused = .relation(.following)
+                focused = .loading
             }
         } else {
             focused = .retry
@@ -1058,16 +1135,7 @@ struct TVAuthorPanel: View {
     }
 
     private var preferredWorkID: String? {
-        if let recentWorkID,
-           works.contains(where: { $0.id == recentWorkID }) {
-            return recentWorkID
-        }
-        if focusesCurrentWorkOnOpen,
-           let currentID = model.current?.id,
-           works.contains(where: { $0.id == currentID }) {
-            return currentID
-        }
-        return works.first?.id
+        model.current?.id
     }
 
     private func focusInitialWork(reset: Bool) async {
@@ -1092,7 +1160,7 @@ struct TVAuthorPanel: View {
     }
 
     private var isAtInitialFocusAnchor: Bool {
-        focused == nil || focused == .relation(.following)
+        focused == nil || focused == .loading
     }
 
     private func synchronizeCache() {
@@ -1109,7 +1177,7 @@ struct TVAuthorPanel: View {
         guard routeAllowsAuthorPanelFocus else { return }
         if initialPlaybackLoading {
             if focused == nil {
-                focused = .relation(.following)
+                focused = .loading
             }
             return
         }
@@ -1136,6 +1204,7 @@ struct TVAuthorPanel: View {
     private func refreshFromCacheForActivation(_ token: Int) {
         guard handledActivationToken != token else { return }
         handledActivationToken = token
+        contentMode = .works
         synchronizeCache()
         Task { @MainActor in
             await focusAfterPublishedLaunchStateUpdate()
@@ -1189,6 +1258,8 @@ struct TVAuthorPanel: View {
             "relation.\(kind.rawValue)"
         case .contentModePicker:
             "content.mode"
+        case .loading:
+            "loading"
         case .loginWorks:
             "login.works"
         case .work(let id):
@@ -1204,6 +1275,7 @@ struct TVAuthorPanel: View {
         token: Int? = nil
     ) async {
         if reset {
+            focused = .loading
             resetFocus(in: panelFocusScope)
         }
         for _ in 0..<50 {
@@ -1211,7 +1283,6 @@ struct TVAuthorPanel: View {
                 !Task.isCancelled,
                 isPresented,
                 routeAllowsAuthorPanelFocus,
-                focusesCurrentWorkOnOpen,
                 token == nil || token == activationToken
             else {
                 return
@@ -1285,7 +1356,7 @@ struct TVAuthorPanel: View {
     }
 
     private func isCurrentWork(_ work: FeedItem) -> Bool {
-        model.authorPlaybackContext != nil && model.current?.id == work.id
+        model.current?.id == work.id
     }
 
     private func isAccessDenied(_ error: Error) -> Bool {

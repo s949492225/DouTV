@@ -343,7 +343,10 @@ public struct FeedItem: Codable, Equatable, Identifiable, Sendable {
     }
 
     public var isPlayable: Bool {
-        playbackURL != nil
+        guard let playbackURL else { return false }
+        return ["http", "https"].contains(
+            playbackURL.scheme?.lowercased() ?? ""
+        )
     }
 
     public func playbackURL(maxResolution: Int?) -> URL? {
@@ -362,6 +365,9 @@ public struct FeedItem: Codable, Equatable, Identifiable, Sendable {
             guard
                 let rawURL,
                 let url = URL(string: rawURL),
+                ["http", "https"].contains(
+                    url.scheme?.lowercased() ?? ""
+                ),
                 seen.insert(url.absoluteString).inserted
             else {
                 return

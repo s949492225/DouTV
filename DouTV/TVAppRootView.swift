@@ -3,6 +3,8 @@ import SwiftUI
 struct TVAppRootView: View {
     @ObservedObject var model: FeedViewModel
     @Namespace private var authorPlaybackFocusScope
+    @Namespace private var libraryPlaybackFocusScope
+    @StateObject private var libraryPlaybackUIState = TVFeedUIState()
     @State private var focusResetToken = 0
 
     var body: some View {
@@ -21,22 +23,29 @@ struct TVAppRootView: View {
         ZStack {
             TVRootView(
                 model: model,
-                focusResetToken: focusResetToken
+                focusResetToken: focusResetToken,
+                isCovered: globalPlaybackVisible
             )
             .disabled(
-                model.authorPlaybackContext != nil
-                    && !model.isProfileOwnedAuthorPlayback
+                globalPlaybackVisible
             )
             .allowsHitTesting(
-                model.authorPlaybackContext == nil
-                    || model.isProfileOwnedAuthorPlayback
+                !globalPlaybackVisible
             )
             .accessibilityHidden(
-                model.authorPlaybackContext != nil
-                    && !model.isProfileOwnedAuthorPlayback
+                globalPlaybackVisible
             )
 
-            if model.authorPlaybackContext != nil,
+            if model.libraryPlaybackContext != nil {
+                TVLibraryPlaybackScreen(
+                    model: model,
+                    uiState: libraryPlaybackUIState,
+                    focusScope: libraryPlaybackFocusScope,
+                    onClose: model.endLibraryPlayback
+                )
+                .transition(.identity)
+                .zIndex(10)
+            } else if model.authorPlaybackContext != nil,
                !model.isProfileOwnedAuthorPlayback {
                 TVAuthorPlaybackScreen(
                     model: model,
@@ -59,6 +68,13 @@ struct TVAppRootView: View {
             }
             focusResetToken &+= 1
         }
+        .onChange(of: model.libraryPlaybackContext) {
+            previous,
+            current in
+            if previous != nil, current == nil {
+                libraryPlaybackUIState.reset()
+            }
+        }
         #if DEBUG
         .overlay(alignment: .bottomLeading) {
             Color.clear
@@ -69,6 +85,14 @@ struct TVAppRootView: View {
                 .accessibilityIdentifier("doutv.route.focus.state")
         }
         #endif
+    }
+
+    private var globalPlaybackVisible: Bool {
+        model.libraryPlaybackContext != nil
+            || (
+                model.authorPlaybackContext != nil
+                    && !model.isProfileOwnedAuthorPlayback
+            )
     }
 
     #if DEBUG

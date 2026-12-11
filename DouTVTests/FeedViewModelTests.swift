@@ -2232,6 +2232,43 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testLibraryPlaybackUsesRootQueueAndRestoresRecommendationSnapshot()
+        async throws {
+        let model = FeedViewModel(usesFixture: true)
+        model.client.sessionCookies.set("sessionid", "library-test-session")
+        model.client.sessionCookies.set("uid_tt", "library-test-account")
+        model.client.refreshAuthState()
+        await model.start()
+        let original = try XCTUnwrap(model.current)
+        model.pauseForInactivity()
+        await model.loadLibrary(.posts)
+        let libraryItem = try XCTUnwrap(
+            model.libraryItems(for: .posts).first
+        )
+
+        XCTAssertTrue(
+            model.beginLibraryPlayback(libraryItem, kind: .posts)
+        )
+
+        let context = try XCTUnwrap(model.libraryPlaybackContext)
+        XCTAssertEqual(context.kind, .posts)
+        XCTAssertEqual(context.sourceItemID, libraryItem.id)
+        XCTAssertEqual(model.current?.id, libraryItem.id)
+        XCTAssertTrue(model.sequence.items.allSatisfy(\.isPlayable))
+        XCTAssertNotNil(model.libraryPlaybackContext?.routeToken)
+        XCTAssertFalse(model.progressVisible)
+        XCTAssertNotNil(model.authorPanelSeed(for: libraryItem))
+
+        model.endLibraryPlayback()
+
+        XCTAssertNil(model.libraryPlaybackContext)
+        XCTAssertEqual(model.current?.id, original.id)
+        XCTAssertEqual(model.selectedChannel, .recommended)
+        XCTAssertFalse(model.progressVisible)
+        XCTAssertFalse(model.isPlaying)
+    }
+
+    @MainActor
     func testRelationAuthorOpensScopedPlaybackWithExpandedSeed() async throws {
         let model = FeedViewModel(usesFixture: true)
         await model.start()
@@ -2337,16 +2374,34 @@ final class FeedViewModelTests: XCTestCase {
             item: works[1],
             initialWorks: works,
             initialCursor: "20",
-            initialHasMore: true
+            initialHasMore: true,
+            accountScope: "account-a"
         )
 
         XCTAssertTrue(cache.matches(works[2]))
+        let otherAccount = TVAuthorPanelCache(
+            item: works[2],
+            accountScope: "account-b"
+        )
+        XCTAssertFalse(
+            otherAccount.matches(
+                works[2],
+                accountScope: "account-a"
+            )
+        )
         XCTAssertEqual(cache.pager.items.map(\.id), ["a", "b", "c"])
         XCTAssertEqual(cache.pager.cursor, "20")
         XCTAssertTrue(cache.pager.hasMore)
         XCTAssertTrue(cache.worksLoaded)
         XCTAssertFalse(cache.relatedLoaded)
         XCTAssertFalse(cache.profileLoaded)
+
+        let prefetchSeed = TVAuthorPanelCache(
+            item: works[1],
+            initialWorks: works,
+            initialWorksComplete: false
+        )
+        XCTAssertFalse(prefetchSeed.worksLoaded)
     }
 
     func testLiveEnterStreamsSelectsHLSURLs() {
