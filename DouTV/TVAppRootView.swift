@@ -6,7 +6,6 @@ struct TVAppRootView: View {
     @Namespace private var authorPlaybackFocusScope
     @Namespace private var libraryPlaybackFocusScope
     @StateObject private var libraryPlaybackUIState = TVFeedUIState()
-    @State private var focusResetToken = 0
 
     var body: some View {
         #if DEBUG
@@ -24,7 +23,6 @@ struct TVAppRootView: View {
         ZStack {
             TVRootView(
                 model: model,
-                focusResetToken: focusResetToken,
                 isCovered: globalPlaybackVisible
             )
             .disabled(
@@ -78,15 +76,6 @@ struct TVAppRootView: View {
             reduceMotion ? nil : .easeInOut(duration: 0.22),
             value: playbackPageKey
         )
-        .onChange(of: model.authorPlaybackContext) { previous, current in
-            guard previous != nil, current == nil else { return }
-            if previous?.launchContext?.opensAuthorPanel == true {
-                // The relation list remains mounted underneath the player and
-                // restores its own user-row focus, paging state, and scroll.
-                return
-            }
-            focusResetToken &+= 1
-        }
         .onChange(of: model.libraryPlaybackContext) {
             previous,
             current in

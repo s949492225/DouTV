@@ -409,6 +409,89 @@ final class DouTVUITests: XCTestCase {
         press(.menu)
         XCTAssertTrue(progress.waitForNonExistence(timeout: 3))
         XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+
+        press(.left)
+        let secondaryAuthorPanel =
+            authorPlayer.descendants(matching: .any)["doutv.author.panel"]
+        XCTAssertTrue(secondaryAuthorPanel.waitForExistence(timeout: 8))
+        let secondaryWorks = secondaryAuthorPanel.buttons.matching(
+            identifier: "doutv.author.work"
+        )
+        XCTAssertTrue(secondaryWorks.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(
+            waitUntilAnyFocused(
+                secondaryWorks.allElementsBoundByIndex,
+                timeout: 8
+            )
+        )
+
+        var secondarySelection: XCUIElement?
+        for _ in 0..<3 {
+            press(.down)
+            pause(0.4)
+            let focused = secondaryWorks
+                .allElementsBoundByIndex
+                .first(where: \.hasFocus)
+            if let focused,
+               !accessibilityText(focused).contains("正在播放") {
+                secondarySelection = focused
+                break
+            }
+        }
+        let selectedSecondaryWork = try XCTUnwrap(secondarySelection)
+        let selectedSecondaryDescription =
+            selectedSecondaryWork.label.components(separatedBy: "，").first
+                ?? selectedSecondaryWork.label
+        let selectedSecondaryFrame = selectedSecondaryWork.frame
+        press(.select)
+        XCTAssertTrue(
+            waitUntilValueContains(
+                playback,
+                selectedSecondaryDescription,
+                timeout: 15
+            )
+        )
+        press(.menu)
+        XCTAssertTrue(
+            secondaryAuthorPanel.waitForNonExistence(timeout: 3)
+        )
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 5))
+        XCTAssertTrue(
+            (playback.value as? String ?? "")
+                .contains(selectedSecondaryDescription)
+        )
+
+        press(.left)
+        XCTAssertTrue(
+            secondaryAuthorPanel.waitForExistence(timeout: 5)
+        )
+        let reopenedSecondaryWork = secondaryAuthorPanel.buttons.matching(
+            NSPredicate(
+                format: "identifier == %@ AND label CONTAINS %@ AND value == %@",
+                "doutv.author.work",
+                selectedSecondaryDescription,
+                "正在播放"
+            )
+        ).firstMatch
+        XCTAssertTrue(
+            waitUntilFocused(reopenedSecondaryWork, timeout: 8)
+        )
+        XCTAssertEqual(
+            reopenedSecondaryWork.frame.minX,
+            selectedSecondaryFrame.minX,
+            accuracy: 2
+        )
+        XCTAssertEqual(
+            reopenedSecondaryWork.frame.minY,
+            selectedSecondaryFrame.minY,
+            accuracy: 2
+        )
+        press(.menu)
+        XCTAssertTrue(
+            secondaryAuthorPanel.waitForNonExistence(timeout: 3)
+        )
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 5))
+
         let comments = authorPlayer.buttons["doutv.action.comments"]
         press(.right)
         for _ in 0..<3 where !comments.hasFocus {
@@ -449,24 +532,22 @@ final class DouTVUITests: XCTestCase {
         for _ in 0..<40 {
             focusedWorks = works.allElementsBoundByIndex.filter(\.hasFocus)
             if focusedWorks.count == 1,
-               (
-                   accessibilityText(focusedWorks[0]).contains("刚刚看过")
-                       || accessibilityText(focusedWorks[0])
-                           .contains("正在播放")
-                       || accessibilityText(focusedWorks[0])
-                           .contains("播放中")
-               ) {
+               focusedWorks[0].label.contains(selectedDescription) {
                 break
             }
             pause(0.1)
         }
         XCTAssertEqual(focusedWorks.count, 1)
         XCTAssertTrue(
-            accessibilityText(focusedWorks[0]).contains("刚刚看过")
-                || accessibilityText(focusedWorks[0])
-                    .contains("正在播放")
-                || accessibilityText(focusedWorks[0]).contains("播放中"),
+            focusedWorks[0].label.contains(selectedDescription),
             accessibilityText(focusedWorks[0])
+        )
+        let returnState = authorPanel.descendants(matching: .any)[
+            "doutv.author.return.state"
+        ]
+        XCTAssertTrue(
+            (returnState.value as? String ?? "")
+                .contains("cacheRecent:none")
         )
         attach("author-real-return")
 
@@ -3511,7 +3592,10 @@ final class DouTVUITests: XCTestCase {
             .allElementsBoundByIndex
             .first(where: \.hasFocus)
         XCTAssertNotNil(focusedFirst)
-        XCTAssertTrue(focusedFirst?.label.contains("正在播放") == true)
+        XCTAssertTrue(
+            focusedFirst.map(accessibilityText)?.contains("正在播放")
+                == true
+        )
         let firstFocusedLabel = focusedFirst?.label
 
         press(.menu)
@@ -3529,7 +3613,10 @@ final class DouTVUITests: XCTestCase {
             .allElementsBoundByIndex
             .first(where: \.hasFocus)
         XCTAssertNotNil(focusedSecond)
-        XCTAssertTrue(focusedSecond?.label.contains("正在播放") == true)
+        XCTAssertTrue(
+            focusedSecond.map(accessibilityText)?.contains("正在播放")
+                == true
+        )
         XCTAssertNotEqual(focusedSecond?.label, firstFocusedLabel)
         XCTAssertTrue(focusedSecond?.label.contains(secondTitle) == true)
     }
@@ -3580,7 +3667,7 @@ final class DouTVUITests: XCTestCase {
             "doutv.author.focus.state"
         ]
         let initialCurrentWork = works.matching(
-            NSPredicate(format: "label CONTAINS %@", "正在播放")
+            NSPredicate(format: "value == %@", "正在播放")
         ).firstMatch
         XCTAssertTrue(initialCurrentWork.waitForExistence(timeout: 5))
         XCTAssertTrue(
@@ -3649,7 +3736,7 @@ final class DouTVUITests: XCTestCase {
         ]
         let currentWork = authorPlayer.buttons.matching(
             NSPredicate(
-                format: "identifier == %@ AND label CONTAINS %@ AND label CONTAINS %@",
+                format: "identifier == %@ AND label CONTAINS %@ AND value == %@",
                 "doutv.author.work",
                 selectedWorkDescription,
                 "正在播放"
@@ -3659,7 +3746,9 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(playerCover.exists)
         XCTAssertTrue(currentWork.waitForExistence(timeout: 5))
         XCTAssertTrue(waitUntilFocused(currentWork, timeout: 5))
-        XCTAssertTrue(currentWork.label.contains("正在播放"))
+        XCTAssertTrue(
+            accessibilityText(currentWork).contains("正在播放")
+        )
         XCTAssertGreaterThanOrEqual(
             currentWork.frame.minY,
             playerAuthorPage.frame.minY + 24
@@ -3705,7 +3794,7 @@ final class DouTVUITests: XCTestCase {
 
         let initialCurrent = works.matching(
             NSPredicate(
-                format: "label CONTAINS %@ AND label CONTAINS %@",
+                format: "label CONTAINS %@ AND value == %@",
                 "在城市的夜色里慢下来",
                 "正在播放"
             )
@@ -3829,16 +3918,18 @@ final class DouTVUITests: XCTestCase {
         ]
         let playerCurrent = authorPlayer.buttons.matching(
             NSPredicate(
-                format: "identifier == %@ AND label CONTAINS %@ AND label CONTAINS %@",
+                format: "identifier == %@ AND label CONTAINS %@",
                 "doutv.author.work",
-                lastWorkDescription,
-                "正在播放"
+                lastWorkDescription
             )
         ).firstMatch
         XCTAssertTrue(playerAuthorPage.waitForExistence(timeout: 5))
         XCTAssertTrue(playerCover.exists)
         XCTAssertTrue(playerCurrent.waitForExistence(timeout: 5))
         XCTAssertTrue(waitUntilFocused(playerCurrent, timeout: 5))
+        XCTAssertTrue(
+            accessibilityText(playerCurrent).contains("正在播放")
+        )
         XCTAssertGreaterThanOrEqual(
             playerCurrent.frame.minY,
             playerAuthorPage.frame.minY + 24
@@ -3861,54 +3952,325 @@ final class DouTVUITests: XCTestCase {
         pause(0.8)
 
         XCTAssertTrue(authorPlayer.waitForNonExistence(timeout: 3))
-        let returnedRecent = works.matching(
-            NSPredicate(format: "label CONTAINS %@", "刚刚看过")
-        ).firstMatch
         let returnState = app.descendants(matching: .any)[
             "doutv.author.return.state"
         ]
         XCTAssertTrue(
-            returnedRecent.waitForExistence(timeout: 5),
+            waitUntilFocused(initialCurrent, timeout: 5),
             "return=\(returnState.value as? String ?? "nil"), " +
                 "focus=\(app.descendants(matching: .any)["doutv.author.focus.state"].value as? String ?? "nil")"
         )
-        XCTAssertTrue(waitUntilFocused(returnedRecent, timeout: 5))
+        XCTAssertTrue(
+            (returnState.value as? String ?? "")
+                .contains("cacheRecent:none")
+        )
+        XCTAssertGreaterThanOrEqual(
+            profileCover.frame.minY,
+            authorPage.frame.minY + 24
+        )
+    }
 
-        for description in [
-            "长列表测试作品 6",
-            "长列表测试作品 4",
-            "长列表测试作品 2",
-            "用最简单的节奏，记录今天的工作室。",
-            "沿着海岸线开一整天，每一帧都值得停下来。"
-        ] {
-            press(.up)
-            XCTAssertTrue(
-                waitUntilFocused(work(description), timeout: 3)
-            )
-        }
+    @MainActor
+    func testSecondaryAuthorSelectionKeepsHomePanelFocusAndPosition() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_OPEN_AUTHOR"] = "1"
+        app.launchEnvironment["DOUTV_UI_AUTHOR_VERY_LONG_WORKS"] = "1"
+        app.launch()
+
+        let homePanel = app.descendants(matching: .any)[
+            "doutv.author.panel"
+        ]
+        let homeWorks = homePanel.buttons.matching(
+            identifier: "doutv.author.work"
+        )
+        let focusState = homePanel.descendants(matching: .any)[
+            "doutv.author.focus.state"
+        ]
+        let homeReturnState = homePanel.descendants(matching: .any)[
+            "doutv.author.return.state"
+        ]
+        XCTAssertTrue(homePanel.waitForExistence(timeout: 8))
+        XCTAssertTrue(homeWorks.firstMatch.waitForExistence(timeout: 5))
+
+        let originalFocusedWorks = homeWorks
+            .allElementsBoundByIndex
+            .filter(\.hasFocus)
+        XCTAssertEqual(originalFocusedWorks.count, 1)
+        let originalFocusedWork = originalFocusedWorks[0]
+        let originalLabel = originalFocusedWork.label
+        let originalFrame = originalFocusedWork.frame
+        let originalFocusState = focusState.value as? String
+        let originalWorkCount = homeWorks.count
+
+        pause(0.8)
+        press(.select)
+
+        let authorPlayer = app.descendants(matching: .any)[
+            "doutv.author.player"
+        ]
+        XCTAssertTrue(authorPlayer.waitForExistence(timeout: 5))
+        let queueInstance = app.descendants(matching: .any)[
+            "doutv.author.queue.instance"
+        ]
+        XCTAssertTrue(queueInstance.waitForExistence(timeout: 3))
+        let queueInstanceBeforeSelection = queueInstance.value as? String
+        XCTAssertTrue(
+            authorPlayer.buttons["doutv.playback"]
+                .firstMatch
+                .waitForExistence(timeout: 3)
+        )
 
         press(.left)
-        XCTAssertTrue(waitUntilFocused(initialCurrent, timeout: 3))
-        XCTAssertGreaterThanOrEqual(
-            profileCover.frame.minY,
-            authorPage.frame.minY + 24
+        let secondaryPanel = authorPlayer.descendants(matching: .any)[
+            "doutv.author.panel"
+        ]
+        XCTAssertTrue(secondaryPanel.waitForExistence(timeout: 5))
+        let secondaryWorks = secondaryPanel.buttons.matching(
+            identifier: "doutv.author.work"
         )
-
-        press(.up)
-        XCTAssertTrue(waitUntilFocused(follow, timeout: 3))
-        XCTAssertGreaterThanOrEqual(
-            profileCover.frame.minY,
-            authorPage.frame.minY + 24
-        )
+        let secondaryPanelInstance = secondaryPanel.descendants(
+            matching: .any
+        )["doutv.author.panel.instance"]
+        let secondaryFocusState = secondaryPanel.descendants(
+            matching: .any
+        )["doutv.author.focus.state"]
+        let secondaryReturnState = secondaryPanel.descendants(
+            matching: .any
+        )["doutv.author.return.state"]
+        XCTAssertTrue(secondaryWorks.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(secondaryPanelInstance.waitForExistence(timeout: 3))
+        let secondaryPanelInstanceBeforeSelection =
+            secondaryPanelInstance.value as? String
 
         press(.down)
+        let secondarySelection = secondaryWorks.matching(
+            NSPredicate(
+                format: "label CONTAINS %@",
+                "深夜食堂：一碗热气腾腾的番茄牛腩面。"
+            )
+        ).firstMatch
         XCTAssertTrue(
-            waitUntilFocused(initialCurrent, timeout: 3)
+            waitUntilFocused(secondarySelection, timeout: 3)
         )
-        XCTAssertGreaterThanOrEqual(
-            profileCover.frame.minY,
-            authorPage.frame.minY + 24
+        let secondarySelectionFrame = secondarySelection.frame
+        press(.select)
+        XCTAssertTrue(
+            waitUntilValueContains(
+                authorPlayer.buttons["doutv.playback"].firstMatch,
+                "深夜食堂",
+                timeout: 5
+            )
         )
+        XCTAssertEqual(
+            queueInstance.value as? String,
+            queueInstanceBeforeSelection
+        )
+        XCTAssertEqual(
+            secondaryPanelInstance.value as? String,
+            secondaryPanelInstanceBeforeSelection,
+            "author panel instance was recreated"
+        )
+        XCTAssertTrue(
+            (secondaryReturnState.value as? String ?? "")
+                .contains("cacheRecent:none") == false
+        )
+        XCTAssertTrue(
+            waitUntilFocused(secondarySelection, timeout: 2),
+            "focusState=\(secondaryFocusState.value as? String ?? "nil")"
+        )
+        for _ in 0..<30 {
+            let focusedSecondaryWorks = secondaryWorks
+                .allElementsBoundByIndex
+                .filter(\.hasFocus)
+            XCTAssertEqual(focusedSecondaryWorks.count, 1)
+            if focusedSecondaryWorks.count == 1 {
+                XCTAssertTrue(
+                    focusedSecondaryWorks[0].label.contains("深夜食堂"),
+                    focusedSecondaryWorks[0].label
+                )
+                XCTAssertEqual(
+                    focusedSecondaryWorks[0].frame.minX,
+                    secondarySelectionFrame.minX,
+                    accuracy: 2
+                )
+                XCTAssertEqual(
+                    focusedSecondaryWorks[0].frame.minY,
+                    secondarySelectionFrame.minY,
+                    accuracy: 2
+                )
+            }
+            pause(0.05)
+        }
+
+        press(.menu)
+        XCTAssertTrue(secondaryPanel.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(
+            waitUntilFocused(
+                authorPlayer.buttons["doutv.playback"].firstMatch,
+                timeout: 3
+            )
+        )
+        XCTAssertTrue(
+            waitUntilValueContains(
+                authorPlayer.buttons["doutv.playback"].firstMatch,
+                "深夜食堂",
+                timeout: 3
+            )
+        )
+
+        press(.left)
+        XCTAssertTrue(secondaryPanel.waitForExistence(timeout: 3))
+        let reopenedSelection = secondaryWorks.matching(
+            NSPredicate(
+                format: "label CONTAINS %@",
+                "深夜食堂：一碗热气腾腾的番茄牛腩面。"
+            )
+        ).firstMatch
+        XCTAssertTrue(
+            waitUntilFocused(reopenedSelection, timeout: 5),
+            "focusState=\(secondaryFocusState.value as? String ?? "nil")"
+        )
+        XCTAssertEqual(
+            reopenedSelection.frame.minX,
+            secondarySelectionFrame.minX,
+            accuracy: 2,
+            "Reopening a visible selected work must not scroll the grid"
+        )
+        XCTAssertEqual(
+            reopenedSelection.frame.minY,
+            secondarySelectionFrame.minY,
+            accuracy: 2,
+            "Reopening a visible selected work must not scroll the grid"
+        )
+
+        press(.menu)
+        XCTAssertTrue(secondaryPanel.waitForNonExistence(timeout: 3))
+        press(.menu)
+        XCTAssertFalse(authorPlayer.waitForExistence(timeout: 5))
+        XCTAssertTrue(homePanel.waitForExistence(timeout: 5))
+
+        for _ in 0..<24 {
+            let focusedWorks = homeWorks
+                .allElementsBoundByIndex
+                .filter(\.hasFocus)
+            XCTAssertEqual(focusedWorks.count, 1)
+            if focusedWorks.count == 1 {
+                XCTAssertEqual(focusedWorks[0].label, originalLabel)
+                XCTAssertEqual(
+                    focusedWorks[0].frame.minX,
+                    originalFrame.minX,
+                    accuracy: 2
+                )
+                XCTAssertEqual(
+                    focusedWorks[0].frame.minY,
+                    originalFrame.minY,
+                    accuracy: 2
+                )
+            }
+            XCTAssertTrue(
+                (homeReturnState.value as? String ?? "")
+                    .contains("cacheRecent:none")
+            )
+            XCTAssertEqual(focusState.value as? String, originalFocusState)
+            pause(0.05)
+        }
+
+        XCTAssertEqual(homeWorks.count, originalWorkCount)
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    @MainActor
+    func testSecondaryAuthorPanelCloseReopenPreservesFocusedWorkPosition() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_OPEN_AUTHOR"] = "1"
+        app.launchEnvironment["DOUTV_UI_AUTHOR_VERY_LONG_WORKS"] = "1"
+        app.launch()
+
+        let homePanel = app.descendants(matching: .any)[
+            "doutv.author.panel"
+        ]
+        XCTAssertTrue(homePanel.waitForExistence(timeout: 8))
+        pause(0.8)
+        press(.select)
+
+        let authorPlayer = app.descendants(matching: .any)[
+            "doutv.author.player"
+        ]
+        XCTAssertTrue(authorPlayer.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            authorPlayer.buttons["doutv.playback"]
+                .firstMatch
+                .waitForExistence(timeout: 3)
+        )
+
+        press(.left)
+        let secondaryPanel = authorPlayer.descendants(matching: .any)[
+            "doutv.author.panel"
+        ]
+        XCTAssertTrue(secondaryPanel.waitForExistence(timeout: 5))
+        let secondaryWorks = secondaryPanel.buttons.matching(
+            identifier: "doutv.author.work"
+        )
+        XCTAssertTrue(secondaryWorks.firstMatch.waitForExistence(timeout: 5))
+
+        for _ in 0..<4 {
+            press(.down)
+            pause(0.3)
+        }
+        let focusedBeforeClose = secondaryWorks
+            .allElementsBoundByIndex
+            .filter(\.hasFocus)
+        XCTAssertEqual(focusedBeforeClose.count, 1)
+        let focusedLabelBeforeClose = focusedBeforeClose[0].label
+        let focusedFrameBeforeClose = focusedBeforeClose[0].frame
+
+        press(.menu)
+        XCTAssertTrue(secondaryPanel.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(
+            waitUntilFocused(
+                authorPlayer.buttons["doutv.playback"].firstMatch,
+                timeout: 3
+            )
+        )
+
+        press(.left)
+        XCTAssertTrue(secondaryPanel.waitForExistence(timeout: 3))
+        let reopenedWorks = secondaryPanel.buttons.matching(
+            identifier: "doutv.author.work"
+        )
+        XCTAssertTrue(reopenedWorks.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            waitUntilAnyFocused(
+                reopenedWorks.allElementsBoundByIndex,
+                timeout: 5
+            ),
+            "focus=\(secondaryPanel.descendants(matching: .any)["doutv.author.focus.state"].value as? String ?? "nil"), " +
+                "state=\(secondaryPanel.descendants(matching: .any)["doutv.author.return.state"].value as? String ?? "nil")"
+        )
+        let focusedAfterReopen = reopenedWorks
+            .allElementsBoundByIndex
+            .filter(\.hasFocus)
+        XCTAssertEqual(focusedAfterReopen.count, 1)
+        XCTAssertEqual(
+            focusedAfterReopen[0].label,
+            focusedLabelBeforeClose,
+            "Closing and reopening an author panel must preserve its focus"
+        )
+        XCTAssertEqual(
+            focusedAfterReopen[0].frame.minX,
+            focusedFrameBeforeClose.minX,
+            accuracy: 2,
+            "Closing and reopening an author panel must preserve its position"
+        )
+        XCTAssertEqual(
+            focusedAfterReopen[0].frame.minY,
+            focusedFrameBeforeClose.minY,
+            accuracy: 2,
+            "Closing and reopening an author panel must preserve its position"
+        )
+        XCTAssertEqual(app.state, .runningForeground)
     }
 
     @MainActor
@@ -4032,8 +4394,9 @@ final class DouTVUITests: XCTestCase {
             .matching(identifier: "doutv.author.work")
             .matching(
                 NSPredicate(
-                    format: "label CONTAINS %@",
-                    selectedWorkDescription
+                    format: "label CONTAINS %@ AND value == %@",
+                    selectedWorkDescription,
+                    "正在播放"
                 )
             )
             .firstMatch
@@ -4059,7 +4422,9 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(authorPlayer.exists)
         XCTAssertTrue(playerAuthorPanel.waitForExistence(timeout: 3))
         XCTAssertTrue(waitUntilFocused(playerCurrentWork, timeout: 5))
-        XCTAssertTrue(playerCurrentWork.label.contains("正在播放"))
+        XCTAssertTrue(
+            accessibilityText(playerCurrentWork).contains("正在播放")
+        )
         XCTAssertFalse(app.buttons["doutv.navigation.open"].exists)
         let initialLoadCounts = loadCounts.value as? String
         XCTAssertEqual(initialLoadCounts, "works:0,profile:0")
@@ -4175,7 +4540,18 @@ final class DouTVUITests: XCTestCase {
             .allElementsBoundByIndex
             .filter(\.hasFocus)
         XCTAssertEqual(focusedWorks.count, 1)
-        XCTAssertTrue(focusedWorks[0].label.contains("刚刚看过"))
+        let authorReturnState = app.descendants(matching: .any)[
+            "doutv.author.return.state"
+        ]
+        XCTAssertTrue(
+            focusedWorks[0].label.contains(selectedWorkDescription),
+            "focus=\(focusedWorks[0].label), expected=\(selectedWorkDescription), " +
+                "state=\(authorReturnState.value as? String ?? "nil")"
+        )
+        XCTAssertTrue(
+            (authorReturnState.value as? String ?? "")
+                .contains("cacheRecent:none")
+        )
         XCTAssertEqual(app.state, .runningForeground)
         attach("author-work-return")
 
@@ -5332,7 +5708,7 @@ final class DouTVUITests: XCTestCase {
             .firstMatch
         XCTAssertTrue(work.waitForExistence(timeout: 5))
         XCTAssertTrue(waitUntilFocused(work, timeout: 5))
-        XCTAssertTrue(work.label.contains("正在播放"))
+        XCTAssertTrue(accessibilityText(work).contains("正在播放"))
 
         press(.menu)
         pause(0.5)

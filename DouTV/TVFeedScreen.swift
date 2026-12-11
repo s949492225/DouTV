@@ -577,6 +577,8 @@ struct TVFeedScreen: View {
                     cache: cache,
                     activationToken: authorPanelActivation,
                     isPresented: authorPanelInputActive,
+                    isAuthorPlaybackPanel:
+                        presentationMode == .authorPlayback,
                     routeIsActiveOverride: routeIsActiveOverride,
                     onRouteFocusChanged: onAuthorPanelRouteFocusChanged
                 )

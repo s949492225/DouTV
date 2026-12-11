@@ -12,14 +12,6 @@ struct AuthorPlaybackContext: Equatable {
     let ownsModelRoute: Bool
 }
 
-struct AuthorPlaybackExitSnapshot: Equatable {
-    let items: [FeedItem]
-    let currentID: String?
-    let cursor: String
-    let hasMore: Bool
-    let isAuthorScoped: Bool
-}
-
 struct AuthorPlaybackPanelSeed: Equatable {
     let items: [FeedItem]
     let cursor: String
@@ -125,7 +117,6 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var authorPlaybackQueueInstanceID: UUID?
     @Published private(set) var authorPlaybackInitialLoading = false
     @Published private(set) var authorPlaybackLoadingMore = false
-    @Published private(set) var authorPlaybackExitSnapshot: AuthorPlaybackExitSnapshot?
     @Published private(set) var libraryPlaybackContext: LibraryPlaybackContext?
     @Published private(set) var libraryPlaybackLoadingMore = false
     @Published private(set) var livePlaybackContext: LivePlaybackContext?
@@ -1349,7 +1340,6 @@ final class FeedViewModel: ObservableObject {
         authorPlaybackLoadingMore = false
         authorPlaybackInitialLoading = true
         authorPlaybackQueueInstanceID = UUID()
-        authorPlaybackExitSnapshot = nil
         let routeToken = externalRouteToken ?? pushFocusRoute(
             routeID: "route.author.playback",
             focusScopeID: "author.playback.focus",
@@ -1583,21 +1573,24 @@ final class FeedViewModel: ObservableObject {
         authorPlaybackHasMore = sourceItem != nil && hasMore
         authorPlaybackPendingAdvance = false
         authorPlaybackLoadingMore = false
-        authorPlaybackExitSnapshot = nil
         let routeToken = authorPlaybackContext?.routeToken
             ?? pushFocusRoute(
                 routeID: "route.author.playback",
                 focusScopeID: "author.playback.focus",
                 initialFocusControlID: "video"
             )
-        authorPlaybackContext = AuthorPlaybackContext(
-            authorName: authorName,
-            originItemID: authorPlaybackSnapshot?.sequence.current?.id ?? startID,
-            isAuthorScoped: sourceItem != nil,
-            launchContext: nil,
-            routeToken: routeToken,
-            ownsModelRoute: true
-        )
+        if authorPlaybackContext == nil {
+            authorPlaybackContext = AuthorPlaybackContext(
+                authorName: authorName,
+                originItemID:
+                    authorPlaybackSnapshot?.sequence.current?.id
+                        ?? startID,
+                isAuthorScoped: sourceItem != nil,
+                launchContext: nil,
+                routeToken: routeToken,
+                ownsModelRoute: true
+            )
+        }
         liked.formUnion(next.items.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
         collected.formUnion(next.items.filter { ($0.isCollect ?? 0) == 1 }.map(\.id))
         loadPlayback(
@@ -1611,24 +1604,11 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
-    func consumeAuthorPlaybackExitSnapshot() {
-        authorPlaybackExitSnapshot = nil
-    }
-
     func endAuthorPlayback() {
         let ownsModelRoute = authorPlaybackContext?.ownsModelRoute ?? true
         let routeToken = authorPlaybackContext.flatMap {
             activeRouteToken(for: $0.routeToken.instanceID)
                 ?? $0.routeToken
-        }
-        let exitSnapshot = authorPlaybackContext.map {
-            AuthorPlaybackExitSnapshot(
-                items: sequence.items,
-                currentID: current?.id,
-                cursor: authorPlaybackCursor,
-                hasMore: authorPlaybackHasMore,
-                isAuthorScoped: $0.isAuthorScoped
-            )
         }
         authorPlaybackTask?.cancel()
         authorPlaybackTask = nil
@@ -1646,7 +1626,6 @@ final class FeedViewModel: ObservableObject {
             if let routeToken, ownsModelRoute {
                 popFocusRoute(routeToken)
             }
-            authorPlaybackExitSnapshot = exitSnapshot
             return
         }
         authorPlaybackContext = nil
@@ -1670,7 +1649,6 @@ final class FeedViewModel: ObservableObject {
             playerState.playingDidChange(false)
         }
         hidePlayerProgress()
-        authorPlaybackExitSnapshot = exitSnapshot
     }
 
     func togglePlayback() {

@@ -50,7 +50,6 @@ enum TVRootSection: Hashable {
 
 struct TVRootView: View {
     @ObservedObject var model: FeedViewModel
-    let focusResetToken: Int
     let isCovered: Bool
     @StateObject private var feedUIState = TVFeedUIState()
     @Environment(\.resetFocus) private var resetFocus
@@ -79,11 +78,9 @@ struct TVRootView: View {
 
     init(
         model: FeedViewModel,
-        focusResetToken: Int = 0,
         isCovered: Bool = false
     ) {
         self.model = model
-        self.focusResetToken = focusResetToken
         self.isCovered = isCovered
         let environment = ProcessInfo.processInfo.environment
         _selection = State(
@@ -123,7 +120,12 @@ struct TVRootView: View {
             value: rootContentTransitionID
         )
         .focusScope(rootFocusScope)
-        .onChange(of: focusResetToken) { _, _ in
+        .onChange(of: model.authorPlaybackContext) { previous, current in
+            guard previous != nil, current == nil else { return }
+            guard previous?.launchContext?.opensAuthorPanel != true else {
+                return
+            }
+            guard !feedUIState.showAuthor else { return }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(700))
                 resetFocus(in: rootFocusScope)

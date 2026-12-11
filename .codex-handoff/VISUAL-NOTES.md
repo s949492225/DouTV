@@ -3361,3 +3361,197 @@ IP 属地：上海
 - The historical replicated-app reference image path recorded above was
   removed from the repository during v0.3.3 cleanup.
 
+## 2026-12-11 - real-data author return focus audit
+
+### Task goal and completion state
+
+- Reproduce the reported author-panel focus/scroll issue with non-fixture
+  network data:
+  home video -> home author panel -> select a work -> secondary author playback
+  -> open the secondary author panel -> select a different work -> close the
+  panel and secondary playback -> return to the home author panel.
+- Testing is complete on the tvOS 27.2 simulator with real network content.
+  The issue reproduced: after the return settles, focus moves away from the
+  work selected in the secondary panel and the home author panel scrolls back
+  to its profile/current-home-work position.
+- No production code was changed. A physical Apple TV was requested, but
+  Developer Tools saw only the tvOS simulator and physical iPhone/iPad devices;
+  there was no physical tvOS destination to run.
+
+### Exact reproduced path
+
+1. Opened a real Recommendation video by `锦公子`.
+2. Pressed Left to open the home author panel. The currently playing home work
+   was focused with `播放中`.
+3. Selected that work to enter the secondary author player.
+4. Pressed Left in secondary playback and moved Down to a different real work,
+   `以“顾维钧”视角打开：我的1919#独...`.
+5. Pressed Select. The secondary player switched to that work and the secondary
+   author panel marked it `播放中`.
+6. Closed the secondary author panel with Menu, then closed secondary playback
+   with Menu.
+
+### Confirmed focus and scroll result
+
+- The selected secondary work is present in the restored home author grid and
+  remains labeled `刚刚看过`.
+- Immediately after the two Menu presses, the grid is scrolled down toward that
+  selected work and the profile header is mostly above the viewport.
+- After the return settles, the profile header is restored to the top, the
+  underlying home work at the first grid position receives focus and is marked
+  `播放中`, while the selected row remains unfocused and marked `刚刚看过`.
+- A directional probe confirmed the settled owner: Up reached the profile
+  Follow control, then Down returned focus to the first work. Focus was not on
+  the `刚刚看过` work selected in secondary playback.
+- This conflicts with the canonical contract that the source author grid should
+  focus the last watched work on return.
+
+### Likely cause to verify in implementation
+
+- The source author panel has two focus-recovery paths that can race:
+  `onChange(isPresented)` starts `focusCurrentPlaybackWork`, which targets
+  `model.current` after home playback is restored, while
+  `pendingReturnedWorkID` separately targets the secondary player's exit
+  `currentID`.
+- `returningFromAuthorPlayback` is reset on the source panel's hidden
+  `isPresented` transition and then set again by `finishAuthorPlayback`, so task
+  ordering decides which focus task wins. This is the leading hypothesis, not
+  yet proven with task-level instrumentation.
+- Relevant implementation locations:
+  `DouTV/TVAuthorPanel.swift:220`,
+  `DouTV/TVAuthorPanel.swift:390`,
+  `DouTV/TVAuthorPanel.swift:1294`, and
+  `DouTV/TVAuthorPanel.swift:1385`.
+- Existing tests cover returning after playing only the originally selected
+  work, but do not cover selecting another work from the secondary author panel
+  before exiting.
+
+### OCR confirmed from real network screenshots
+
+Author/profile content:
+
+```text
+锦公子
+抖音号 jingz1919
+2381万 获赞    0 关注    66.9万 粉丝
+正在更新：默杀
+独家作者，入驻勿扰...
+```
+
+Selected secondary work and surrounding grid:
+
+```text
+阮经天、张家辉《重生》深度解读第三...
+5.0万 赞
+以“李维杰”的视角打开《误杀》坚韧...
+407万 赞
+刚刚看过
+以“顾维钧”视角打开：我的1919#独...
+375万 赞
+以“秦风”视角打开《唐人街探案》记...
+107万 赞
+```
+
+The middle line in the last card is truncated by the UI. Do not treat the
+ellipsis as source text.
+
+### Verified geometry
+
+- Native tvOS screenshot coordinate origin is top-left.
+- Native screenshot dimensions: `1920×1080`, scale factor `1`.
+- Author panel is approximately `x=1280, y=40, width=600, height=1000`.
+- In the settled return capture, the first work card with `播放中` occupies
+  approximately `x=1316...1570, y=409...681` and has the white focus outline.
+- The selected `刚刚看过` card below it occupies approximately
+  `x=1316...1570, y=730...1000` and has no focus outline.
+- Host-window screenshots are `1690×1164`; they include Device Hub chrome and a
+  scaled simulator canvas, so use the native 1920×1080 capture for UI
+  coordinates.
+
+### Local screenshots
+
+- Real home author panel baseline:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.4-author-focus-audit/real-author-initial.png`
+- Different work focused in the secondary author panel:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.4-author-focus-audit/real-secondary-selected-work.png`
+- Immediate state after returning to the home author panel:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.4-author-focus-audit/real-return-immediate.png`
+- Settled state after returning:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.4-author-focus-audit/real-return-settled.png`
+- Native settled capture showing focus on the first/current work while the
+  selected work remains `刚刚看过`:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.4-author-focus-audit/real-return-focus-current.png`
+- Earlier fixture boundary capture, included only as supporting context:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.3.4-author-focus-audit/author-grid-bottom-row-focus.png`
+
+### Verification results and follow-up
+
+- `AuthorPanelScrollPolicyTests`: 3/3 passed.
+- `testAuthorPanelScrollsProfileAndFocusesCurrentWork` and
+  `testAuthorPanelScrollHandlesDirectionalBoundaries`: 2/2 passed in 83.802 s.
+- `testAuthorPanelScrollHandlesDirectionalBoundaries` repeated 3 times:
+  3/3 passed in 166.653 s. These tests do not reproduce the secondary-panel
+  work-switch return path.
+- Next deterministic test should select a different work from the secondary
+  author panel, exit both layers, and assert one stable focus owner, the
+  `刚刚看过` marker on that selected work, its visible frame, and no delayed
+  focus/scroll correction back to the home current work.
+- Re-run the same path on a physical Apple TV once one appears in
+  `xcrun devicectl list devices`.
+
+## 2026-12-11 - v0.3.5 author panel close/reopen ownership
+
+### Task goal and completion state
+
+- Resolve the remaining author-panel focus/position jump after closing the
+  panel, and preserve strict ownership between the home author-panel instance
+  and the secondary playback author-panel instance.
+- Complete. Closing/reopening the same secondary panel restores its retained
+  work and frame. Returning from secondary playback restores the home panel's
+  exact pre-entry focus and position without merging secondary queue, cursor, or
+  “刚刚看过” state.
+
+### Confirmed behavior and decisions
+
+- The failed pre-fix fixture state retained `work.demo-city-author-more-5` in
+  the secondary cache but reopened on the current `demo-city` work, changing
+  both focus and card frame.
+- The final implementation stores retained and pending-return focus in the
+  owning `TVAuthorPanelCache`. It records the home selection before the
+  full-screen route covers the source panel and ignores focus churn while the
+  source instance is covered.
+- Reopening a panel restores its retained work and scroll anchor. Current-work
+  relocation remains the fallback only when playback changed while closed or
+  the retained card no longer exists.
+- Secondary works, cursor, focus, and “刚刚看过” state remain local to the
+  secondary panel. No source-panel merge is performed on exit.
+- Delayed scene-wide author-return focus resets were removed; the panel-owned
+  restoration task is now the single owner.
+
+### Verification results
+
+- Focused fixture UI run passed 4/4 in 117.572 seconds:
+  `testSecondaryAuthorPanelCloseReopenPreservesFocusedWorkPosition`,
+  `testSecondaryAuthorSelectionKeepsHomePanelFocusAndPosition`,
+  `testAuthorPanelReopensAtCurrentVideoAfterPaging`, and
+  `testAuthorPanelScrollsProfileAndFocusesCurrentWork`.
+- `FeedViewModelTests.testAuthorPlaybackRestoresUnderlyingFeed` passed.
+- Real-network author journey passed in 72.132 seconds. It switched a real
+  author work from the secondary panel, closed/reopened that panel, and then
+  returned to the unchanged home author panel.
+- Result bundles:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/author-close-focus-final-ui.xcresult`
+  and
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/author-real-close-focus.xcresult`.
+- Final post-cleanup close/reopen rerun:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/author-close-reopen-final.xcresult`.
+
+### Remaining uncertainty and follow-up
+
+- The run used the tvOS 27.2 simulator at 1920×1080. `devicectl` exposed the
+  simulator and physical iOS devices, but no physical Apple TV destination, so
+  the final Siri Remote tactile acceptance remains a user/device follow-up.
+- No new screenshot or OCR interpretation was required for this focused
+  behavioral pass; earlier absolute image paths above remain the visual source
+  of record.
+
