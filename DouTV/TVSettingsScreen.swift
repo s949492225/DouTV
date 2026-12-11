@@ -70,17 +70,10 @@ struct TVSettingsScreen: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 24) {
-            TVPageMenuIndicator()
-            VStack(alignment: .leading, spacing: 8) {
-                Text("设置")
-                    .font(.system(size: TVDesign.heroSize, weight: .bold))
-                Text("清晰度、播放、推荐与存储")
-                    .font(.system(size: TVDesign.bodySize, weight: .medium))
-                    .foregroundStyle(TVDesign.secondaryText)
-            }
-            Spacer()
-        }
+        TVPageMenuTitleRow(
+            title: "设置",
+            accessibilityIdentifier: "doutv.settings.title"
+        )
     }
 
     private var qualitySection: some View {
@@ -330,7 +323,12 @@ private struct TVBlockedKeywordsScreen: View {
                 VStack(alignment: .leading, spacing: TVDesign.moduleSpacing) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("按关键词屏蔽视频")
-                            .font(.system(size: TVDesign.heroSize, weight: .bold))
+                            .font(
+                                .system(
+                                    size: TVDesign.pageContentTitleSize,
+                                    weight: .bold
+                                )
+                            )
                         Text("过滤推荐流中标题、作者或音乐包含关键词的内容")
                             .font(.system(size: TVDesign.bodySize, weight: .medium))
                             .foregroundStyle(TVDesign.secondaryText)

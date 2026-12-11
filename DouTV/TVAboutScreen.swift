@@ -25,7 +25,10 @@ struct TVAboutScreen: View {
         ) {
             ScrollView {
                 VStack(alignment: .leading, spacing: TVDesign.moduleSpacing) {
-                    header
+                    TVPageMenuTitleRow(
+                        title: "关于",
+                        accessibilityIdentifier: "doutv.about.page.title"
+                    )
                     versionSection
                     projectSection
                     releaseSection
@@ -53,36 +56,6 @@ struct TVAboutScreen: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("doutv.about.screen")
-    }
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 24) {
-            TVPageMenuIndicator()
-            ZStack {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                Image(systemName: "play.rectangle.on.rectangle.fill")
-                    .font(.system(size: 42, weight: .semibold))
-            }
-            .frame(width: 104, height: 104)
-            .overlay {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .tvStrokeInside(
-                        Color.white.opacity(TVDesign.glassBorderOpacity),
-                        lineWidth: 1
-                    )
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("DouTV")
-                    .font(.system(size: TVDesign.heroSize, weight: .bold))
-                    .accessibilityIdentifier("doutv.about.title")
-                Text("非官方 Apple TV 侧载客户端")
-                    .font(.system(size: TVDesign.bodySize, weight: .medium))
-                    .foregroundStyle(TVDesign.secondaryText)
-            }
-            Spacer()
-        }
     }
 
     private var versionSection: some View {

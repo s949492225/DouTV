@@ -27,10 +27,15 @@ enum TVDesign {
     static let secondarySize: CGFloat = 21
     static let titleSize: CGFloat = 36
     static let heroSize: CGFloat = 44
-    static let sectionTitleSize: CGFloat = 36
+    static let pageMenuTitleSize: CGFloat = 32
+    static let pageContentTitleSize: CGFloat = 28
+    static let sectionTitleSize: CGFloat = 28
     static let metricSize: CGFloat = 25
     static let itemTitleSize: CGFloat = 28
     static let videoOverlayInset: CGFloat = 60
+    static let passiveMenuIndicatorInset: CGFloat = 60
+    static let passiveMenuIndicatorSize: CGFloat = 60
+    static let passiveMenuTitleSpacing: CGFloat = 36
     static let panelHeaderInset: CGFloat = 24
     static let panelContentInset: CGFloat = 24
     static let panelTopInset: CGFloat = 28
@@ -699,7 +704,9 @@ struct TVPageGlassScaffold<Content: View>: View {
             let surfaceHeight = max(0, proxy.size.height - pageInset * 2)
 
             let page = content()
-                .padding(TVDesign.pageContentInset)
+                .padding(
+                    style == .glass ? TVDesign.pageContentInset : 0
+                )
                 .frame(
                     width: surfaceWidth,
                     height: surfaceHeight,
@@ -730,6 +737,7 @@ struct TVPageGlassScaffold<Content: View>: View {
                 )
         }
         .ignoresSafeArea()
+        .tvPageMenuOverlay()
     }
 }
 
@@ -738,7 +746,10 @@ struct TVPageMenuIndicator: View {
         Image(systemName: "line.3.horizontal")
             .font(.system(size: TVDesign.bodySize, weight: .semibold))
             .foregroundStyle(.white)
-            .frame(width: 60, height: 60)
+            .frame(
+                width: TVDesign.passiveMenuIndicatorSize,
+                height: TVDesign.passiveMenuIndicatorSize
+            )
             .background(.ultraThinMaterial, in: Circle())
             .overlay {
                 Circle().stroke(
@@ -751,6 +762,80 @@ struct TVPageMenuIndicator: View {
             .accessibilityLabel("导航菜单")
             .accessibilityHint("使用菜单键打开导航")
             .accessibilityIdentifier("doutv.page.menu.indicator")
+    }
+}
+
+struct TVPageMenuTitleRow<Trailing: View>: View {
+    let title: String
+    let accessibilityIdentifier: String
+    let trailing: () -> Trailing
+
+    init(
+        title: String,
+        accessibilityIdentifier: String,
+        @ViewBuilder trailing: @escaping () -> Trailing
+    ) {
+        self.title = title
+        self.accessibilityIdentifier = accessibilityIdentifier
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(spacing: TVDesign.controlSpacing) {
+            Text(title)
+                .font(
+                    .system(
+                        size: TVDesign.pageMenuTitleSize,
+                        weight: .bold
+                    )
+                )
+                .padding(
+                    .leading,
+                    TVDesign.passiveMenuIndicatorSize
+                        + TVDesign.passiveMenuTitleSpacing
+                )
+                .accessibilityIdentifier(accessibilityIdentifier)
+            Spacer(minLength: 0)
+            trailing()
+        }
+        .frame(
+            height: TVDesign.passiveMenuIndicatorSize,
+            alignment: .center
+        )
+    }
+}
+
+extension TVPageMenuTitleRow where Trailing == EmptyView {
+    init(title: String, accessibilityIdentifier: String) {
+        self.init(
+            title: title,
+            accessibilityIdentifier: accessibilityIdentifier
+        ) {
+            EmptyView()
+        }
+    }
+}
+
+private struct TVPageMenuOverlayModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content.overlay {
+            GeometryReader { _ in
+                TVPageMenuIndicator()
+                    .position(
+                        x: TVDesign.passiveMenuIndicatorInset
+                            + TVDesign.passiveMenuIndicatorSize / 2,
+                        y: TVDesign.passiveMenuIndicatorInset
+                            + TVDesign.passiveMenuIndicatorSize / 2
+                    )
+            }
+            .ignoresSafeArea()
+        }
+    }
+}
+
+extension View {
+    func tvPageMenuOverlay() -> some View {
+        modifier(TVPageMenuOverlayModifier())
     }
 }
 

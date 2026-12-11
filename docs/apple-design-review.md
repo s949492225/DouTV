@@ -10,7 +10,7 @@
 
 ## Summary
 
-The interface is content-first and now uses explicit focus ownership: video focus pages and moves focus horizontally, the persistent action rail navigates only controls, and the Select-revealed progress layer alone owns Seek. The review found no remaining critical accessibility issue after removing invisible focus targets and isolating live playback. Several larger type styles and hit areas were raised to TV viewing distances. The direct visual reference is Apple's TV app: smoked-glass navigation, monochrome utility controls, a white-capsule focused row, editorial headings, and cinematic shelves. The design's signature is the portrait video floating in a color-derived ambient field, with persistent lightweight metadata/actions and a quiet, transient transport layer. The remote play model separates intentional single-press transport from deliberate double-press feed refresh, and all content pages share one frosted glass surface.
+The interface is content-first and now uses explicit focus ownership: video focus pages and moves focus horizontally, the persistent action rail navigates only controls, and the Select-revealed progress layer alone owns Seek. The review found no remaining critical accessibility issue after removing invisible focus targets and isolating live playback. Several larger type styles and hit areas were raised to TV viewing distances. The direct visual reference is Apple's TV app: smoked-glass navigation, monochrome utility controls, a white-capsule focused row, editorial headings, and cinematic shelves. The design's signature is the portrait video floating in a color-derived ambient field, with persistent lightweight metadata/actions and a quiet, transient transport layer. The remote play model separates intentional single-press transport from deliberate double-press feed refresh. Non-playback roots now share one plain-page field, with glass reserved for navigation, controls, modules, and panels.
 
 The shared functional glass now includes a restrained 22%–30% neutral smoke gradient over `ultraThinMaterial`. `materials.md > Liquid Glass` notes that clear glass over bright media can require a dark dimming layer for legibility and gives 35% as a reference point; the app stays below that ceiling while preserving visible video context. This avoids the previous failure where a bright red frame tinted the sidebar and forced inactive labels toward low-contrast gray.
 
@@ -112,9 +112,9 @@ The full-screen playback routes now lay out in physical-screen coordinates and a
 
 The author page now follows the Douyin web profile hierarchy in a narrower and shorter layout: a floating `ultraThinMaterial` glass panel with avatar, name and IP location, bio, three text metrics, monochrome follow action, and a two-column work grid. Its container directly reuses the leading navigation panel's corners, border, diagonal highlight, shadow, and Reduce Transparency fallback. The player no longer shrinks when author detail opens; the live video remains full-screen with aspect-fill behind the glass. The playback scrim, metadata band, transport row, and action rail are hidden. Author detail adds no cover image, avatar atmosphere, top black scrim, or second material layer, so the container remains the single functional glass surface. Local statistic, button, mode, and work-card surfaces remain readable without extra page-wide text shadows. The metrics use equal-width columns instead of icons so the numbers remain scannable at television distance; the works statistic and grid-header count are removed. The bio receives explicit top and bottom clearance rather than touching the metric card. Selecting a work presents a separate full-screen player over the author page; its content composition matches the home player, with a leading back indicator in place of the absent navigation Menu button. Up/down stay inside the author-only queue, pagination continues near the tail, and the in-player author panel is page-specific and cached. Menu ultimately closes the author page and restores the prior feed item and playback state. It deliberately has no top-right close control.
 
-Full-screen destinations use `TVPageGlassScaffold` with 60 pt outer clearance; trailing panels use one 560 pt `ultraThinMaterial` treatment with 34 pt continuous corners, border, highlight, elevation, and a Reduce Transparency fallback. Author detail, comments, playback More, and live chat share the trailing geometry. `TVModalScaffold` is reserved for scoped tasks such as login and text input. Content cards stay in the content layer and do not stack additional material. Control groups use 16 pt spacing, independent modules use at least 28 pt, and focused controls retain at least 12 pt clearance from neighbors and borders. Menu is the single dismissal path.
+Full-screen destinations use `TVPageGlassScaffold` in its plain style with 60 pt outer clearance; trailing panels use one 560 pt `ultraThinMaterial` treatment with 34 pt continuous corners, border, highlight, elevation, and a Reduce Transparency fallback. Author detail, comments, playback More, and live chat share the trailing geometry. `TVModalScaffold` is reserved for scoped tasks such as login and text input. Content cards stay in the content layer and do not stack additional material. Control groups use 16 pt spacing, independent modules use at least 28 pt, and focused controls retain at least 12 pt clearance from neighbors and borders. Menu is the single dismissal path.
 
-The full-page scaffold now positions its glass surface explicitly in the physical screen coordinate space and uses the same 60 pt value on leading, trailing, top, and bottom. This prevents the horizontal safe-area expansion used by full-screen playback from turning the page margin into a left-only inset. My, About, Search, Settings, and Live Browser therefore share one centered page boundary.
+The page scaffold now positions every non-playback root explicitly in the physical screen coordinate space and uses the same 60 pt value on leading, trailing, top, and bottom. This prevents the horizontal safe-area expansion used by full-screen playback from turning the page margin into a left-only inset. Search, My, About, Messages, Settings, and Live Browser therefore share one centered plain-page boundary.
 
 Persistent instructional copy was removed from the sidebar, search, playback settings, live browser, and live player overlays. The same guidance remains in accessibility hints or appears only when an error requires an action, keeping playback surfaces focused on content.
 
@@ -134,13 +134,13 @@ The signed-in sidebar and login-success state now bind to the network account pr
 
 Live verification found that the signed public-profile endpoint can return an empty HTTP 200 body. Author detail therefore falls back to the public legacy profile endpoint, which supplies avatar, bio, follow state, and text metrics. Author works retain the native challenge/`a_bogus`/SecSDK fast path; if Douyin rejects it, a hidden WebKit crawler loads the real page so the platform's own security runtime can supply the dynamic session state. The WebView is never shown and never owns focus, so the TV panel hierarchy is unchanged. After a real scanned login, page 1 returned 21 works and page 2 returned 18 works with a forward cursor and no duplicate IDs. Signed-out pagination can still terminate with an empty second page; paging state and local deduplication remain covered by `AuthorWorksPagerTests`.
 
-All user-readable TV text is at least 21 pt for secondary copy, 25 pt for body copy, 36 pt for section and panel titles, and 44 pt for page hero titles. Larger numeric values are glyph-only icons or the author-page initial fallback rather than body labels. The feed's temporary `1/4` position ornament was removed because it no longer serves a focus-boundary purpose.
+All user-readable TV text is at least 21 pt for secondary copy and 25 pt for body copy. Menu-bearing non-playback roots use a 32 pt page title and 28 pt section/content titles; no visible page text is larger than its title. Playback pages, standalone panels, and task dialogs retain their separate larger-title scale. The feed's temporary `1/4` position ornament was removed because it no longer serves a focus-boundary purpose.
 
 ### High: frosted-page and dialog treatment was inconsistent
 
 `materials.md > Liquid Glass` and `liquid-glass.md > Layer discipline` distinguish floating functional surfaces from content cards, while the repository's tvOS specification requires one shared panel treatment. Search, Profile, and Live Browser previously sat on page-wide dark scrims, and dialogs used centered strokes that could read as a second outer ring around the glass. Focus surfaces also mixed system focus effects with custom outlines, causing some capsules to highlight the inner text rather than the full control frame.
 
-**Applied:** Search and Live Browser use full-page glass shells with 60 pt outer clearance; Profile, Settings, and About use the later plain-page treatment with the same safe boundary but no screen-sized rounded glass card. Login and input tasks remain full-screen material surfaces without a system `.sheet` card. All custom button styles disable the system focus effect and draw their own inset outline over the complete padded target. Profile metrics use content-driven single-line slots with horizontal padding so “获赞、关注、粉丝” remain aligned and never wrap. There is no duplicate top “作品” entry; the content-library Works tab is the sole works destination. The signed-in sidebar nickname stays at the 21 pt secondary tier.
+**Applied:** Search, Live Browser, Profile, Messages, Settings, and About use the plain-page treatment with a 60 pt safe boundary and no screen-sized rounded glass card. Login and input tasks remain full-screen material surfaces without a system `.sheet` card. All custom button styles disable the system focus effect and draw their own inset outline over the complete padded target. Profile metrics use content-driven single-line slots with horizontal padding so “获赞、关注、粉丝” remain aligned and never wrap. There is no duplicate top “作品” entry; the content-library Works tab is the sole works destination. The signed-in sidebar nickname stays at the 21 pt secondary tier.
 
 The full-screen dialog material is intentionally more opaque than a playback HUD. `materials.md > Liquid Glass` recommends the regular variant when a surface contains significant text or its background could hurt legibility, so the shared scaffold now uses `.regularMaterial` directly, followed by a 30% black backdrop and a 76% dark panel surface. This keeps only a subdued trace of video context visible while preserving television-distance text contrast; the former near-clear and ultra-thin treatments made dense settings and comment forms harder to read and were rejected.
 
@@ -193,6 +193,11 @@ The reference app groups settings by purpose and exposes version, release notes,
 The live player still mapped Left/Right to Seek, exposed timeshift semantics, left the full-screen player focus surface active under visible controls, and only handled Up/Left from action-rail buttons. Visible controls could therefore open without owning a stable focus target, and Follow-down could fall through to geometry instead of reaching Chat.
 
 **Applied:** live playback is now real-time only. Left/Right are inert, the timeshift feedback and Return to Live action are removed, and the full-screen player surface leaves the focus tree whenever controls, footer, chat, or failure owns the screen. Play/Pause, optional Follow, Chat, and Browse form an explicit focus loop using the shared `LivePlaybackControlFocusRouter`; Follow-down deterministically reaches Chat and Chat-down reaches Browse.
+
+Live Browser shelves and grids now reserve 32 pt horizontal and 24 pt vertical
+focus clearance around each card. The focused 1.055-scaled card keeps at least
+12 pt inside the page side boundary, and the final grid row remains above the
+60 pt bottom page boundary.
 
 The browser header is fixed above the data scroll area. Loading uses shelf-shaped placeholders, Refresh owns focus while no channel exists, and Retry owns failure focus. Retained and current-channel targets use container-specific anchors, and vertical/horizontal lazy containers scroll the target into view before focus is restored. A generation token cancels stale delayed requests, and covered browser updates no longer reset player focus.
 
@@ -441,13 +446,25 @@ and non-interactive, so it communicates where Menu lives without competing with
 the actual content focus path. A six-surface UI test covers Search, Messages,
 Profile, Live, Settings, and About.
 
-The large rounded glass cards on Profile, Settings, and About were removed
-because they competed with the leading navigation surface and made the page
-hierarchy read as stacked dialogs. These pages now keep the 60 pt physical-screen
-clearance and 32 pt content inset while placing modules directly over the
-ambient content layer. Search and Live Browser retain the full-page glass
-treatment because their controls are dense and need a stronger functional
-surface.
+The large rounded glass cards on Search, Profile, Live Browser, Messages,
+Settings, and About were removed because they competed with the leading
+navigation surface and made the page hierarchy read as stacked dialogs. These
+pages now keep the 60 pt physical-screen clearance while placing modules
+directly over the ambient content layer.
+
+Every non-playback root now has a 32 pt title in the same horizontal band as the
+60 pt passive menu glyph. The title begins 36 pt after the glyph and is
+vertically centered with it. Section and content titles are 28 pt, and no page
+text exceeds the page title. Title subtitles are omitted. The signed-out Profile
+login row centers its trailing chevron on the complete identity block.
+
+Messages is a plain page rather than a screen-sized glass card. About removes
+the former decorative icon and `DouTV` brand header, leaving the menu-adjacent
+`关于` title as the sole page header.
+
+The final non-fixture authenticated journey passed with real Recommendation,
+Following, Live Browser, Search, Messages, and Profile data. No page entered an
+error or retry state during the 101.24-second run.
 
 `layout.md › Visual guides` treats clipping and offset focus boundaries as
 layout failures. Author work cards now size every layer inside one full card

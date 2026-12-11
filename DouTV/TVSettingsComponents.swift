@@ -19,7 +19,12 @@ struct TVSettingsSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(title)
-                    .font(.system(size: TVDesign.titleSize, weight: .bold))
+                    .font(
+                        .system(
+                            size: TVDesign.pageContentTitleSize,
+                            weight: .bold
+                        )
+                    )
                 Text(subtitle)
                     .font(.system(size: TVDesign.secondarySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)

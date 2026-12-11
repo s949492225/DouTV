@@ -363,7 +363,10 @@ struct TVFeedScreen: View {
                 )
             )
             .foregroundStyle(.white)
-            .frame(width: 60, height: 60)
+            .frame(
+                width: TVDesign.passiveMenuIndicatorSize,
+                height: TVDesign.passiveMenuIndicatorSize
+            )
             .background(.ultraThinMaterial, in: Circle())
             .overlay {
                 Circle().stroke(
@@ -402,8 +405,8 @@ struct TVFeedScreen: View {
             )
             Spacer(minLength: 0)
         }
-        .padding(.leading, TVDesign.videoOverlayInset)
-        .padding(.top, TVDesign.topInset)
+        .padding(.leading, TVDesign.passiveMenuIndicatorInset)
+        .padding(.top, TVDesign.passiveMenuIndicatorInset)
         .frame(
             maxWidth: .infinity,
             maxHeight: .infinity,

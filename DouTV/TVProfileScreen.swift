@@ -153,6 +153,10 @@ struct TVProfileScreen: View {
                         alignment: .leading,
                         spacing: TVDesign.moduleSpacing
                     ) {
+                        TVPageMenuTitleRow(
+                            title: "我的",
+                            accessibilityIdentifier: "doutv.profile.title"
+                        )
                         profileHeader
 
                         ScrollViewReader { scrollProxy in
@@ -515,7 +519,6 @@ struct TVProfileScreen: View {
 
     private var profileHeader: some View {
         HStack(alignment: .top, spacing: 16) {
-            TVPageMenuIndicator()
             Group {
                 if model.isLoggedIn {
                     profileHeaderContent
@@ -547,7 +550,7 @@ struct TVProfileScreen: View {
 
     private var profileHeaderContent: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 24) {
+            HStack(alignment: .center, spacing: 24) {
                 TVRemoteImage(
                     url: model.accountProfile?.avatar.flatMap(URL.init(string:))
                 ) {
@@ -577,7 +580,12 @@ struct TVProfileScreen: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(profileTitle)
-                        .font(.system(size: TVDesign.heroSize, weight: .bold))
+                        .font(
+                            .system(
+                                size: TVDesign.pageContentTitleSize,
+                                weight: .bold
+                            )
+                        )
                         .accessibilityIdentifier("profile.header.title")
                     Text(profileSubtitle)
                         .font(.system(size: TVDesign.bodySize, weight: .medium))

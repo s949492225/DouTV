@@ -52,7 +52,8 @@ struct TVSearchScreen: View {
         ZStack {
             TVAmbientBackdrop(item: model.current)
             TVPageGlassScaffold(
-                accessibilityIdentifier: "doutv.search.page.surface"
+                accessibilityIdentifier: "doutv.search.page.surface",
+                style: .plain
             ) {
                 VStack(alignment: .leading, spacing: TVDesign.moduleSpacing) {
                     header
@@ -168,12 +169,10 @@ struct TVSearchScreen: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 16) {
-            TVPageMenuIndicator()
-            Text("搜索")
-                .font(.system(size: TVDesign.heroSize, weight: .bold))
-            Spacer()
-        }
+        TVPageMenuTitleRow(
+            title: "搜索",
+            accessibilityIdentifier: "doutv.search.title"
+        )
     }
 
     private var searchBar: some View {
@@ -635,7 +634,12 @@ struct TVSearchScreen: View {
         VStack(alignment: .leading, spacing: 24) {
             HStack {
                 Text("搜索历史")
-                    .font(.system(size: TVDesign.titleSize, weight: .bold))
+                    .font(
+                        .system(
+                            size: TVDesign.pageContentTitleSize,
+                            weight: .bold
+                        )
+                    )
                 Spacer()
                 Button("清空") {
                     model.clearSearchHistory()
@@ -673,7 +677,12 @@ struct TVSearchScreen: View {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
                 Text("抖音热搜")
-                    .font(.system(size: TVDesign.titleSize, weight: .bold))
+                    .font(
+                        .system(
+                            size: TVDesign.pageContentTitleSize,
+                            weight: .bold
+                        )
+                    )
                 Spacer()
                 if model.hotSearchLoading {
                     ProgressView().controlSize(.small)
@@ -1117,7 +1126,12 @@ private struct TVSearchInput: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("搜索抖音")
-                            .font(.system(size: TVDesign.titleSize, weight: .bold))
+                            .font(
+                                .system(
+                                    size: TVDesign.pageContentTitleSize,
+                                    weight: .bold
+                                )
+                            )
                         Text("输入作者、作品或话题")
                             .font(.system(size: TVDesign.bodySize, weight: .medium))
                             .foregroundStyle(TVDesign.secondaryText)
