@@ -101,6 +101,31 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertEqual(decoded.cursor, "next-page")
     }
 
+    @MainActor
+    func testProfileSubroutesPreservePageAndRelationsInstance() {
+        let controller = TVProfileRouteController()
+        let pageInstance = controller.pageInstanceID
+        let rootInstance = try? XCTUnwrap(controller.activeInstanceID)
+        let relations = controller.pushRelations(.followers)
+        controller.updateFocus(for: relations, controlID: "user.42")
+        let author = controller.pushAuthorPlayback(authorID: "author-42")
+        controller.updateFocus(for: author, controlID: "work.7")
+
+        XCTAssertEqual(controller.current, .authorPlayback("author-42"))
+        XCTAssertEqual(controller.focusStack.nodes.count, 3)
+        _ = controller.pop(matching: author)
+        XCTAssertEqual(controller.current, .relations(.followers))
+        XCTAssertEqual(
+            controller.focusStack.activeNode?.lastFocusedControlID,
+            "user.42"
+        )
+        XCTAssertEqual(controller.activeInstanceID, relations.instanceID)
+        _ = controller.pop(matching: relations)
+        XCTAssertEqual(controller.current, .root)
+        XCTAssertEqual(controller.activeInstanceID, rootInstance)
+        XCTAssertEqual(controller.pageInstanceID, pageInstance)
+    }
+
     func testAccountProfileCacheRoundTripsNetworkProfile() throws {
         let profile = FeedUserProfile(
             name: "我的账号",
@@ -2198,6 +2223,91 @@ final class FeedViewModelTests: XCTestCase {
         model.advance(.previous)
         XCTAssertEqual(model.current?.id, firstWorkID)
         XCTAssertTrue(authorWorkIDs.contains(try XCTUnwrap(model.current?.id)))
+
+        model.endAuthorPlayback()
+
+        XCTAssertNil(model.authorPlaybackContext)
+        XCTAssertEqual(model.current?.id, original.id)
+        XCTAssertFalse(model.progressVisible)
+    }
+
+    @MainActor
+    func testRelationAuthorOpensScopedPlaybackWithExpandedSeed() async throws {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        let original = try XCTUnwrap(model.current)
+        let user = FeedRelationUser(
+            uid: original.author.uid ?? "relation-author-uid",
+            secUid: original.author.secUid ?? "relation-author-sec",
+            name: original.author.name,
+            avatar: original.author.avatar,
+            signature: original.author.signature
+        )
+        var pager = FeedRelationsPager()
+        pager.accept(
+            FeedRelationPage(
+                status: 200,
+                items: [
+                    user,
+                    FeedRelationUser(
+                        uid: "remaining-user",
+                        secUid: "remaining-user-sec",
+                        name: "下一位用户"
+                    )
+                ],
+                cursor: FeedRelationCursor(
+                    offset: 2,
+                    maxTime: 3,
+                    minTime: 1
+                ),
+                hasMore: true,
+                total: 20
+            )
+        )
+        let returnState = FeedRelationListReturnState(
+            kind: .following,
+            pager: pager,
+            focusedUserID: user.id
+        )
+
+        await model.openRelationAuthorPlayback(
+            user,
+            returnState: returnState
+        )
+
+        let context = try XCTUnwrap(model.authorPlaybackContext)
+        let launch = try XCTUnwrap(context.launchContext)
+        let cache = try XCTUnwrap(
+            model.authorPlaybackUIState.authorPanelCache
+        )
+        let current = try XCTUnwrap(model.current)
+
+        XCTAssertTrue(context.isAuthorScoped)
+        XCTAssertTrue(model.authorPlaybackUIState.showAuthor)
+        XCTAssertEqual(
+            model.authorPlaybackUIState.authorPanelItem?.id,
+            current.id
+        )
+        XCTAssertEqual(launch.relationKind, .following)
+        XCTAssertEqual(launch.relationUserID, user.id)
+        XCTAssertTrue(launch.opensAuthorPanel)
+        XCTAssertEqual(
+            launch.relationReturnState.focusedUserID,
+            user.id
+        )
+        XCTAssertFalse(model.authorPlaybackInitialLoading)
+        XCTAssertFalse(cache.initialPlaybackLoading)
+        XCTAssertFalse(cache.pager.items.isEmpty)
+        XCTAssertEqual(cache.pager.items.first?.id, current.id)
+        XCTAssertTrue(
+            cache.pager.items.allSatisfy {
+                $0.isPlayable && launch.author.matchesAuthor(of: $0)
+            }
+        )
+        XCTAssertEqual(
+            Set(cache.pager.items.map(\.id)).count,
+            cache.pager.items.count
+        )
 
         model.endAuthorPlayback()
 

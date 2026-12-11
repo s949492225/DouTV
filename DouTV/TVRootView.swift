@@ -20,6 +20,19 @@ enum TVRootSection: Hashable {
         }
     }
 
+    var routeKey: String {
+        switch self {
+        case .following: "following"
+        case .recommended: "recommended"
+        case .live: "live"
+        case .search: "search"
+        case .messages: "messages"
+        case .profile: "profile"
+        case .settings: "settings"
+        case .about: "about"
+        }
+    }
+
     init?(uiStartValue: String?) {
         switch uiStartValue {
         case "following": self = .following
@@ -101,6 +114,7 @@ struct TVRootView: View {
             }
         }
         .task {
+            activateRootFocusRoute(selection)
             if selection != .recommended {
                 model.setFeedPresentationActive(false)
                 model.pauseForInactivity()
@@ -116,6 +130,7 @@ struct TVRootView: View {
             }
         }
         .onChange(of: selection) { _, section in
+            activateRootFocusRoute(section)
             model.setFeedPresentationActive(
                 section == .following || section == .recommended
             )
@@ -130,6 +145,13 @@ struct TVRootView: View {
                 model.pauseForInactivity()
             }
         }
+    }
+
+    private func activateRootFocusRoute(_ section: TVRootSection) {
+        model.resetFocusRoute(
+            to: "route.root.\(section.routeKey)",
+            focusScopeID: "root.\(section.routeKey).focus"
+        )
     }
 
     @ViewBuilder

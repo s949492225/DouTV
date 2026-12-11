@@ -42,7 +42,7 @@ On shorts screens, a single Play/Pause press toggles playback and shows an acces
 14. Each playback route keeps a 60×60 pt passive leading glyph: a navigation symbol on the main player and a back symbol on author playback. Both use `.allowsHitTesting(false)`, neither is a focus target, and neither responds to Select. Physical Menu is the only navigation opener and final back action.
     Playback chrome uses physical-screen coordinates. The feed root ignores inherited container safe-area insets, then applies the canonical 60 pt overscan margin exactly once to the leading glyph, top status layers, metadata, toast, and progress. This prevents a 60 pt system inset and a 60 pt padding from stacking into roughly 120 pt.
 15. Centered profile pages render directly over the profile content without an extra full-screen black scrim. Their glass samples the real underlying surface, while the covered profile remains disabled for directional input. Empty relation lists explicitly move focus to the retry control instead of leaving the panel without a focused element.
-16. Relation pages replace the covered author/profile content instead of stacking another glass surface over it. Opening a relation user hides the covered relation page while the nested author page is visible; closing that author restores the same relation page and paging state.
+16. Following and follower pages are internal subroutes of the single ProfilePage instance. Opening a relation user pushes the existing author-playback subroute with its author panel already visible; the relation page remains mounted but leaves input and accessibility ownership. The first Menu closes only the author panel, the second Menu restores the same relation page, pager, scroll position, and user-row focus, and the third returns to the original “Following” or “Followers” profile metric. No nested relation-author panel is created.
 17. Presentation ownership is executable in `DouTVCore`: global modal, side panels by depth, page overlays, playback controls, and playback are ranked explicitly. Only the highest layer owns focus and directional input; Menu dismisses one layer. All trailing panels share a 560 pt width, 40 pt screen clearance, 34 pt continuous glass corners, 24 pt content inset, and 12 pt focus clearance, and they float over an unchanged full-size playback surface. Adjacent focus targets use 16 pt spacing so the restrained 1.05–1.06 scale cannot cover neighboring surfaces. The author page's `作品 / 相关` choice is one 260×56 pt focus target whose border covers the complete button shape and toggles on Select.
 18. Short-video playback uses a bounded three-item preload window without recreating every feed row's player. The pool remains at three entries regardless of low-power, network, or thermal state; the immediate successor uses the system low-latency forward-buffer target and runs `preroll`, while farther entries retain a 15-second buffer. Recently useful adjacent entries are preserved to avoid A–B–A churn. Backgrounding, leaving the short-video feed, and memory warnings release the pool, then normal content presentation rebuilds it. Paging, Play/Pause, likes, collects, pagination, login return, and normal interactions preserve hidden progress; the persistent chrome remains rendered.
 19. The Live Browser keeps its title and refresh action in a fixed header outside the vertical scroll surface. Loading uses a stable shelf/grid skeleton, and the refresh button owns focus while no channel is available. The vertical `ScrollView` adds 60 pt trailing content clearance and uses unique `followed:<id>`, `featured:<id>`, and `grid:<id>` anchors so a current or retained card is scrolled into view before focus restoration.
@@ -70,7 +70,7 @@ Relation fallback stays inside the author/profile context and retries after re-s
 - Search history is persisted on-device and offered before the keyboard flow.
 - Comment rows open a reply composer; reply counts open a focus-isolated, paged thread where a specific reply can be targeted. The header “写评论” opens a top-level comment.
 - Comment rows expose image thumbnails and a separate focusable translation action. Danmaku remains in the second tab and selecting a timed item seeks within the current video.
-- Author profile uses the following/followers statistics themselves as relation-list entries, avoiding a second count display. Each user row can open another author page without replacing the video surface.
+- Author profile uses the following/followers statistics themselves as relation-list entries, avoiding a second count display. In the ProfilePage path, each user row opens the existing full-screen author-playback subroute instead of an in-panel nested author surface.
 - Following and follower pages are single-purpose lists with a loaded/total title, avatar/name/signature rows, automatic paging, and a final “到底了” marker. The user’s own follower rows expose a separate focusable Remove action rather than relying on an unavailable long-press context menu; removal updates the list and total only after the native write succeeds.
 - Author content switches between the required two-column works grid and network related recommendations inside the same panel. The profile shows only likes, following, and followers; it no longer displays a works count or grid-header count. The bio has explicit vertical clearance from the metric row.
 - My follows the reference page structure: a fixed identity area with left-aligned single-row metrics “Likes, Following, Followers, Works,” followed by the library tabs “Works, Private Works, Likes, Collections, History, Watch Later.” One tab is visible at a time and the TV grid uses six columns.
@@ -359,3 +359,40 @@ Section 10 was reviewed item by item. Playback-specific and affected cross-layer
   user acceptance check because XCUITest has no touch-surface drag API. The UI
   fixture shows bracketed emoji tokens because its catalog has nil URLs; real
   catalog image loading and proportional scaling are covered separately.
+
+### v0.2.52 Profile subroutes and relation-author playback
+
+- Following and followers are internal `ProfilePage` subroutes. Selecting a
+  user no longer creates `relationAuthorItem` or
+  `doutv.author.relation.nested.panel`; it pushes `authorPlayback(author)` in
+  the existing Profile page and immediately presents the existing author panel.
+- `ProfilePage` keeps one instance ID and one `TVRouteFocusStack` while moving
+  through root, relations, and author playback. Each route node records route
+  ID, instance ID, focus-scope ID, last-focused control, active state, and
+  restoration generation. Only the active node receives focus updates.
+- The relation page remains mounted while author playback is active. Its
+  `FeedRelationsPager`, loaded rows, scroll frame, and last-focused user survive
+  the subroute push. The first Menu closes only the author panel; the second
+  restores that relation instance; the third restores the originating profile
+  metric.
+- Profile and first-page author requests run in parallel. Works are filtered to
+  the launch author, non-playable records are removed, IDs are deduplicated, and
+  a stalled cursor stops pagination. The first playable work becomes the current
+  item and the author-panel seed, with its card focused and labeled “播放中”.
+- Empty or failed first pages retain the full-screen author route and expanded
+  panel. They reuse the existing empty/error UI and place focus on Retry after
+  the loading state resolves.
+- Author playback has a dedicated stable focus target while its first page is
+  still loading, so closing the panel never leaves the route without a focus
+  owner. This also guarantees that the next Menu can pop the author subroute.
+- Delayed author-page results are generation-guarded. A route popped before the
+  result arrives cannot recreate the panel, change the active accessibility
+  tree, or steal focus from the restored relation user.
+- Focused verification: `TVRouteFocusStackTests` 3/3,
+  `AuthorPlaybackLaunchTests` 2/2, and the two Profile route/model unit cases
+  pass. Four direct UI cases pass: following entry, follower entry, empty works
+  with Retry focus, and delayed-result focus protection. The final combined
+  scope passed all four UI cases in 112.081 seconds. The rewritten
+  `testAuthorRelationsAndRelatedVideosStayInsidePanel` also passes in 34.372
+  seconds. The scenarios verify that the top-level route depth remains one
+  while the Profile subroute depth moves from one to three and back.

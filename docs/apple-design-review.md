@@ -90,9 +90,9 @@ The author page follows the iPad reference's hierarchy without taking over half 
 
 Opening a work follows the replicated app's standalone list-player behavior: the author panel remains as the source return context, while a separate full-screen SwiftUI page owns the video. It reuses the home player's persistent metadata/actions, Select-only progress, auto-hide, and Menu layering, replaces the navigation Menu control with a persistent non-focusable leading back indicator, filters navigation to the source author, prefetches the next author page four items from the tail, and deduplicates merged works. Author playback horizontal directions both enter the persistent action rail; only progress owns Seek. Author, Comments, and More panels open within this new page rather than navigating back to the home layer. The page owns a fresh author-panel cache: the first grid presentation is seeded from the active author queue, and repeated presentations switch to Works, scroll to the current item, and reuse profile and pagination state instead of reloading. On dismissal, the last watched work is merged back into the source grid, scrolled into focus, and marked “刚刚看过.” This keeps the viewing session and the profile's browsing state distinct instead of silently replacing the home feed.
 
-Following and follower destinations now mirror the replicated app as single-purpose list pages instead of adding a second in-panel tab hierarchy. The title carries the loaded/total count, each row uses the familiar avatar, nickname, and one-line signature pattern, pagination continues at the list edge, and completion uses the restrained “到底了” footer. tvOS keeps its larger type and focus highlight without adding chevrons or duplicate relationship labels. The user’s own follower rows replace the mobile context menu with one visible secondary Remove focus target and a system confirmation alert, preserving the capability without inventing a remote long-press.
+Following and follower destinations now mirror the replicated app as single-purpose list pages instead of adding a second in-panel tab hierarchy. The title carries the loaded/total count, each row uses the familiar avatar, nickname, and one-line signature pattern, pagination continues at the list edge, and completion uses the restrained “到底了” footer. tvOS keeps its larger type and focus highlight without adding chevrons or duplicate relationship labels. Selecting a relationship user enters the existing author-playback subroute with its author panel already visible, rather than opening a nested author panel. The user’s own follower rows replace the mobile context menu with one visible secondary Remove focus target and a system confirmation alert, preserving the capability without inventing a remote long-press.
 
-Relation destinations now replace the content they cover instead of stacking a second glass panel over the author or profile surface. Nested relation authors similarly hide the covered relation page while preserving its paging state. This removes the double-blur and text-through-text effect that made the following/follower layer look visually overlapped.
+Relation destinations remain internal subroutes of the owning ProfilePage. The covered profile root leaves input and accessibility ownership, and the relation page remains mounted while author playback is presented. Returning restores the same relation pager, loaded users, scroll position, and focused row before the next Menu restores the original relationship metric. This removes both the old double-blur relation surface and the intermediate nested-author view.
 
 Library data is a network product with an account-scoped stale-while-revalidate cache. The cache key is derived from a SHA-256 hash of session identity rather than a raw Cookie, is restored before the refresh, and is purged on account change or logout. This preserves fast return visits without exposing one profile's account library to another.
 
@@ -336,3 +336,37 @@ URLs are nil; production image loading and fallback behavior are separately
 covered by parser, scaling, and catalog tests. Physical Siri Remote follow-finger
 feel remains the only unautomated interaction check because XCUITest exposes no
 touch-surface coordinate drag.
+
+### v0.2.52 Profile subroute focus ownership
+
+**Summary: Good.** Following and follower users now enter the existing
+author-only full-screen player as an internal `ProfilePage` subroute. The
+visual treatment is intentionally unchanged: the existing author panel enters
+with its established glass, typography, grid, loading, empty, and error states.
+
+`focus-and-selection.md > Best practices` requires predictable focus and warns
+that changing focus without interaction makes people search for their position.
+The Profile page therefore owns one subroute controller with route ID, instance
+ID, focus scope, last-focused control, active state, and restoration generation.
+Only the current subroute remains in the directional and accessibility trees.
+The author panel is a presentation layer inside author playback rather than a
+separate route or nested relation surface.
+
+`loading.md > Best practices` favors showing context immediately. Selecting a
+relationship user synchronously enters the author player and opens the existing
+author-panel loading state. Profile metadata and the first author page load in
+parallel; the first playable author work then replaces the loading state,
+focuses the current work, and starts playback. A profile failure keeps the
+relationship avatar and nickname. Empty or failed works keep the player and
+panel visible and move focus to the existing Retry action.
+
+Menu remains predictable in one owner. The first press closes the author panel
+and restores the same author-playback video. The second press pops the author
+subroute and restores the mounted relation list, including its pager, loaded
+users, scroll position, and user-row focus. The third press returns to the
+Profile root and restores the originating Following or Followers metric.
+Delayed network completions are guarded by the author generation and Profile
+route instance, so a popped route cannot reacquire focus.
+
+The final review found no new visual system, no additional top-level route, and
+no accessibility target that can remain active beneath the current subroute.

@@ -1,17 +1,123 @@
 import DouTVCore
 import SwiftUI
 
+enum TVProfileSubroute: Equatable {
+    case root
+    case relations(FeedRelationKind)
+    case authorPlayback(String)
+}
+
+@MainActor
+final class TVProfileRouteController: ObservableObject {
+    @Published private(set) var current: TVProfileSubroute = .root
+    @Published private(set) var focusStack = TVRouteFocusStack()
+    let pageInstanceID = UUID()
+
+    init() {
+        _ = focusStack.reset(
+            to: "profile.subroute.root",
+            focusScopeID: "profile.root.focus"
+        )
+    }
+
+    var activeToken: TVRouteFocusToken? {
+        focusStack.activeToken
+    }
+
+    var activeInstanceID: UUID? {
+        focusStack.activeNode?.instanceID
+    }
+
+    @discardableResult
+    func pushRelations(
+        _ kind: FeedRelationKind
+    ) -> TVRouteFocusToken {
+        let token = focusStack.push(
+            routeID: "profile.subroute.relations.\(kind.rawValue)",
+            focusScopeID: "profile.relations.\(kind.rawValue).focus"
+        )
+        current = .relations(kind)
+        return token
+    }
+
+    @discardableResult
+    func pushAuthorPlayback(
+        authorID: String
+    ) -> TVRouteFocusToken {
+        let token = focusStack.push(
+            routeID: "profile.subroute.author.\(authorID)",
+            focusScopeID: "profile.author.playback.focus",
+            initialFocusControlID: "author.panel.loading"
+        )
+        current = .authorPlayback(authorID)
+        return token
+    }
+
+    @discardableResult
+    func pop(
+        matching token: TVRouteFocusToken
+    ) -> TVRouteFocusPopResult? {
+        let active = activeToken(for: token.instanceID) ?? token
+        guard let result = focusStack.pop(matching: active) else {
+            return nil
+        }
+        current = subroute(for: focusStack.activeNode?.routeID)
+        return result
+    }
+
+    func isActive(_ token: TVRouteFocusToken) -> Bool {
+        focusStack.isActive(token)
+    }
+
+    func isActive(instanceID: UUID) -> Bool {
+        activeInstanceID == instanceID
+    }
+
+    func activeToken(for instanceID: UUID) -> TVRouteFocusToken? {
+        guard activeInstanceID == instanceID else { return nil }
+        return focusStack.activeToken
+    }
+
+    @discardableResult
+    func updateFocus(
+        for token: TVRouteFocusToken,
+        controlID: String?
+    ) -> Bool {
+        focusStack.updateFocus(for: token, controlID: controlID)
+    }
+
+    private func subroute(for routeID: String?) -> TVProfileSubroute {
+        guard let routeID else { return .root }
+        if routeID.hasPrefix("profile.subroute.author.") {
+            return .authorPlayback(
+                String(routeID.dropFirst(
+                    "profile.subroute.author.".count
+                ))
+            )
+        }
+        if routeID == "profile.subroute.relations.following" {
+            return .relations(.following)
+        }
+        if routeID == "profile.subroute.relations.followers" {
+            return .relations(.followers)
+        }
+        return .root
+    }
+}
+
 struct TVProfileScreen: View {
     @ObservedObject var model: FeedViewModel
     let onShowNavigation: () -> Void
     let onOpenCurrentVideo: () -> Void
+    @StateObject private var routeController = TVProfileRouteController()
     @State private var showLogin = false
     @State private var confirmLogout = false
     @State private var showCollections = false
     @State private var relationTarget: RelationTarget?
-    @State private var relationAuthorItem: FeedItem?
     @State private var selectedLibraryKind: DouyinLibraryKind = .posts
     @State private var navigationReopenBlockedUntil: TimeInterval = 0
+    @State private var authorPlaybackMenuDispatch = 0
+    @Namespace private var authorPlaybackFocusScope
     @FocusState private var focused: ProfileFocus?
 
     private enum ProfileFocus: Hashable {
@@ -29,47 +135,47 @@ struct TVProfileScreen: View {
         let id = UUID()
         let kind: FeedRelationKind
         let profile: FeedUserProfile
+        let routeToken: TVRouteFocusToken
     }
 
     var body: some View {
         ZStack {
             TVAmbientBackdrop(item: model.current)
-            TVPageGlassScaffold(
-                accessibilityIdentifier: "doutv.profile.page.surface"
-            ) {
-                VStack(
-                    alignment: .leading,
-                    spacing: TVDesign.moduleSpacing
+            if routeController.current == .root {
+                TVPageGlassScaffold(
+                    accessibilityIdentifier: "doutv.profile.page.surface"
                 ) {
-                    profileHeader
+                    VStack(
+                        alignment: .leading,
+                        spacing: TVDesign.moduleSpacing
+                    ) {
+                        profileHeader
 
-                    ScrollView {
-                        VStack(
-                            alignment: .leading,
-                            spacing: TVDesign.shelfSpacing
-                        ) {
-                            librarySection
+                        ScrollView {
+                            VStack(
+                                alignment: .leading,
+                                spacing: TVDesign.shelfSpacing
+                            ) {
+                                librarySection
+                            }
+                            .padding(.top, TVDesign.pageSectionSpacing)
+                            .padding(.bottom, 24)
+                            .frame(
+                                maxWidth: .infinity,
+                                alignment: .leading
+                            )
                         }
-                        .padding(.top, TVDesign.pageSectionSpacing)
-                        .padding(.bottom, 24)
-                        .frame(
-                            maxWidth: .infinity,
-                            alignment: .leading
-                        )
+                        .scrollIndicators(.hidden)
                     }
-                    .scrollIndicators(.hidden)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .topLeading
+                    )
                 }
-                .frame(
-                    maxWidth: .infinity,
-                    maxHeight: .infinity,
-                    alignment: .topLeading
-                )
+                .disabled(profileOverlayVisible)
+                .accessibilityHidden(profileOverlayVisible)
             }
-            .disabled(profileOverlayVisible)
-            .accessibilityHidden(profileOverlayVisible)
-            .opacity(
-                relationTarget == nil && relationAuthorItem == nil ? 1 : 0
-            )
 
             if showCollections {
                 floatingPage(
@@ -87,6 +193,7 @@ struct TVProfileScreen: View {
             }
 
             relationOverlayLayer
+            authorPlaybackOverlayLayer
         }
         .preferredColorScheme(.dark)
         .defaultFocus($focused, defaultFocus)
@@ -111,6 +218,7 @@ struct TVProfileScreen: View {
             }
         }
         .onChange(of: focused) { _, target in
+            updateRootRouteFocus(target)
             guard case let .libraryTab(kind) = target else {
                 return
             }
@@ -127,20 +235,57 @@ struct TVProfileScreen: View {
             Text("退出后仍可匿名浏览推荐。")
         }
         .onExitCommand(perform: handleMenuExit)
+        #if DEBUG
+        .overlay(alignment: .bottomLeading) {
+            Color.clear
+                .frame(width: 1, height: 1)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Profile route state")
+                .accessibilityValue(profileRouteStateValue)
+                .accessibilityIdentifier("doutv.profile.route.state")
+        }
+        #endif
     }
+
+    #if DEBUG
+    private var profileRouteStateValue: String {
+        let active = routeController.focusStack.activeNode
+        return [
+            "page:\(routeController.pageInstanceID.uuidString)",
+            "subroute:\(profileSubrouteValue(routeController.current))",
+            "activeInstance:\(active?.instanceID.uuidString ?? "none")",
+            "last:\(active?.lastFocusedControlID ?? "none")",
+            "depth:\(routeController.focusStack.nodes.count)",
+            "generation:\(routeController.focusStack.generation)",
+            "queue:\(model.authorPlaybackQueueInstanceID?.uuidString ?? "none")"
+        ].joined(separator: ",")
+    }
+
+    private func profileSubrouteValue(
+        _ route: TVProfileSubroute
+    ) -> String {
+        switch route {
+        case .root:
+            "root"
+        case .relations(let kind):
+            "relations.\(kind.rawValue)"
+        case .authorPlayback(let authorID):
+            "author.\(authorID)"
+        }
+    }
+    #endif
 
     private var profileOverlayVisible: Bool {
         showCollections
-            || relationTarget != nil
-            || relationAuthorItem != nil
+            || routeController.current != .root
     }
 
     private func handleMenuExit() {
-        if relationAuthorItem != nil {
-            closeRelationAuthor()
+        if case .authorPlayback = routeController.current {
+            handleAuthorPlaybackMenu()
             return
         }
-        if relationTarget != nil {
+        if case .relations = routeController.current {
             closeRelations()
             return
         }
@@ -160,21 +305,7 @@ struct TVProfileScreen: View {
 
     @ViewBuilder
     private var relationOverlayLayer: some View {
-        if let authorItem = relationAuthorItem {
-            floatingPage(
-                width: TVDesign.authorPageWidth,
-                height: TVDesign.authorPageHeight
-            ) {
-                TVAuthorPanel(
-                    model: model,
-                    item: authorItem,
-                    onClose: closeRelationAuthor
-                )
-            }
-            .tvTrailingPanelEntrance()
-            .transition(.identity)
-            .zIndex(21)
-        } else if let target = relationTarget {
+        if let target = relationTarget {
             floatingPage(
                 width: TVDesign.relationsPageWidth,
                 height: TVDesign.relationsPageHeight
@@ -183,7 +314,13 @@ struct TVProfileScreen: View {
                     model: model,
                     profile: target.profile,
                     kind: target.kind,
-                    isCovered: relationAuthorItem != nil,
+                    isCovered: !routeController.isActive(
+                        instanceID: target.routeToken.instanceID
+                    ),
+                    routeInstanceID: target.routeToken.instanceID,
+                    isRouteActive: routeController.isActive(instanceID:),
+                    activeRouteToken: routeController.activeToken(for:),
+                    updateRouteFocus: routeController.updateFocus(for:controlID:),
                     canRemoveFollowers: target.kind == .followers,
                     onClose: closeRelations,
                     onOpenUser: openRelationUser
@@ -192,6 +329,77 @@ struct TVProfileScreen: View {
             .tvTrailingPanelEntrance()
             .transition(.identity)
             .zIndex(20)
+        }
+    }
+
+    @ViewBuilder
+    private var authorPlaybackOverlayLayer: some View {
+        if case .authorPlayback(let authorID) = routeController.current,
+           model.isProfileOwnedAuthorPlayback,
+           model.authorPlaybackContext != nil {
+            TVAuthorPlaybackScreen(
+                model: model,
+                uiState: model.authorPlaybackUIState,
+                focusScope: authorPlaybackFocusScope,
+                handlesMenuCommands: false,
+                externalMenuCommand: authorPlaybackMenuDispatch,
+                routeIsActive: {
+                    routeController.current
+                        == .authorPlayback(authorID)
+                        && routeController.focusStack.activeNode?.routeID
+                            .hasPrefix("profile.subroute.author.") == true
+                },
+                onRouteFocusChanged: { target in
+                    guard let token = routeController.activeToken else {
+                        return
+                    }
+                    routeController.updateFocus(
+                        for: token,
+                        controlID: target == .playback
+                            ? "video"
+                            : String(describing: target)
+                    )
+                },
+                onAuthorPanelRouteFocusChanged: { controlID in
+                    guard let token = routeController.activeToken else {
+                        return
+                    }
+                    routeController.updateFocus(
+                        for: token,
+                        controlID: controlID
+                    )
+                },
+                onClose: closeAuthorPlaybackSubroute
+            )
+            .transition(.identity)
+            .zIndex(30)
+            .onExitCommand(perform: handleAuthorPlaybackMenu)
+        }
+    }
+
+    private func handleAuthorPlaybackMenu() {
+        guard case .authorPlayback = routeController.current else {
+            return
+        }
+        if model.authorPlaybackUIState.showAuthor {
+            authorPlaybackMenuDispatch &+= 1
+            return
+        }
+        if model.current == nil {
+            closeAuthorPlaybackSubroute()
+            return
+        }
+        let lastControl = routeController.focusStack
+            .activeNode?
+            .lastFocusedControlID
+        if model.authorPlaybackUIState.showComments
+            || model.authorPlaybackUIState.showMore
+            || model.authorPlaybackUIState.showLogin
+            || model.progressVisible
+            || lastControl != "video" {
+            authorPlaybackMenuDispatch &+= 1
+        } else {
+            closeAuthorPlaybackSubroute()
         }
     }
 
@@ -344,7 +552,14 @@ struct TVProfileScreen: View {
         profile: FeedUserProfile
     ) -> some View {
         Button {
-            relationTarget = RelationTarget(kind: kind, profile: profile)
+            updateRootRouteFocus(.relation(kind))
+            focused = nil
+            let routeToken = routeController.pushRelations(kind)
+            relationTarget = RelationTarget(
+                kind: kind,
+                profile: profile,
+                routeToken: routeToken
+            )
         } label: {
             HStack(spacing: 8) {
                 Text(FeedFormatting.compactCount(value))
@@ -702,9 +917,13 @@ struct TVProfileScreen: View {
         guard let target = relationTarget else { return }
         blockNavigationReopen()
         focused = nil
+        routeController.pop(matching: target.routeToken)
         relationTarget = nil
         Task { @MainActor in
-            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(60))
+            guard routeController.current == .root else {
+                return
+            }
             focused = .relation(target.kind)
         }
     }
@@ -725,22 +944,34 @@ struct TVProfileScreen: View {
         onOpenCurrentVideo()
     }
 
-    private func openRelationUser(_ user: FeedRelationUser) {
-        relationAuthorItem = FeedItem(
-            id: "profile-relation-author-\(user.id)",
-            desc: "",
-            width: 0,
-            height: 0,
-            duration: 0,
-            cover: user.avatar,
-            author: user.author,
-            stats: FeedStats()
+    private func openRelationUser(
+        _ user: FeedRelationUser,
+        _ returnState: FeedRelationListReturnState
+    ) {
+        blockNavigationReopen()
+        authorPlaybackMenuDispatch = 0
+        let routeToken = routeController.pushAuthorPlayback(
+            authorID: user.id
         )
+        Task {
+            await model.openRelationAuthorPlayback(
+                user,
+                returnState: returnState,
+                externalRouteToken: routeToken
+            )
+        }
     }
 
-    private func closeRelationAuthor() {
-        blockNavigationReopen()
-        relationAuthorItem = nil
+    private func closeAuthorPlaybackSubroute() {
+        guard case .authorPlayback = routeController.current else {
+            return
+        }
+        let token = routeController.activeToken
+        model.endAuthorPlayback()
+        if let token {
+            routeController.pop(matching: token)
+        }
+        authorPlaybackMenuDispatch = 0
     }
 
     private var defaultFocus: ProfileFocus {
@@ -748,6 +979,40 @@ struct TVProfileScreen: View {
             return .login
         }
         return .libraryTab(selectedLibraryKind)
+    }
+
+    private func updateRootRouteFocus(_ target: ProfileFocus?) {
+        guard
+            let token = routeController.activeToken,
+            token.routeID == "profile.subroute.root"
+        else {
+            return
+        }
+        routeController.updateFocus(
+            for: token,
+            controlID: target.map(profileFocusIdentifier)
+        )
+    }
+
+    private func profileFocusIdentifier(_ target: ProfileFocus) -> String {
+        switch target {
+        case .login:
+            "login"
+        case .relation(let kind):
+            "relation.\(kind.rawValue)"
+        case .collectionTopics:
+            "collections"
+        case .libraryTab(let kind):
+            "library.tab.\(kind.rawValue)"
+        case .libraryAction(let kind):
+            "library.action.\(kind.rawValue)"
+        case .libraryItem(let kind, let id):
+            "library.item.\(kind.rawValue).\(id)"
+        case .libraryLoadMore(let kind):
+            "library.more.\(kind.rawValue)"
+        case .logout:
+            "logout"
+        }
     }
 }
 
