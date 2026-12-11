@@ -834,8 +834,8 @@ struct TVAuthorPanel: View {
     }
 
     private func workCard(_ work: FeedItem) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            GeometryReader { geometry in
+        GeometryReader { geometry in
+            ZStack(alignment: .bottomLeading) {
                 TVRemoteImage(
                     url: work.coverURL,
                     loadedAccessibilityIdentifier: "doutv.author.work.cover"
@@ -859,53 +859,102 @@ struct TVAuthorPanel: View {
                     height: geometry.size.height
                 )
                 .clipped()
-            }
-            // Keep two complete rows inside the 1000 pt trailing panel,
-            // including the 4% focus scale and its outline/shadow.
-            .aspectRatio(0.86, contentMode: .fit)
 
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.82)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 118)
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.82)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(
+                    width: geometry.size.width,
+                    height: min(118, geometry.size.height)
+                )
+                .frame(
+                    maxWidth: .infinity,
+                    maxHeight: .infinity,
+                    alignment: .bottom
+                )
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(work.desc.isEmpty ? "作者作品" : work.desc)
-                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("\(FeedFormatting.compactCount(work.stats.digg)) 赞")
-                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(work.desc.isEmpty ? "作者作品" : work.desc)
+                        .font(
+                            .system(
+                                size: TVDesign.bodySize,
+                                weight: .semibold
+                            )
+                        )
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(
+                        "\(FeedFormatting.compactCount(work.stats.digg)) 赞"
+                    )
+                    .font(
+                        .system(
+                            size: TVDesign.secondarySize,
+                            weight: .semibold
+                        )
+                    )
                     .foregroundStyle(TVDesign.secondaryText)
+                }
+                .padding(12)
+
+                VStack {
+                    HStack {
+                        if recentWorkID == work.id, !isCurrentWork(work) {
+                            Label(
+                                "刚刚看过",
+                                systemImage: "clock.arrow.circlepath"
+                            )
+                            .font(
+                                .system(
+                                    size: TVDesign.secondarySize,
+                                    weight: .semibold
+                                )
+                            )
+                            .padding(.horizontal, 12)
+                            .frame(height: 42)
+                            .background(
+                                .black.opacity(0.72),
+                                in: Capsule()
+                            )
+                            .accessibilityHidden(true)
+                        }
+                        Spacer(minLength: 0)
+                        if isCurrentWork(work) {
+                            Label("播放中", systemImage: "play.fill")
+                                .font(
+                                    .system(
+                                        size: TVDesign.secondarySize,
+                                        weight: .semibold
+                                    )
+                                )
+                                .padding(.horizontal, 12)
+                                .frame(height: 42)
+                                .background(
+                                    .black.opacity(0.72),
+                                    in: Capsule()
+                                )
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
             }
-            .padding(12)
+            .frame(
+                width: geometry.size.width,
+                height: geometry.size.height
+            )
+            .clipShape(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+            )
+            .contentShape(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+            )
         }
-        .overlay(alignment: .topTrailing) {
-            if isCurrentWork(work) {
-                Label("播放中", systemImage: "play.fill")
-                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
-                    .padding(.horizontal, 12)
-                    .frame(height: 42)
-                    .background(.black.opacity(0.72), in: Capsule())
-                    .padding(12)
-                    .accessibilityHidden(true)
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            if recentWorkID == work.id, !isCurrentWork(work) {
-                Label("刚刚看过", systemImage: "clock.arrow.circlepath")
-                    .font(.system(size: TVDesign.secondarySize, weight: .semibold))
-                    .padding(.horizontal, 12)
-                    .frame(height: 42)
-                    .background(.black.opacity(0.72), in: Capsule())
-                    .padding(12)
-                    .accessibilityHidden(true)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        // Keep two complete rows inside the 1000 pt trailing panel,
+        // including the 4% focus scale and its outline/shadow.
+        .aspectRatio(0.86, contentMode: .fit)
     }
 
     private func load(reset: Bool) async {

@@ -124,7 +124,8 @@ struct TVLiveBrowserScreen: View {
     }
 
     private var browserHeader: some View {
-        HStack(alignment: .bottom, spacing: 28) {
+        HStack(alignment: .center, spacing: 28) {
+            TVPageMenuIndicator()
             VStack(alignment: .leading, spacing: 10) {
                 Text("正在直播")
                     .font(.system(size: TVDesign.heroSize, weight: .bold))

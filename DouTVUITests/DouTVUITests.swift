@@ -522,6 +522,16 @@ final class DouTVUITests: XCTestCase {
         )
         attach("startup-single-loading")
 
+        let loadingSurface = app.buttons["doutv.playback.loading"]
+        XCTAssertTrue(loadingSurface.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntilFocused(loadingSurface, timeout: 3))
+        press(.menu)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.sidebar.panel"]
+                .waitForExistence(timeout: 3)
+        )
+        press(.menu)
+
         XCTAssertTrue(
             app.buttons["doutv.playback"].waitForExistence(timeout: 6)
         )
@@ -529,6 +539,57 @@ final class DouTVUITests: XCTestCase {
             app.descendants(matching: .any)["doutv.loading"]
                 .waitForNonExistence(timeout: 3)
         )
+    }
+
+    @MainActor
+    func testGuestProfileDownFocusesSelectedLibraryTab() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment.removeValue(forKey: "DOUTV_UI_AUTHENTICATED")
+        app.launchEnvironment["DOUTV_UI_START_SECTION"] = "profile"
+        app.launch()
+
+        let login = app.buttons["profile.login"]
+        let postsTab = app.buttons["profile.library.tab.posts"]
+        XCTAssertTrue(login.waitForExistence(timeout: 8))
+        XCTAssertTrue(waitUntilFocused(login, timeout: 5))
+        press(.down)
+        XCTAssertTrue(waitUntilFocused(postsTab, timeout: 3))
+        XCTAssertEqual(postsTab.value as? String, "已选择")
+        XCTAssertFalse(
+            app.buttons["profile.library.tab.watchLater"].hasFocus
+        )
+        press(.menu)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.sidebar.panel"]
+                .waitForExistence(timeout: 3)
+        )
+    }
+
+    @MainActor
+    func testNavigationRootsExposePassiveMenuIndicator() {
+        for section in [
+            "live",
+            "search",
+            "messages",
+            "profile",
+            "settings",
+            "about"
+        ] {
+            app.terminate()
+            app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+            app.launchEnvironment["DOUTV_UI_START_SECTION"] = section
+            app.launch()
+
+            let indicator = app.descendants(matching: .any)[
+                "doutv.page.menu.indicator"
+            ]
+            XCTAssertTrue(
+                indicator.waitForExistence(timeout: 8),
+                "Missing passive menu indicator on \(section)"
+            )
+            XCTAssertFalse(indicator.hasFocus)
+        }
     }
 
     @MainActor

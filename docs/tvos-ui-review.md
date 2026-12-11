@@ -439,3 +439,28 @@ Section 10 was reviewed item by item. Playback-specific and affected cross-layer
 - Section 10 was reviewed for the changed Profile, shorts playback, author, and
   progress surfaces. Unchanged live, search, messages, comments transport, and
   private-WebKit paths were not replayed, per scoped verification policy.
+
+### v0.3.1 real-runtime startup and guest profile focus
+
+- The real-network run exposed a loading-state focus gap: the full-screen video
+  layer had not yet published `doutv.playback`, so UIFocus reported a nil owner
+  and Menu could escape to tvOS Home. All playback modes now publish a transparent
+  loading focus surface until stable content is available.
+- The guest Profile login header now explicitly maps Down to the currently
+  selected library tab instead of relying on geometry that selected “稍后再看.”
+- `testStartupLoadingShowsSinglePrompt` now verifies the loading surface owns
+  focus and Menu opens the app sidebar. `testGuestProfileDownFocusesSelectedLibraryTab`
+  verifies Down selects “作品” and remains on that tab.
+- Focused verification passed 2/2 in 24.288 seconds. A real-network tvOS 27.2
+  run then confirmed the stable video surface and author-panel screenshot used
+  in README.
+- Search, Messages, Profile, Live, Settings, About, and the Live player now show
+  the same passive 60×60 pt menu glyph in the leading safe area. The glyph is
+  not focusable. `testNavigationRootsExposePassiveMenuIndicator` verifies all six
+  navigation-root surfaces in 30.018 seconds.
+- Profile, Settings, and About use the plain page scaffold: 60 pt physical-screen
+  clearance and 32 pt content inset without a whole-page rounded glass card.
+  Search and Live Browser keep their established full-page glass surfaces.
+- Author work cards now use one full-size GeometryReader card shape. Cover,
+  bottom gradient, metadata, current-work badge, clip shape, and the focus
+  stroke all share the same outer rounded boundary.

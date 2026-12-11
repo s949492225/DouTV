@@ -146,7 +146,8 @@ struct TVProfileScreen: View {
             TVAmbientBackdrop(item: model.current)
             if routeController.current == .root {
                 TVPageGlassScaffold(
-                    accessibilityIdentifier: "doutv.profile.page.surface"
+                    accessibilityIdentifier: "doutv.profile.page.surface",
+                    style: .plain
                 ) {
                     VStack(
                         alignment: .leading,
@@ -513,21 +514,32 @@ struct TVProfileScreen: View {
     }
 
     private var profileHeader: some View {
-        Group {
-            if model.isLoggedIn {
-                profileHeaderContent
-            } else {
-                Button {
-                    showLogin = true
-                } label: {
+        HStack(alignment: .top, spacing: 16) {
+            TVPageMenuIndicator()
+            Group {
+                if model.isLoggedIn {
                     profileHeaderContent
+                } else {
+                    Button {
+                        showLogin = true
+                    } label: {
+                        profileHeaderContent
+                    }
+                    .buttonStyle(TVProfileHeaderStyle())
+                    .focused($focused, equals: .login)
+                    .onMoveCommand { direction in
+                        if direction == .down {
+                            DispatchQueue.main.async {
+                                focused = .libraryTab(selectedLibraryKind)
+                            }
+                        }
+                    }
+                    .accessibilityLabel("尚未登录，登录抖音")
+                    .accessibilityHint("打开扫码登录")
+                    .accessibilityIdentifier("profile.login")
                 }
-                .buttonStyle(TVProfileHeaderStyle())
-                .focused($focused, equals: .login)
-                .accessibilityLabel("尚未登录，登录抖音")
-                .accessibilityHint("打开扫码登录")
-                .accessibilityIdentifier("profile.login")
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("profile.header")
