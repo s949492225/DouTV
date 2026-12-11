@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct TVAccountPanel: View {
+struct TVAccountDialog: View {
     @ObservedObject var model: FeedViewModel
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: AccountAction?
@@ -12,7 +12,7 @@ struct TVAccountPanel: View {
     }
 
     var body: some View {
-        TVModalScaffold(width: 760) {
+        TVDialogScaffold(width: 760) {
             VStack(spacing: 32) {
                 Image(systemName: "person.crop.circle.badge.checkmark")
                     .font(.system(size: 64, weight: .light))

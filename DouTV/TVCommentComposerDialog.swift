@@ -1,7 +1,7 @@
 import DouTVCore
 import SwiftUI
 
-struct TVCommentComposer: View {
+struct TVCommentComposerDialog: View {
     @ObservedObject var model: FeedViewModel
     @ObservedObject private var emojiStore = TVCommentEmojiStore.shared
     @Binding var isPresented: Bool
@@ -11,6 +11,7 @@ struct TVCommentComposer: View {
     @State private var draft = ""
     @State private var showLogin = false
     @State private var showPhoneContinuation = false
+    @State private var menuGuardUntil: TimeInterval = 0
     @FocusState private var focused: ComposerFocus?
 
     private enum ComposerFocus: Hashable {
@@ -33,7 +34,7 @@ struct TVCommentComposer: View {
     }
 
     var body: some View {
-        TVModalScaffold(width: 900) {
+        TVDialogScaffold(width: 900) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
@@ -147,9 +148,7 @@ struct TVCommentComposer: View {
                 alignment: .topLeading
             )
         }
-        .onExitCommand {
-            dismiss()
-        }
+        .onExitCommand(perform: handleMenuExit)
         .task {
             await model.loadCommentEmojis()
             await emojiStore.load(catalog: model.commentEmojis)
@@ -158,19 +157,34 @@ struct TVCommentComposer: View {
             Task { await emojiStore.load(catalog: emojis) }
         }
         .fullScreenCover(isPresented: $showLogin, onDismiss: {
+            menuGuardUntil =
+                ProcessInfo.processInfo.systemUptime + 0.35
             Task { await model.reloadAfterLoginIfNeeded() }
         }) {
-            TVLoginView(model: model, login: model.login)
+            TVLoginDialog(model: model, login: model.login)
         }
-        .fullScreenCover(isPresented: $showPhoneContinuation) {
+        .fullScreenCover(
+            isPresented: $showPhoneContinuation,
+            onDismiss: {
+                menuGuardUntil =
+                    ProcessInfo.processInfo.systemUptime + 0.35
+            }
+        ) {
             if let phoneContinuationURL {
-                TVPhoneContinuationSheet(
+                TVPhoneContinuationDialog(
                     title: model.current?.desc ?? "继续评论",
                     url: phoneContinuationURL,
                     accessibilityPrefix: "doutv.comment.phone"
                 )
             }
         }
+    }
+
+    private func handleMenuExit() {
+        guard ProcessInfo.processInfo.systemUptime >= menuGuardUntil else {
+            return
+        }
+        dismiss()
     }
 
     private var composerTitle: String {

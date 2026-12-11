@@ -33,15 +33,37 @@ public final class RecommendationSeenHistory {
         order.count
     }
 
-    public func activate(scope rawScope: String) {
+    public func activate(
+        scope rawScope: String,
+        migratingScopes legacyScopes: [String] = []
+    ) {
         let nextScope = Self.sanitizedScope(rawScope)
         guard nextScope != scope else { return }
         flush()
         scope = nextScope
-        order = Array(
-            Self.load(directory: directory, scope: nextScope)
-                .suffix(capacity)
-        )
+        let destination = fileURL(scope: nextScope)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            order = Array(
+                Self.load(directory: directory, scope: nextScope)
+                    .suffix(capacity)
+            )
+        } else {
+            let migrated = legacyScopes
+                .map(Self.sanitizedScope)
+                .filter { $0 != nextScope }
+                .flatMap {
+                    Self.load(directory: directory, scope: $0)
+                }
+            var seen = Set<String>()
+            order = Array(
+                migrated
+                    .filter { seen.insert($0).inserted }
+                    .suffix(capacity)
+            )
+            if !order.isEmpty {
+                persist()
+            }
+        }
         seen = Set(order)
     }
 

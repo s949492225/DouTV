@@ -118,28 +118,261 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
-    func testProfileSubroutesPreservePageAndRelationsInstance() {
-        let controller = TVProfileRouteController()
-        let pageInstance = controller.pageInstanceID
-        let rootInstance = try? XCTUnwrap(controller.activeInstanceID)
-        let relations = controller.pushRelations(.followers)
-        controller.updateFocus(for: relations, controlID: "user.42")
-        let author = controller.pushAuthorPlayback(authorID: "author-42")
-        controller.updateFocus(for: author, controlID: "work.7")
-
-        XCTAssertEqual(controller.current, .authorPlayback("author-42"))
-        XCTAssertEqual(controller.focusStack.nodes.count, 3)
-        _ = controller.pop(matching: author)
-        XCTAssertEqual(controller.current, .relations(.followers))
+    func testRootFollowPagesAndAuthorPlaybackRoutesPreserveInstances() throws {
+        let router = TVAppRootRouter()
+        let profile = FeedUserProfile(
+            name: "我的账号",
+            secUid: "self-sec",
+            uid: "self-uid"
+        )
+        XCTAssertEqual(router.focusStack.nodes.count, 1)
+        XCTAssertEqual(router.activeRouteID, "route.app.root")
+        let followPageToken = try XCTUnwrap(
+            router.pushFollowPage(
+                kind: .followers,
+                profile: profile
+            )
+        )
+        XCTAssertEqual(router.focusStack.nodes.count, 2)
         XCTAssertEqual(
-            controller.focusStack.activeNode?.lastFocusedControlID,
+            router.activeRouteID,
+            "route.followers.page"
+        )
+        XCTAssertEqual(
+            router.focusStack.activeNode?.instanceID,
+            followPageToken.instanceID
+        )
+        router.updateFocus(
+            for: followPageToken,
+            controlID: "user.42"
+        )
+        let authorToken = try XCTUnwrap(
+            router.pushAuthorPlaybackPage(authorID: "author-42")
+        )
+        XCTAssertEqual(router.focusStack.nodes.count, 3)
+        XCTAssertTrue(router.hasPageRoutes)
+        XCTAssertEqual(
+            router.activeRouteID,
+            "route.author.playback.page.author-42"
+        )
+        router.updateFocus(
+            for: authorToken,
+            controlID: "work.7"
+        )
+
+        XCTAssertTrue(router.popAuthorPlaybackPage())
+        XCTAssertEqual(router.focusStack.nodes.count, 2)
+        XCTAssertEqual(
+            router.activeRouteID,
+            "route.followers.page"
+        )
+        XCTAssertEqual(
+            router.focusStack.activeNode?.lastFocusedControlID,
             "user.42"
         )
-        XCTAssertEqual(controller.activeInstanceID, relations.instanceID)
-        _ = controller.pop(matching: relations)
-        XCTAssertEqual(controller.current, .root)
-        XCTAssertEqual(controller.activeInstanceID, rootInstance)
-        XCTAssertEqual(controller.pageInstanceID, pageInstance)
+        XCTAssertNil(router.authorPlaybackPageRoute)
+        XCTAssertTrue(router.popFollowPage())
+        XCTAssertEqual(router.focusStack.nodes.count, 1)
+        XCTAssertEqual(router.activeRouteID, "route.app.root")
+        XCTAssertNil(router.followPageRoute)
+    }
+
+    @MainActor
+    func testRootRouterRejectsLayerSkippingPops() {
+        let router = TVAppRootRouter()
+        let profile = FeedUserProfile(
+            name: "我的账号",
+            secUid: "self-sec",
+            uid: "self-uid"
+        )
+        _ = router.pushFollowPage(
+            kind: .following,
+            profile: profile
+        )
+        _ = router.pushAuthorPlaybackPage(authorID: "author-42")
+
+        XCTAssertFalse(
+            router.popFollowPage(),
+            "The follow page must not pop while author playback owns the root route"
+        )
+        XCTAssertEqual(router.focusStack.nodes.count, 3)
+        XCTAssertTrue(router.popAuthorPlaybackPage())
+        XCTAssertTrue(router.popFollowPage())
+        XCTAssertEqual(router.focusStack.nodes.count, 1)
+    }
+
+    @MainActor
+    func testRootRouterRejectsNestedFollowPagePush() {
+        let router = TVAppRootRouter()
+        let profile = FeedUserProfile(
+            name: "我的账号",
+            secUid: "self-sec",
+            uid: "self-uid"
+        )
+        XCTAssertNotNil(
+            router.pushFollowPage(
+                kind: .following,
+                profile: profile
+            )
+        )
+        XCTAssertNil(
+            router.pushFollowPage(
+                kind: .followers,
+                profile: profile
+            )
+        )
+        XCTAssertEqual(router.focusStack.nodes.count, 2)
+    }
+
+    @MainActor
+    func testRootRouterOnlyTopPageCanOwnFocus() throws {
+        let router = TVAppRootRouter()
+        let profile = FeedUserProfile(
+            name: "我的账号",
+            secUid: "self-sec",
+            uid: "self-uid"
+        )
+        let baseToken = router.baseRouteToken
+        let baseInstanceID = baseToken.instanceID
+        XCTAssertFalse(router.isMenuInteractionGuarded)
+        XCTAssertTrue(
+            router.updateFocus(
+                for: baseToken,
+                controlID: "section.profile"
+            )
+        )
+        XCTAssertFalse(
+            router.popRootPage(matching: baseToken.instanceID)
+        )
+
+        let followPageToken = try XCTUnwrap(
+            router.pushFollowPage(
+                kind: .following,
+                profile: profile
+            )
+        )
+        XCTAssertFalse(
+            router.updateFocus(
+                for: baseToken,
+                controlID: "stale.root"
+            )
+        )
+        XCTAssertTrue(
+            router.updateFocus(
+                for: followPageToken,
+                controlID: "user.42"
+            )
+        )
+        XCTAssertFalse(
+            router.popRootPage(matching: followPageToken.instanceID)
+        )
+
+        let authorPageToken = try XCTUnwrap(
+            router.pushAuthorPlaybackPage(authorID: "author-42")
+        )
+        XCTAssertFalse(
+            router.updateFocus(
+                for: followPageToken,
+                controlID: "stale.user"
+            )
+        )
+        XCTAssertTrue(
+            router.updateFocus(
+                for: authorPageToken,
+                controlID: "work.7"
+            )
+        )
+        XCTAssertFalse(
+            router.popRootPage(matching: authorPageToken.instanceID)
+        )
+
+        XCTAssertTrue(router.popAuthorPlaybackPage())
+        XCTAssertTrue(router.isMenuInteractionGuarded)
+        XCTAssertFalse(
+            router.updateFocus(
+                for: authorPageToken,
+                controlID: "stale.work"
+            )
+        )
+        XCTAssertEqual(
+            router.focusStack.activeNode?.lastFocusedControlID,
+            "user.42"
+        )
+        XCTAssertTrue(router.popFollowPage())
+        XCTAssertEqual(
+            router.baseRouteToken.instanceID,
+            baseInstanceID
+        )
+        XCTAssertTrue(
+            router.updateFocus(
+                for: router.baseRouteToken,
+                controlID: "section.profile"
+            )
+        )
+    }
+
+    @MainActor
+    func testRootRouterOwnsStandalonePlaybackOverBasePage() throws {
+        let router = TVAppRootRouter()
+        XCTAssertEqual(router.focusStack.nodes.count, 1)
+        let token = try XCTUnwrap(
+            router.pushRootPage(
+                routeID: "route.live.playback.page",
+                focusScopeID: "live.playback.page.focus",
+                initialFocusControlID: "player"
+            )
+        )
+        XCTAssertEqual(router.activeRouteID, "route.live.playback.page")
+        XCTAssertEqual(router.focusStack.nodes.count, 2)
+        XCTAssertNil(
+            router.pushRootPage(
+                routeID: "route.library.playback.page.posts",
+                focusScopeID: "library.playback.page.focus",
+                initialFocusControlID: "video"
+            )
+        )
+        XCTAssertTrue(
+            router.popRootPage(matching: token.instanceID)
+        )
+        XCTAssertEqual(router.focusStack.nodes.count, 1)
+    }
+
+    @MainActor
+    func testRootRouterRestoresSourcePlaybackAfterDetachedAuthorPage() throws {
+        let router = TVAppRootRouter()
+        let libraryToken = try XCTUnwrap(
+            router.pushRootPage(
+                routeID: "route.library.playback.page.posts",
+                focusScopeID: "library.playback.page.focus",
+                initialFocusControlID: "video"
+            )
+        )
+        let authorToken = try XCTUnwrap(
+            router.pushRootPage(
+                routeID: "route.author.playback.page.detached",
+                focusScopeID: "author.detached.focus",
+                initialFocusControlID: "video",
+                allowNested: true
+            )
+        )
+        XCTAssertEqual(router.focusStack.nodes.count, 3)
+        XCTAssertEqual(router.activeRouteID, "route.author.playback.page.detached")
+
+        XCTAssertTrue(
+            router.popRootPage(matching: authorToken.instanceID)
+        )
+        XCTAssertEqual(
+            router.activeRouteID,
+            "route.library.playback.page.posts"
+        )
+        XCTAssertEqual(
+            router.focusStack.activeNode?.instanceID,
+            libraryToken.instanceID
+        )
+        XCTAssertTrue(
+            router.popRootPage(matching: libraryToken.instanceID)
+        )
+        XCTAssertEqual(router.focusStack.nodes.count, 1)
     }
 
     func testAccountProfileCacheRoundTripsNetworkProfile() throws {
@@ -312,7 +545,7 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertEqual(DouyinLibraryKind.privatePosts.title, "私密作品")
     }
 
-    func testAccountCacheScopeIsStableAndDoesNotExposeSessionValues() {
+    func testAccountCacheScopeIsStableAcrossSessionRotationAndScopedByAccount() {
         let suite = "FeedViewModelTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -328,6 +561,8 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertEqual(first.count, 24)
 
         store.set("sessionid", "another-account")
+        XCTAssertEqual(first, store.accountCacheScope)
+        store.set("uid_tt", "another-account-identity")
         XCTAssertNotEqual(first, store.accountCacheScope)
     }
 
@@ -413,6 +648,127 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testStartupSnapshotRestoresOnlyUnseenRecommendations() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(
+                "SeenStartupRestoreTests.\(UUID().uuidString)"
+            )
+        let seenDirectory = root.appendingPathComponent("seen")
+        let cacheDirectory = root.appendingPathComponent("cache")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let history = RecommendationSeenHistory(directory: seenDirectory)
+        history.activate(scope: "guest")
+        history.mark("seen-a")
+        history.mark("seen-b")
+
+        let items = ["seen-a", "seen-b", "fresh-c", "fresh-d"].map {
+            FeedItem(
+                id: $0,
+                desc: $0,
+                width: 1_080,
+                height: 1_920,
+                duration: 20,
+                play: "https://example.invalid/\($0).mp4",
+                author: FeedAuthor(name: "作者")
+            )
+        }
+        let cache = FeedStartupCache(directory: cacheDirectory)
+        cache.saveInBackground(
+            FeedStartupSnapshot(
+                items: items,
+                currentID: "seen-b",
+                cachedAt: Date()
+            ),
+            scope: "guest"
+        )
+
+        var snapshot: FeedStartupSnapshot?
+        for _ in 0..<20 where snapshot == nil {
+            try await Task.sleep(for: .milliseconds(25))
+            snapshot = cache.load(scope: "guest")
+        }
+        XCTAssertNotNil(snapshot)
+
+        let model = FeedViewModel(
+            usesFixture: true,
+            recommendationSeenHistory: history,
+            startupCache: cache
+        )
+        model.restoreStartupSnapshotIfAvailable()
+
+        XCTAssertEqual(model.current?.id, "fresh-c")
+        XCTAssertEqual(
+            model.sequence.items.map(\.id),
+            ["fresh-c", "fresh-d"]
+        )
+
+        model.advance(.next)
+        XCTAssertEqual(model.current?.id, "fresh-d")
+        model.advance(.next)
+        XCTAssertEqual(model.current?.id, "fresh-d")
+        XCTAssertEqual(
+            Set(model.sequence.items.map(\.id)).count,
+            model.sequence.items.count
+        )
+    }
+
+    @MainActor
+    func testFullyWatchedStartupSnapshotWaitsForFreshNetworkItems() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(
+                "FullySeenStartupRestoreTests.\(UUID().uuidString)"
+            )
+        let seenDirectory = root.appendingPathComponent("seen")
+        let cacheDirectory = root.appendingPathComponent("cache")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let items = ["seen-a", "seen-b"].map {
+            FeedItem(
+                id: $0,
+                desc: $0,
+                width: 1_080,
+                height: 1_920,
+                duration: 20,
+                play: "https://example.invalid/\($0).mp4",
+                author: FeedAuthor(name: "作者")
+            )
+        }
+        let history = RecommendationSeenHistory(directory: seenDirectory)
+        history.activate(scope: "guest")
+        for item in items {
+            history.mark(item.id)
+        }
+
+        let cache = FeedStartupCache(directory: cacheDirectory)
+        cache.saveInBackground(
+            FeedStartupSnapshot(
+                items: items,
+                currentID: items[0].id,
+                cachedAt: Date()
+            ),
+            scope: "guest"
+        )
+
+        var snapshot: FeedStartupSnapshot?
+        for _ in 0..<20 where snapshot == nil {
+            try await Task.sleep(for: .milliseconds(25))
+            snapshot = cache.load(scope: "guest")
+        }
+        XCTAssertNotNil(snapshot)
+
+        let model = FeedViewModel(
+            usesFixture: true,
+            recommendationSeenHistory: history,
+            startupCache: cache
+        )
+        model.restoreStartupSnapshotIfAvailable()
+
+        XCTAssertNil(model.current)
+        XCTAssertTrue(model.sequence.items.isEmpty)
+    }
+
+    @MainActor
     func testWebKitRelationListsWhenEnabled() async throws {
         guard ProcessInfo.processInfo.environment["DOUTV_WEBKIT_TEST"] == "1" else {
             throw XCTSkip("Set DOUTV_WEBKIT_TEST=1 to run the tvOS WebKit test")
@@ -431,7 +787,7 @@ final class FeedViewModelTests: XCTestCase {
                 pageURL: DouyinQueryBuilder.host + "/user/" + secUid,
                 cookies: cookies,
                 prelude: DouyinScripts.prelude,
-                body: DouyinScripts.relations,
+                body: DouyinScripts.followList,
                 arguments: [
                     "kind": kind.rawValue,
                     "uid": uid,
@@ -1166,10 +1522,9 @@ final class FeedViewModelTests: XCTestCase {
     ) async -> Bool {
         let applyResult = await writeCheck(
             operation,
+            { try await apply() },
             allowMalformedAsUnverified: allowUnverifiedApply
-        ) {
-            try await apply()
-        }
+        )
         do {
             try await Task.sleep(for: .milliseconds(1_500))
             try await restore()
@@ -1380,7 +1735,7 @@ final class FeedViewModelTests: XCTestCase {
                     pageURL: DouyinQueryBuilder.host + "/jingxuan",
                         cookies: cookies,
                         prelude: DouyinScripts.prelude,
-                        body: DouyinScripts.relations,
+                        body: DouyinScripts.followList,
                         arguments: [
                             "kind": kind.rawValue,
                             "uid": selfProfile.uid,
@@ -2347,7 +2702,7 @@ final class FeedViewModelTests: XCTestCase {
 
         let context = try! XCTUnwrap(model.livePlaybackContext)
         XCTAssertEqual(context.initialRoom.id, room.id)
-        XCTAssertEqual(model.activeRouteID, "route.live.playback")
+        XCTAssertEqual(model.activeRouteID, "route.live.playback.page")
         XCTAssertTrue(model.isFocusRouteActive(context.routeToken))
         XCTAssertTrue(model.playback.isPlaying)
 
@@ -2455,6 +2810,77 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testDetachedAuthorPlaybackOwnsIndependentStateAndSeed()
+        async throws {
+        let source = FeedViewModel(usesFixture: true)
+        await source.start()
+        let sourceItem = try XCTUnwrap(source.current)
+        let sourceSequenceIDs = source.sequence.items.map(\.id)
+        let sourcePlayback = ObjectIdentifier(source.playback)
+        let page = try await source.fetchAuthorWorks(for: sourceItem)
+        let selected = try XCTUnwrap(page.items.dropFirst().first)
+
+        let presented = source.presentDetachedAuthorPlayback(
+            works: page.items,
+            startID: selected.id,
+            authorName: sourceItem.author.name,
+            sourceItem: sourceItem,
+            profile: sourceItem.author.profile(),
+            cursor: "20",
+            hasMore: true
+        )
+
+        XCTAssertTrue(presented)
+        XCTAssertEqual(source.current?.id, sourceItem.id)
+        XCTAssertEqual(source.sequence.items.map(\.id), sourceSequenceIDs)
+        XCTAssertNil(source.authorPlaybackContext)
+        XCTAssertFalse(source.playback.isPlaying)
+
+        let session = try XCTUnwrap(
+            source.detachedAuthorPlaybackSession
+        )
+        XCTAssertNotEqual(ObjectIdentifier(session.playback), sourcePlayback)
+        XCTAssertEqual(session.current?.id, selected.id)
+        XCTAssertEqual(
+            session.sequence.items.map(\.id),
+            page.items.map(\.id)
+        )
+        XCTAssertEqual(
+            session.authorPlaybackContext?.authorName,
+            sourceItem.author.name
+        )
+        XCTAssertEqual(
+            session.authorPlaybackPanelSeed?.cursor,
+            "20"
+        )
+        XCTAssertEqual(
+            session.authorPlaybackPanelSeed?.hasMore,
+            true
+        )
+
+        let cache = try XCTUnwrap(
+            session.authorPlaybackUIState.authorPanelCache
+        )
+        XCTAssertEqual(cache.pager.items.map(\.id), page.items.map(\.id))
+        XCTAssertEqual(cache.pager.cursor, "20")
+        XCTAssertTrue(cache.pager.hasMore)
+        XCTAssertTrue(cache.worksLoaded)
+        XCTAssertEqual(cache.worksLoadCount, 0)
+        XCTAssertEqual(cache.profileLoadCount, 0)
+
+        source.endDetachedAuthorPlayback()
+
+        XCTAssertNil(source.detachedAuthorPlaybackSession)
+        XCTAssertEqual(source.current?.id, sourceItem.id)
+        XCTAssertEqual(source.sequence.items.map(\.id), sourceSequenceIDs)
+        XCTAssertEqual(
+            ObjectIdentifier(source.playback),
+            sourcePlayback
+        )
+        XCTAssertTrue(source.playback.isPlaying)
+    }
+
+    @MainActor
     func testLibraryPlaybackUsesRootQueueAndRestoresRecommendationSnapshot()
         async throws {
         let model = FeedViewModel(usesFixture: true)
@@ -2473,18 +2899,18 @@ final class FeedViewModelTests: XCTestCase {
             model.beginLibraryPlayback(libraryItem, kind: .posts)
         )
 
-        let context = try XCTUnwrap(model.libraryPlaybackContext)
-        XCTAssertEqual(context.kind, .posts)
+        let context = try XCTUnwrap(model.queuePlaybackContext)
+        XCTAssertEqual(context.source, .library(.posts))
         XCTAssertEqual(context.sourceItemID, libraryItem.id)
         XCTAssertEqual(model.current?.id, libraryItem.id)
         XCTAssertTrue(model.sequence.items.allSatisfy(\.isPlayable))
-        XCTAssertNotNil(model.libraryPlaybackContext?.routeToken)
+        XCTAssertNotNil(model.queuePlaybackContext?.routeToken)
         XCTAssertFalse(model.progressVisible)
         XCTAssertNotNil(model.authorPanelSeed(for: libraryItem))
 
-        model.endLibraryPlayback()
+        model.endQueuePlayback()
 
-        XCTAssertNil(model.libraryPlaybackContext)
+        XCTAssertNil(model.queuePlaybackContext)
         XCTAssertEqual(model.current?.id, original.id)
         XCTAssertEqual(model.selectedChannel, .recommended)
         XCTAssertFalse(model.progressVisible)
@@ -2492,7 +2918,78 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
-    func testRelationAuthorOpensScopedPlaybackWithExpandedSeed() async throws {
+    func testCollectionPlaybackUsesNestedRootPageAndRestoresSnapshot()
+        async throws {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        let original = try XCTUnwrap(model.current)
+        let originalSequence = model.sequence.items.map(\.id)
+        model.pauseForInactivity()
+
+        let router = TVAppRootRouter()
+        let collectionsToken = try XCTUnwrap(
+            router.pushRootPage(
+                routeID: "route.collections.page",
+                focusScopeID: "collections.focus",
+                initialFocusControlID: "tab"
+            )
+        )
+        let source = QueuePlaybackSource.collection(
+            kind: .mix,
+            topicID: "topic-42"
+        )
+        let playbackToken = try XCTUnwrap(
+            router.pushRootPage(
+                routeID: source.routeID,
+                focusScopeID: source.focusScopeID,
+                initialFocusControlID: "video",
+                allowNested: true
+            )
+        )
+        let items = FeedSequencer.uniquePlayable(TVDemoData.items)
+        let selected = try XCTUnwrap(items.first)
+
+        XCTAssertTrue(
+            model.beginCollectionPlayback(
+                items,
+                startID: selected.id,
+                kind: .mix,
+                topicID: "topic-42",
+                externalRouteToken: playbackToken
+            )
+        )
+
+        let context = try XCTUnwrap(model.queuePlaybackContext)
+        XCTAssertEqual(context.source, source)
+        XCTAssertEqual(context.sourceItemID, selected.id)
+        XCTAssertFalse(context.ownsModelRoute)
+        XCTAssertTrue(
+            router.isActive(instanceID: playbackToken.instanceID)
+        )
+        XCTAssertEqual(router.focusStack.nodes.count, 3)
+        XCTAssertTrue(
+            router.containsRootPage(routeID: "route.collections.page")
+        )
+        XCTAssertEqual(model.current?.id, selected.id)
+
+        model.endQueuePlayback()
+        XCTAssertTrue(
+            router.popRootPage(matching: playbackToken.instanceID)
+        )
+
+        XCTAssertNil(model.queuePlaybackContext)
+        XCTAssertEqual(model.current?.id, original.id)
+        XCTAssertEqual(model.sequence.items.map(\.id), originalSequence)
+        XCTAssertTrue(
+            router.isActive(instanceID: collectionsToken.instanceID)
+        )
+        XCTAssertEqual(router.focusStack.nodes.count, 2)
+        XCTAssertFalse(model.progressVisible)
+        XCTAssertFalse(model.isPlaying)
+    }
+
+    @MainActor
+    func testFollowAuthorOpensScopedPlaybackWithExpandedSeed() async throws {
         let model = FeedViewModel(usesFixture: true)
         await model.start()
         let original = try XCTUnwrap(model.current)
@@ -2530,7 +3027,7 @@ final class FeedViewModelTests: XCTestCase {
             focusedUserID: user.id
         )
 
-        await model.openRelationAuthorPlayback(
+        await model.openAuthorPlaybackFromFollowPage(
             user,
             returnState: returnState
         )

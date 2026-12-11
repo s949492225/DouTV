@@ -17,11 +17,11 @@ The default workflow is change-scoped. A small UI module change must not rebuild
 | Focus routing or formatting | `scripts/test-tv-scope.sh core-focus` |
 | Feed/relation paging | `scripts/test-tv-scope.sh core-pages` |
 | Player state or presentation stack | `scripts/test-tv-scope.sh core-player` |
-| Profile subroute identity and author launch context | `scripts/test-tv-scope.sh core-route` |
+| Application root route identity and follow-author launch context | `scripts/test-tv-scope.sh core-route` |
 | Author model integration | `scripts/test-tv-scope.sh tv-author-unit` |
 | Author panel and scoped work playback | `scripts/test-tv-scope.sh tv-author-ui` |
 | Unauthenticated/authenticated profile | `scripts/test-tv-scope.sh tv-profile-ui` |
-| Relation user to author playback, expanded panel, and layered Menu return | `scripts/test-tv-scope.sh tv-profile-route-ui` |
+| Following/follower user to author playback, expanded panel, and layered Menu return | `scripts/test-tv-scope.sh tv-profile-route-ui` |
 | Feed remote and action rail | `scripts/test-tv-scope.sh tv-feed-ui` |
 | Feed progress Select, drag, hold, and focus | `scripts/test-tv-scope.sh tv-feed-seek-ui` |
 | Feed paging, persistent chrome, and progress visibility | `scripts/test-tv-scope.sh tv-feed-chrome-ui` |
@@ -30,7 +30,7 @@ The default workflow is change-scoped. A small UI module change must not rebuild
 | Messages empty-state recovery focus | `scripts/test-tv-scope.sh tv-messages-ui` |
 | Live browser/player/footer/chat | `scripts/test-tv-scope.sh tv-live-ui` |
 | Shared frosted dialog shell | `scripts/test-tv-scope.sh tv-dialog-ui` |
-| Login, comments, settings, About | `scripts/test-tv-scope.sh tv-modal-ui` |
+| Login, comments, settings, About | `scripts/test-tv-scope.sh tv-task-dialog-ui` |
 | Login-specific UI | `scripts/test-tv-scope.sh tv-login-ui` |
 | Safe live read-only API latency grid | `scripts/test-tv-scope.sh mac-api-latency` |
 | Interactive QR login plus authenticated read-only grid | `scripts/test-tv-scope.sh tv-api-latency-auth` |

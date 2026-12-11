@@ -1,12 +1,13 @@
 import DouTVCore
 import SwiftUI
 
-struct TVSettingsScreen: View {
+struct TVSettingsPage: View {
     @ObservedObject var model: FeedViewModel
     let onShowNavigation: () -> Void
     @FocusState private var focused: SettingsFocus?
     @State private var showKeywordEditor = false
     @State private var confirmClearCache = false
+    @State private var menuGuardUntil: TimeInterval = 0
 
     private enum SettingsFocus: Hashable {
         case quality(FeedVideoQuality)
@@ -25,40 +26,51 @@ struct TVSettingsScreen: View {
     }
 
     var body: some View {
-        TVPageGlassScaffold(
-            accessibilityIdentifier: "doutv.settings.page",
-            style: .plain
+        TVPageScaffold(
+            accessibilityIdentifier: "doutv.settings.page"
         ) {
             ScrollView {
                 VStack(alignment: .leading, spacing: TVDesign.moduleSpacing) {
                     header
-                    qualitySection
-                    playbackPreferencesSection
-                    HStack(alignment: .top, spacing: TVDesign.moduleSpacing) {
-                        recommendationSection
-                            .frame(
-                                maxWidth: .infinity,
-                                alignment: .topLeading
-                            )
-                        dataSection
-                            .frame(
-                                maxWidth: .infinity,
-                                alignment: .topLeading
-                            )
+                    VStack(
+                        alignment: .leading,
+                        spacing: TVDesign.moduleSpacing
+                    ) {
+                        qualitySection
+                        playbackPreferencesSection
+                        HStack(
+                            alignment: .top,
+                            spacing: TVDesign.moduleSpacing
+                        ) {
+                            recommendationSection
+                                .frame(
+                                    maxWidth: .infinity,
+                                    alignment: .topLeading
+                                )
+                            dataSection
+                                .frame(
+                                    maxWidth: .infinity,
+                                    alignment: .topLeading
+                                )
+                        }
                     }
+                    .padding(.horizontal, TVDesign.focusClearance)
                 }
-                .padding(.horizontal, TVDesign.focusClearance)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.hidden)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .defaultFocus($focused, .quality(.auto))
-        .onExitCommand {
-            onShowNavigation()
-        }
-        .fullScreenCover(isPresented: $showKeywordEditor) {
-            TVBlockedKeywordsScreen(model: model)
+        .onExitCommand(perform: handleMenuExit)
+        .fullScreenCover(
+            isPresented: $showKeywordEditor,
+            onDismiss: {
+                menuGuardUntil =
+                    ProcessInfo.processInfo.systemUptime + 0.35
+            }
+        ) {
+            TVBlockedKeywordsDialog(model: model)
         }
         .alert("清除媒体缓存？", isPresented: $confirmClearCache) {
             Button("清除", role: .destructive) {
@@ -71,6 +83,13 @@ struct TVSettingsScreen: View {
         .task {
             model.refreshCacheUsage()
         }
+    }
+
+    private func handleMenuExit() {
+        guard ProcessInfo.processInfo.systemUptime >= menuGuardUntil else {
+            return
+        }
+        onShowNavigation()
     }
 
     private var header: some View {
@@ -401,7 +420,7 @@ struct TVSettingsScreen: View {
         .accessibilityIdentifier(identifier)
     }
 }
-private struct TVBlockedKeywordsScreen: View {
+private struct TVBlockedKeywordsDialog: View {
     @ObservedObject var model: FeedViewModel
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Field?
@@ -414,7 +433,7 @@ private struct TVBlockedKeywordsScreen: View {
     }
 
     var body: some View {
-        TVModalScaffold(width: 920) {
+        TVDialogScaffold(width: 920) {
             ScrollView {
                 VStack(alignment: .leading, spacing: TVDesign.moduleSpacing) {
                     VStack(alignment: .leading, spacing: 8) {

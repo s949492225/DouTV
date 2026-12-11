@@ -1,12 +1,14 @@
 import DouTVCore
 import SwiftUI
 
-struct TVLiveBrowserScreen: View {
+struct TVLiveBrowserPage: View {
     @ObservedObject var model: FeedViewModel
+    @ObservedObject var appRouter: TVAppRootRouter
     let onShowNavigation: () -> Void
     @State private var didLoad = false
     @State private var lastFocused: LiveBrowserFocusTarget?
     @State private var focusTask: Task<Void, Never>?
+    @State private var routeRestoreTask: Task<Void, Never>?
     @State private var focusGeneration = 0
     @FocusState private var focused: LiveBrowserFocusTarget?
     @Namespace private var browserFocusScope
@@ -30,7 +32,7 @@ struct TVLiveBrowserScreen: View {
         .focusScope(browserFocusScope)
         .onChange(of: model.livePlaybackContext) { previous, current in
             guard previous != nil, current == nil else { return }
-            restorePreferredFocus(preferCurrent: true)
+            restorePreferredFocusAfterRoutePop()
         }
         .onExitCommand(perform: onShowNavigation)
     }
@@ -42,9 +44,8 @@ struct TVLiveBrowserScreen: View {
                     .cover
                     .flatMap(URL.init(string:))
             )
-            TVPageGlassScaffold(
-                accessibilityIdentifier: "doutv.live.browser.page.surface",
-                style: .plain
+            TVPageScaffold(
+                accessibilityIdentifier: "doutv.live.browser.page.surface"
             ) {
                 VStack(
                     alignment: .leading,
@@ -114,6 +115,8 @@ struct TVLiveBrowserScreen: View {
         }
         .onDisappear {
             cancelFocusRequest()
+            routeRestoreTask?.cancel()
+            routeRestoreTask = nil
         }
     }
 
@@ -465,7 +468,12 @@ struct TVLiveBrowserScreen: View {
     }
 
     private func reconcileFocus(preferCurrent: Bool = false) {
-        guard model.livePlaybackContext == nil else { return }
+        guard
+            model.livePlaybackContext == nil,
+            !appRouter.hasPageRoutes
+        else {
+            return
+        }
         let followedIDs = model.followedLiveRooms.map(\.id)
         let liveIDs = model.liveRooms.map(\.id)
         let target: LiveBrowserFocusTarget
@@ -490,6 +498,20 @@ struct TVLiveBrowserScreen: View {
         reconcileFocus(preferCurrent: preferCurrent)
     }
 
+    private func restorePreferredFocusAfterRoutePop() {
+        routeRestoreTask?.cancel()
+        routeRestoreTask = Task { @MainActor in
+            for _ in 0..<10 where appRouter.hasPageRoutes {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard !Task.isCancelled, !appRouter.hasPageRoutes else {
+                return
+            }
+            restorePreferredFocus(preferCurrent: true)
+            routeRestoreTask = nil
+        }
+    }
+
     private func requestFocus(
         _ target: LiveBrowserFocusTarget,
         after milliseconds: Int = 60
@@ -506,7 +528,8 @@ struct TVLiveBrowserScreen: View {
             guard
                 !Task.isCancelled,
                 generation == focusGeneration,
-                model.livePlaybackContext == nil
+                model.livePlaybackContext == nil,
+                !appRouter.hasPageRoutes
             else {
                 return
             }
@@ -517,7 +540,8 @@ struct TVLiveBrowserScreen: View {
                 guard
                     !Task.isCancelled,
                     generation == focusGeneration,
-                    model.livePlaybackContext == nil
+                    model.livePlaybackContext == nil,
+                    !appRouter.hasPageRoutes
                 else {
                     return
                 }
@@ -598,7 +622,17 @@ struct TVLiveBrowserScreen: View {
             model.showToast("这个直播间暂时没有可播放线路")
             return
         }
-        model.playLive(room)
+        guard let routeToken = appRouter.pushRootPage(
+            routeID: "route.live.playback.page",
+            focusScopeID: "live.playback.page.focus",
+            initialFocusControlID: "player"
+        ) else {
+            return
+        }
+        guard model.playLive(room, externalRouteToken: routeToken) else {
+            _ = appRouter.popRootPage(matching: routeToken.instanceID)
+            return
+        }
     }
 
     private func accessibilityLabel(_ room: DouyinLiveRoom) -> String {

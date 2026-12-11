@@ -58,6 +58,44 @@ final class RecommendationSeenHistoryTests: XCTestCase {
         XCTAssertTrue(history.contains("d"))
     }
 
+    func testSeenHistoryMigratesLegacyScopeOnce() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let history = RecommendationSeenHistory(directory: directory)
+        history.activate(scope: "legacy-session")
+        history.mark("a")
+        history.mark("b")
+
+        history.activate(
+            scope: "stable-account",
+            migratingScopes: ["legacy-session"]
+        )
+        XCTAssertTrue(history.contains("a"))
+        XCTAssertTrue(history.contains("b"))
+        history.flush()
+
+        history.clear()
+        history.activate(
+            scope: "legacy-session",
+            migratingScopes: ["stable-account"]
+        )
+        history.activate(
+            scope: "stable-account",
+            migratingScopes: ["legacy-session"]
+        )
+        XCTAssertEqual(
+            history.count,
+            0,
+            "An existing destination file must not be repopulated after clear"
+        )
+
+        let reloaded = RecommendationSeenHistory(directory: directory)
+        reloaded.activate(scope: "stable-account")
+        XCTAssertEqual(reloaded.count, 0)
+    }
+
     func testRecommendationEligibilityRemovesSeenAndCurrentIDs() {
         let candidates = [
             item("seen"),

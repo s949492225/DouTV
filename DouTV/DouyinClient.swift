@@ -1346,7 +1346,7 @@ final class DouyinClient: ObservableObject {
         do {
             let data = try await scriptEngine.run(
                 prelude: DouyinScripts.prelude,
-                body: DouyinScripts.relations,
+                body: DouyinScripts.followList,
                 arguments: arguments,
                 requestHandler: { [weak self] request in
                     guard let self else {
@@ -1368,7 +1368,7 @@ final class DouyinClient: ObservableObject {
                     pageURL: pageURL,
                     cookies: sessionCookies,
                     prelude: DouyinScripts.prelude,
-                    body: DouyinScripts.relations,
+                    body: DouyinScripts.followList,
                     arguments: arguments,
                     reuseCurrentPage: true
                 )
@@ -3468,14 +3468,28 @@ final class DouyinCookieStore {
         value("sessionid") != nil || value("sessionid_ss") != nil
     }
 
-    /// A stable, non-reversible cache namespace. Raw session cookies never enter
-    /// cache keys or diagnostics.
+    /// A stable, non-reversible account namespace. Session cookies are
+    /// credentials and can rotate, so they must not define cache ownership.
     var accountCacheScope: String {
+        guard isLoggedIn else { return "guest" }
+        guard let stableID = value("uid_tt") else {
+            return legacyAccountCacheScope
+        }
+        return Self.cacheScopeDigest("uid_tt=\(stableID)")
+    }
+
+    /// Namespace used before account caches moved to stable identity. It is
+    /// retained only to migrate existing recommendation-history files.
+    var legacyAccountCacheScope: String {
         let identity = ["sessionid", "sessionid_ss", "uid_tt"]
             .compactMap { name in value(name).map { "\(name)=\($0)" } }
             .sorted()
             .joined(separator: "|")
         guard !identity.isEmpty else { return "guest" }
+        return Self.cacheScopeDigest(identity)
+    }
+
+    private static func cacheScopeDigest(_ identity: String) -> String {
         let digest = SHA256.hash(data: Data(identity.utf8))
         return digest.prefix(12).map { String(format: "%02x", $0) }.joined()
     }

@@ -2,7 +2,7 @@ import DouTVCore
 import SwiftUI
 import UIKit
 
-struct TVLivePlayerScreen: View {
+struct TVLivePlayerPage: View {
     @ObservedObject var model: FeedViewModel
     @ObservedObject private var playback: PlaybackController
     @ObservedObject private var liveWarm = TVLiveWarmController.shared
@@ -16,8 +16,8 @@ struct TVLivePlayerScreen: View {
     @State private var chatVisible = false
     @State private var qualityPanelVisible = false
     @State private var pendingQualityControlFocus = false
-    @State private var activeModal: LivePlayerModal?
-    @State private var loginModalWasPresented = false
+    @State private var activeDialog: LivePlayerDialog?
+    @State private var loginDialogWasPresented = false
     @State private var focusTask: Task<Void, Never>?
     @State private var focusGeneration = 0
     @State private var menuDismissGuardUntil: TimeInterval = 0
@@ -44,7 +44,7 @@ struct TVLivePlayerScreen: View {
         case footer(String)
     }
 
-    private enum LivePlayerModal: String, Identifiable {
+    private enum LivePlayerDialog: String, Identifiable {
         case chatComposer
         case login
 
@@ -92,7 +92,7 @@ struct TVLivePlayerScreen: View {
                             model: model,
                             room: activeRoom,
                             onClose: closeChatFromMenu,
-                            onCompose: openChatComposer,
+                            onCompose: openChatComposerDialog,
                             onRequireLogin: openLiveLogin
                         )
                         .frame(
@@ -247,29 +247,31 @@ struct TVLivePlayerScreen: View {
         .accessibilityLabel("直播播放页")
         .accessibilityIdentifier("doutv.live.player.page")
         .fullScreenCover(
-            item: $activeModal,
+            item: $activeDialog,
             onDismiss: {
-                guard loginModalWasPresented else { return }
-                loginModalWasPresented = false
+                menuDismissGuardUntil =
+                    ProcessInfo.processInfo.systemUptime + 0.35
+                guard loginDialogWasPresented else { return }
+                loginDialogWasPresented = false
                 Task { await model.reloadAfterLoginIfNeeded() }
             }
         ) { modal in
             switch modal {
             case .chatComposer:
-                TVLiveChatComposer(
+                TVLiveChatComposerDialog(
                     model: model,
                     room: activeRoom,
                     isPresented: Binding(
-                        get: { activeModal == .chatComposer },
+                        get: { activeDialog == .chatComposer },
                         set: { isPresented in
                             if !isPresented {
-                                activeModal = nil
+                                activeDialog = nil
                             }
                         }
                     )
                 )
             case .login:
-                TVLoginView(model: model, login: model.login)
+                TVLoginDialog(model: model, login: model.login)
             }
         }
     }
@@ -1128,13 +1130,13 @@ struct TVLivePlayerScreen: View {
         closeChat()
     }
 
-    private func openChatComposer() {
-        activeModal = .chatComposer
+    private func openChatComposerDialog() {
+        activeDialog = .chatComposer
     }
 
     private func openLiveLogin() {
-        loginModalWasPresented = true
-        activeModal = .login
+        loginDialogWasPresented = true
+        activeDialog = .login
     }
 
     private func handleExit() {
@@ -1593,7 +1595,7 @@ struct TVLiveChatPanel: View {
     }
 }
 
-private struct TVLiveChatComposer: View {
+private struct TVLiveChatComposerDialog: View {
     @ObservedObject var model: FeedViewModel
     @ObservedObject private var emojiStore = TVCommentEmojiStore.shared
     let room: DouyinLiveRoom
@@ -1601,6 +1603,7 @@ private struct TVLiveChatComposer: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var showPhoneContinuation = false
+    @State private var menuGuardUntil: TimeInterval = 0
     @FocusState private var focused: Field?
 
     private enum Field: Hashable {
@@ -1609,7 +1612,7 @@ private struct TVLiveChatComposer: View {
     }
 
     var body: some View {
-        TVModalScaffold(width: 900) {
+        TVDialogScaffold(width: 900) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
@@ -1704,12 +1707,16 @@ private struct TVLiveChatComposer: View {
                 alignment: .topLeading
             )
         }
-        .onExitCommand {
-            dismiss()
-        }
-        .fullScreenCover(isPresented: $showPhoneContinuation) {
+        .onExitCommand(perform: handleMenuExit)
+        .fullScreenCover(
+            isPresented: $showPhoneContinuation,
+            onDismiss: {
+                menuGuardUntil =
+                    ProcessInfo.processInfo.systemUptime + 0.35
+            }
+        ) {
             if let phoneContinuationURL {
-                TVPhoneContinuationSheet(
+                TVPhoneContinuationDialog(
                     title: room.title.isEmpty ? room.owner : room.title,
                     url: phoneContinuationURL,
                     accessibilityPrefix: "doutv.live.chat.phone"
@@ -1723,6 +1730,13 @@ private struct TVLiveChatComposer: View {
         .onChange(of: model.commentEmojis) { _, emojis in
             Task { await emojiStore.load(catalog: emojis) }
         }
+    }
+
+    private func handleMenuExit() {
+        guard ProcessInfo.processInfo.systemUptime >= menuGuardUntil else {
+            return
+        }
+        dismiss()
     }
 
     private var phoneContinuationURL: URL? {

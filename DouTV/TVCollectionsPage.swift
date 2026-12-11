@@ -1,14 +1,21 @@
 import DouTVCore
 import SwiftUI
 
-struct TVCollectionsPanel: View {
+struct TVCollectionsPage: View {
     @ObservedObject var model: FeedViewModel
+    let isCovered: Bool
     let onClose: () -> Void
-    let onPlay: () -> Void
+    let onFocusChanged: (String) -> Void
+    let onPlay: (
+        DouyinCollectionKind,
+        String,
+        [FeedItem],
+        String
+    ) -> Void
 
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: CollectionFocus?
-    @Namespace private var panelFocusScope
+    @Namespace private var pageFocusScope
     @State private var selectedKind = DouyinCollectionKind.mix
     @State private var topics: [DouyinCollectionTopic] = []
     @State private var cursor = "0"
@@ -16,6 +23,8 @@ struct TVCollectionsPanel: View {
     @State private var loading = false
     @State private var errorMessage: String?
     @State private var openingTopicID: String?
+    @State private var lastFocused: CollectionFocus?
+    @State private var focusRestorationTask: Task<Void, Never>?
 
     private enum CollectionFocus: Hashable {
         case tab(DouyinCollectionKind)
@@ -30,45 +39,112 @@ struct TVCollectionsPanel: View {
     ]
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider().overlay(Color.white.opacity(0.12))
-            tabs
-            Divider().overlay(Color.white.opacity(0.1))
-            content
+        GeometryReader { proxy in
+            ZStack {
+                TVAmbientBackdrop(item: model.current)
+
+                VStack(spacing: 0) {
+                    header
+                    Divider().overlay(Color.white.opacity(0.12))
+                    tabs
+                    Divider().overlay(Color.white.opacity(0.1))
+                    content
+                }
+                .frame(
+                    width: max(
+                        0,
+                        proxy.size.width - TVDesign.safeAreaInset * 2
+                    ),
+                    height: max(
+                        0,
+                        proxy.size.height - TVDesign.safeAreaInset * 2
+                    )
+                )
+                .overlay {
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("收藏专题")
+                        .accessibilityIdentifier(
+                            "doutv.collections.page"
+                        )
+                }
+            }
+            .frame(
+                width: proxy.size.width,
+                height: proxy.size.height
+            )
         }
-        .tvFrostedPanel(shape: TVDesign.floatingPageShape)
+        .ignoresSafeArea()
         .focusSection()
-        .focusScope(panelFocusScope)
-        .defaultFocus($focused, .tab(.mix))
+        .focusScope(pageFocusScope)
+        .disabled(isCovered)
+        .accessibilityHidden(isCovered)
+        .defaultFocus(
+            $focused,
+            isCovered ? nil : .tab(selectedKind)
+        )
         .onExitCommand(perform: onClose)
         .onAppear {
+            guard !isCovered else { return }
             focused = .tab(selectedKind)
-            resetFocus(in: panelFocusScope)
+            resetFocus(in: pageFocusScope)
+        }
+        .onChange(of: focused) { _, target in
+            if let target {
+                lastFocused = target
+                onFocusChanged(collectionFocusIdentifier(target))
+            }
+        }
+        .onChange(of: isCovered) { wasCovered, covered in
+            if covered {
+                focusRestorationTask?.cancel()
+                focusRestorationTask = nil
+                focused = nil
+            } else if wasCovered {
+                restoreFocus()
+            }
         }
         .task {
+            guard !isCovered else { return }
             await load(reset: true)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("doutv.collections.panel")
+        .onDisappear {
+            focusRestorationTask?.cancel()
+            focusRestorationTask = nil
+        }
     }
 
     private var header: some View {
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("收藏专题")
-                    .font(.system(size: TVDesign.titleSize, weight: .bold))
-                Text("音乐、合集与短剧")
-                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
-                    .foregroundStyle(TVDesign.secondaryText)
-            }
+        HStack(spacing: TVDesign.passiveMenuTitleSpacing) {
+            Image(systemName: "chevron.backward")
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 60, height: 60)
+                .background {
+                    TVAdaptiveGlassFill(shape: Circle())
+                }
+                .overlay {
+                    Circle().stroke(
+                        Color.white.opacity(TVDesign.glassBorderOpacity),
+                        lineWidth: 1
+                    )
+                }
+                .allowsHitTesting(false)
+                .accessibilityLabel("返回我的，使用菜单键")
+                .accessibilityIdentifier("doutv.collections.back")
+            Text("收藏专题")
+                .font(
+                    .system(
+                        size: TVDesign.pageMenuTitleSize,
+                        weight: .bold
+                    )
+                )
             Spacer()
         }
-        .padding(
-            .horizontal,
-            TVDesign.panelHeaderInset + TVDesign.focusClearance
-        )
-        .padding(.top, TVDesign.panelTopInset)
+        .frame(height: TVDesign.passiveMenuIndicatorSize)
+        .padding(.trailing, TVDesign.pageContentInset)
         .padding(.bottom, TVDesign.panelSectionSpacing)
     }
 
@@ -258,6 +334,7 @@ struct TVCollectionsPanel: View {
                 requestedKind,
                 cursor: requestedCursor
             )
+            guard !Task.isCancelled else { return }
             guard requestedKind == selectedKind else { return }
             var seen = Set(topics.map(\.id))
             topics.append(contentsOf: page.items.filter { seen.insert($0.id).inserted })
@@ -292,10 +369,52 @@ struct TVCollectionsPanel: View {
                     "这个收藏\(selectedKind.title)暂时没有可播放作品"
                 )
             }
-            model.playCollectionVideos(page.items, startID: first.id)
-            onPlay()
+            onPlay(selectedKind, topic.id, page.items, first.id)
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func restoreFocus() {
+        focusRestorationTask?.cancel()
+        focusRestorationTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, !isCovered else { return }
+            if let lastFocused, isAvailable(lastFocused) {
+                focused = lastFocused
+            } else if let first = topics.first {
+                focused = .topic(first.id)
+            } else if loading {
+                focused = .tab(selectedKind)
+            } else {
+                focused = .retry
+            }
+            resetFocus(in: pageFocusScope)
+            focusRestorationTask = nil
+        }
+    }
+
+    private func isAvailable(_ target: CollectionFocus) -> Bool {
+        switch target {
+        case .tab(let kind):
+            kind == selectedKind
+        case .topic(let id):
+            topics.contains { $0.id == id }
+        case .retry:
+            topics.isEmpty && !loading
+        }
+    }
+
+    private func collectionFocusIdentifier(
+        _ target: CollectionFocus
+    ) -> String {
+        switch target {
+        case .tab(let kind):
+            "tab.\(kind.rawValue)"
+        case .topic(let id):
+            "topic.\(id)"
+        case .retry:
+            "retry"
         }
     }
 
@@ -306,13 +425,13 @@ struct TVCollectionsPanel: View {
         } else {
             focused = .retry
         }
-        resetFocus(in: panelFocusScope)
+        resetFocus(in: pageFocusScope)
     }
 
     private func focusRetry() async {
         try? await Task.sleep(for: .milliseconds(120))
         focused = .retry
-        resetFocus(in: panelFocusScope)
+        resetFocus(in: pageFocusScope)
     }
 
     private func topicAccessibilityLabel(_ topic: DouyinCollectionTopic) -> String {
