@@ -28,6 +28,7 @@ final class TVFeedUIState: ObservableObject {
 enum TVFeedPresentationMode {
     case feed
     case authorPlayback
+    case libraryPlayback
 }
 
 struct TVFeedScreen: View {
@@ -84,6 +85,7 @@ struct TVFeedScreen: View {
     @State private var authorSwipeItemID: String?
     @State private var leftSwipeAbsorbUntil: TimeInterval = 0
     @FocusState private var playbackRecoveryFocused: PlaybackRecoveryFocus?
+    @FocusState private var feedErrorFocused: Bool
     private let trailingPanelWidth = TVDesign.trailingPanelWidth
     private let focusRouter = FocusRouter()
 
@@ -248,7 +250,18 @@ struct TVFeedScreen: View {
                     .zIndex(2)
             } else if presentationMode == .authorPlayback,
                       model.authorPlaybackLoadingMore {
-                authorPaginationBadge
+                paginationBadge(
+                    text: "正在加载该作者作品",
+                    identifier: "doutv.author.player.loading-more"
+                )
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(2)
+            } else if presentationMode == .libraryPlayback,
+                      model.libraryPlaybackLoadingMore {
+                paginationBadge(
+                    text: "正在加载内容库作品",
+                    identifier: "doutv.library.player.loading-more"
+                )
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(2)
             }
@@ -269,7 +282,7 @@ struct TVFeedScreen: View {
                 }
 
                 playbackFocusSurface
-            } else if presentationMode == .authorPlayback {
+            } else if presentationMode != .feed {
                 Button(action: {}) {
                     Color.clear
                         .contentShape(Rectangle())
@@ -282,9 +295,21 @@ struct TVFeedScreen: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
-                .accessibilityLabel("作者作品播放加载状态")
-                .accessibilityHint("使用菜单键返回关系列表")
-                .accessibilityIdentifier("doutv.author.player.loading")
+                .accessibilityLabel(
+                    presentationMode == .libraryPlayback
+                        ? "内容库播放加载状态"
+                        : "作者作品播放加载状态"
+                )
+                .accessibilityHint(
+                    presentationMode == .libraryPlayback
+                        ? "使用菜单键返回我的"
+                        : "使用菜单键返回关系列表"
+                )
+                .accessibilityIdentifier(
+                    presentationMode == .libraryPlayback
+                        ? "doutv.library.player.loading"
+                        : "doutv.author.player.loading"
+                )
             }
         }
     }
@@ -325,13 +350,13 @@ struct TVFeedScreen: View {
     private var playbackLeadingIndicatorLayer: some View {
         HStack {
             Image(
-                systemName: presentationMode == .authorPlayback
+                systemName: presentationMode != .feed
                     ? "chevron.backward"
                     : "line.3.horizontal"
             )
             .font(
                 .system(
-                    size: presentationMode == .authorPlayback
+                    size: presentationMode != .feed
                         ? 26
                         : TVDesign.bodySize,
                     weight: .semibold
@@ -348,24 +373,32 @@ struct TVFeedScreen: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
-                presentationMode == .authorPlayback
-                    ? "返回作者详情"
-                    : "导航菜单"
+                presentationMode == .libraryPlayback
+                    ? "返回我的"
+                    : (presentationMode == .authorPlayback
+                        ? "返回作者详情"
+                        : "导航菜单")
             )
             .accessibilityValue(
-                presentationMode == .authorPlayback
-                    ? "独立作者作品播放页"
-                    : "使用遥控器菜单键打开"
+                presentationMode == .libraryPlayback
+                    ? "内容库独立播放页"
+                    : (presentationMode == .authorPlayback
+                        ? "独立作者作品播放页"
+                        : "使用遥控器菜单键打开")
             )
             .accessibilityHint(
-                presentationMode == .authorPlayback
+                presentationMode == .libraryPlayback
                     ? "使用菜单键关闭当前播放页"
-                    : "使用菜单键打开或关闭导航"
+                    : (presentationMode == .authorPlayback
+                        ? "使用菜单键关闭当前播放页"
+                        : "使用菜单键打开或关闭导航")
             )
             .accessibilityIdentifier(
-                presentationMode == .authorPlayback
-                    ? "doutv.author.player.back"
-                    : "doutv.navigation.indicator"
+                presentationMode == .libraryPlayback
+                    ? "doutv.library.player.back"
+                    : (presentationMode == .authorPlayback
+                        ? "doutv.author.player.back"
+                        : "doutv.navigation.indicator")
             )
             Spacer(minLength: 0)
         }
@@ -496,8 +529,6 @@ struct TVFeedScreen: View {
                     item: item,
                     onClose: closeAuthorPanel,
                     cache: cache,
-                    focusesCurrentWorkOnOpen: presentationMode
-                        == .authorPlayback,
                     activationToken: authorPanelActivation,
                     isPresented: authorPanelInputActive,
                     routeIsActiveOverride: routeIsActiveOverride,
@@ -1247,6 +1278,10 @@ struct TVFeedScreen: View {
                             : (model.isPlaying ? "pause.fill" : "play.fill"))
                     )
                     .font(.system(size: 23, weight: .semibold))
+                    .frame(
+                        width: TVProgressChromeMetrics.statusIconWidth,
+                        alignment: .center
+                    )
                     Text(statusText)
                         .font(
                             .system(
@@ -1254,16 +1289,33 @@ struct TVFeedScreen: View {
                                 weight: .semibold
                             )
                         )
+                        .lineLimit(1)
+                        .frame(
+                            width: TVProgressChromeMetrics.statusTextWidth,
+                            alignment: .leading
+                        )
                         .accessibilityIdentifier("doutv.progress.status")
                     Text(FeedFormatting.duration(displayedTime))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .frame(
+                            width: TVProgressChromeMetrics.timeWidth,
+                            alignment: .leading
+                        )
                         .accessibilityIdentifier("doutv.progress.current-time")
                     Spacer()
                     Text(FeedFormatting.duration(total))
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .frame(
+                            width: TVProgressChromeMetrics.timeWidth,
+                            alignment: .trailing
+                        )
                 }
                 .font(.system(size: TVDesign.secondarySize, weight: .medium))
                 .foregroundStyle(TVDesign.secondaryText)
                 .monospacedDigit()
+                .frame(height: TVProgressChromeMetrics.statusRowHeight)
                 .padding(
                     .horizontal,
                     TVProgressChromeMetrics.statusHorizontalInset
@@ -1381,11 +1433,21 @@ struct TVFeedScreen: View {
                     Task { await model.retry() }
                 }
                 .buttonStyle(TVFocusableCapsuleStyle())
+                .focused($feedErrorFocused)
                 .accessibilityIdentifier("doutv.retry")
             }
         }
         .padding(58)
         .tvFrostedPanel(shape: TVDesign.floatingPageShape, elevated: true)
+        .onAppear {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !sidePanelVisible, !navigationVisible else {
+                    return
+                }
+                feedErrorFocused = true
+            }
+        }
     }
 
     private func channelMessageView(_ message: String) -> some View {
@@ -1532,12 +1594,15 @@ struct TVFeedScreen: View {
         .accessibilityIdentifier("doutv.refresh.status")
     }
 
-    private var authorPaginationBadge: some View {
+    private func paginationBadge(
+        text: String,
+        identifier: String
+    ) -> some View {
         VStack {
             HStack(spacing: 12) {
                 ProgressView()
                     .controlSize(.small)
-                Text("正在加载该作者作品")
+                Text(text)
             }
             .font(.system(size: TVDesign.secondarySize, weight: .semibold))
             .padding(.horizontal, 22)
@@ -1551,8 +1616,8 @@ struct TVFeedScreen: View {
         }
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("正在加载该作者作品")
-        .accessibilityIdentifier("doutv.author.player.loading-more")
+        .accessibilityLabel(text)
+        .accessibilityIdentifier(identifier)
     }
 
     @ViewBuilder
@@ -1619,6 +1684,9 @@ struct TVFeedScreen: View {
         if presentationMode == .authorPlayback {
             return "上下只切换该作者的作品，左键打开作者页，右键进入右侧操作按钮；按选择键打开进度条。进度条左右立即定位、长按连续加速，上下键保持在进度条。菜单键先返回视频，再次按下返回作者详情"
         }
+        if presentationMode == .libraryPlayback {
+            return "上下只切换当前内容库分类中的作品，左键打开作者页，右键进入右侧操作按钮；按选择键打开进度条。菜单键先返回视频，再次按下返回我的"
+        }
         return "上下切换视频，左键或向左滑动打开作者页，右键进入右侧操作按钮；按选择键打开进度条。进度条左右立即定位、长按连续加速，上下键保持在进度条。点按播放暂停键切换播放，快速双击刷新当前视频流，菜单键先返回视频"
     }
 
@@ -1681,31 +1749,55 @@ struct TVFeedScreen: View {
                 return false
             }
             return model.isFocusRouteInstanceActive(token.instanceID)
+        case .libraryPlayback:
+            guard let token = model.libraryPlaybackContext?.routeToken else {
+                return false
+            }
+            return model.isFocusRouteInstanceActive(token.instanceID)
         case .feed:
             return model.activeRouteID?.hasPrefix("route.root.") == true
         }
     }
 
     private func updateActiveRouteFocus(_ target: TVFocusTarget) {
-        guard
-            presentationMode == .authorPlayback,
-            let contextToken = model.authorPlaybackContext?.routeToken,
-            routeIsActiveOverride == nil
-        else {
+        guard routeIsActiveOverride == nil else {
             onRouteFocusChanged?(target)
             return
         }
-        guard let token = model.activeRouteToken(
-            for: contextToken.instanceID
-        ) else {
-            return
+        switch presentationMode {
+        case .authorPlayback:
+            guard let contextToken =
+                    model.authorPlaybackContext?.routeToken,
+                  let token = model.activeRouteToken(
+                    for: contextToken.instanceID
+                  )
+            else {
+                return
+            }
+            model.updateActiveRouteFocus(
+                for: token,
+                controlID: target == .playback
+                    ? "video"
+                    : String(describing: target)
+            )
+        case .libraryPlayback:
+            guard let contextToken =
+                    model.libraryPlaybackContext?.routeToken,
+                  let token = model.activeRouteToken(
+                    for: contextToken.instanceID
+                  )
+            else {
+                return
+            }
+            model.updateActiveRouteFocus(
+                for: token,
+                controlID: target == .playback
+                    ? "video"
+                    : String(describing: target)
+            )
+        case .feed:
+            onRouteFocusChanged?(target)
         }
-        model.updateActiveRouteFocus(
-            for: token,
-            controlID: target == .playback
-                ? "video"
-                : String(describing: target)
-        )
     }
 
     private func scheduleBufferingIndicator(_ buffering: Bool) {
@@ -2178,7 +2270,8 @@ struct TVFeedScreen: View {
             returnToVideo(showHint: true)
             return
         }
-        if presentationMode == .authorPlayback {
+        if presentationMode == .authorPlayback
+            || presentationMode == .libraryPlayback {
             onExitRoot?()
             return
         }
@@ -2219,10 +2312,11 @@ struct TVFeedScreen: View {
 
     private func prepareAuthorPanel(_ item: FeedItem) {
         prefetchAuthorPanelData(for: item)
-        if uiState.authorPanelCache?.matches(item) != true {
-            let seed = presentationMode == .authorPlayback
-                ? model.authorPlaybackPanelSeed
-                : nil
+        if uiState.authorPanelCache?.matches(
+            item,
+            accountScope: model.currentAccountCacheScope
+        ) != true {
+            let seed = model.authorPanelSeed(for: item)
             uiState.authorPanelCache = TVAuthorPanelCache(
                 item: item,
                 initialWorks: seed?.items ?? [],
@@ -2230,8 +2324,21 @@ struct TVFeedScreen: View {
                 initialHasMore: seed?.hasMore ?? false,
                 profile: item.author.hasExtendedProfile
                     ? item.author.profile()
-                    : nil
+                    : nil,
+                accountScope: model.currentAccountCacheScope,
+                initialWorksComplete: presentationMode == .authorPlayback
             )
+        } else if let cache = uiState.authorPanelCache,
+                  let seed = model.authorPanelSeed(for: item) {
+            cache.pager.merge(seed.items)
+            if presentationMode == .authorPlayback {
+                cache.pager.merge(
+                    [],
+                    cursor: seed.cursor,
+                    hasMore: seed.hasMore
+                )
+            }
+            cache.notifyChanged()
         }
         authorPanelItem = item
         authorPanelActivation &+= 1
@@ -2240,14 +2347,26 @@ struct TVFeedScreen: View {
     private func prefetchAuthorPanelData(for item: FeedItem) {
         let cache: TVAuthorPanelCache
         if let existing = uiState.authorPanelCache,
-           existing.matches(item) {
+           existing.matches(
+               item,
+               accountScope: model.currentAccountCacheScope
+           ) {
             cache = existing
+            if let seed = model.authorPanelSeed(for: item) {
+                cache.pager.merge(seed.items)
+                if presentationMode == .authorPlayback {
+                    cache.pager.merge(
+                        [],
+                        cursor: seed.cursor,
+                        hasMore: seed.hasMore
+                    )
+                }
+                cache.notifyChanged()
+            }
         } else {
             uiState.authorPanelCache?.worksPrefetchTask?.cancel()
             uiState.authorPanelCache?.profilePrefetchTask?.cancel()
-            let seed = presentationMode == .authorPlayback
-                ? model.authorPlaybackPanelSeed
-                : nil
+            let seed = model.authorPanelSeed(for: item)
             cache = TVAuthorPanelCache(
                 item: item,
                 initialWorks: seed?.items ?? [],
@@ -2255,7 +2374,9 @@ struct TVFeedScreen: View {
                 initialHasMore: seed?.hasMore ?? false,
                 profile: item.author.hasExtendedProfile
                     ? item.author.profile()
-                    : nil
+                    : nil,
+                accountScope: model.currentAccountCacheScope,
+                initialWorksComplete: presentationMode == .authorPlayback
             )
             uiState.authorPanelCache = cache
         }
@@ -2274,9 +2395,21 @@ struct TVFeedScreen: View {
                     cache.worksPrefetchTask = nil
                     return
                 }
-                cache.pager.accept(page)
-                cache.worksLoaded = true
+                cache.pager.accept(
+                    FeedPage(
+                        status: page.status,
+                        items: page.items.filter {
+                            item.author.matchesAuthor(of: $0)
+                        },
+                        hasMore: page.hasMore,
+                        message: page.message,
+                        cursor: page.cursor
+                    )
+                )
+                cache.worksLoaded =
+                    !cache.pager.items.isEmpty || !cache.pager.hasMore
                 cache.worksPrefetchTask = nil
+                cache.notifyChanged()
             }
         }
 
@@ -2293,6 +2426,7 @@ struct TVFeedScreen: View {
                     cache.profileLoaded = true
                 }
                 cache.profilePrefetchTask = nil
+                cache.notifyChanged()
             }
         }
     }
@@ -2716,6 +2850,10 @@ private enum TVProgressChromeMetrics {
     static let thumbSize: CGFloat = 14
     static let statusSpacing: CGFloat = 14
     static let bottomPadding: CGFloat = 60
+    static let statusRowHeight: CGFloat = 28
+    static let statusIconWidth: CGFloat = 28
+    static let statusTextWidth: CGFloat = 86
+    static let timeWidth: CGFloat = 92
 }
 
 private enum TVProgressChromeStyle {

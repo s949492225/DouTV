@@ -51,6 +51,7 @@ enum TVRootSection: Hashable {
 struct TVRootView: View {
     @ObservedObject var model: FeedViewModel
     let focusResetToken: Int
+    let isCovered: Bool
     @StateObject private var feedUIState = TVFeedUIState()
     @Environment(\.resetFocus) private var resetFocus
     @Namespace private var rootFocusScope
@@ -75,9 +76,14 @@ struct TVRootView: View {
         TVNavigationItem(section: .messages, title: "消息", symbol: "bell.fill")
     ]
 
-    init(model: FeedViewModel, focusResetToken: Int = 0) {
+    init(
+        model: FeedViewModel,
+        focusResetToken: Int = 0,
+        isCovered: Bool = false
+    ) {
         self.model = model
         self.focusResetToken = focusResetToken
+        self.isCovered = isCovered
         let environment = ProcessInfo.processInfo.environment
         _selection = State(
             initialValue: TVRootSection(
@@ -91,16 +97,19 @@ struct TVRootView: View {
             rootContent
                 .ignoresSafeArea(.container, edges: .horizontal)
                 .disabled(
-                    navigationVisible
+                    navigationVisible || isCovered
                 )
                 .allowsHitTesting(
-                    !navigationVisible
+                    !navigationVisible && !isCovered
                 )
                 .accessibilityHidden(
-                    navigationVisible
+                    navigationVisible || isCovered
+                )
+                .accessibilityElement(
+                    children: isCovered ? .ignore : .contain
                 )
 
-            if navigationVisible {
+            if navigationVisible, !isCovered {
                 navigationOverlay
                     .zIndex(20)
             }
@@ -453,7 +462,13 @@ struct TVRootView: View {
     }
 
     private func showNavigation() {
-        guard !navigationVisible, !suppressNavigationReopen else { return }
+        guard
+            !isCovered,
+            !navigationVisible,
+            !suppressNavigationReopen
+        else {
+            return
+        }
         // The sidebar is a higher presentation layer. Playback chrome must
         // disappear before focus moves instead of remaining behind the panel.
         model.dismissControls()

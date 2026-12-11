@@ -164,13 +164,27 @@ struct TVRelationsPanel: View {
 
     private var header: some View {
         HStack(spacing: 16) {
+            Image(systemName: "chevron.backward")
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 60, height: 60)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay {
+                    Circle().stroke(
+                        Color.white.opacity(TVDesign.glassBorderOpacity),
+                        lineWidth: 1
+                    )
+                }
+                .allowsHitTesting(false)
+                .accessibilityLabel("返回我的，使用菜单键")
+                .accessibilityIdentifier("doutv.relations.back")
             Text(headerTitle)
                 .font(.system(size: TVDesign.titleSize, weight: .bold))
                 .accessibilityIdentifier("doutv.relations.title")
             Spacer()
         }
-        .padding(.horizontal, TVDesign.panelHeaderInset)
-        .padding(.top, TVDesign.panelTopInset)
+        .padding(.horizontal, TVDesign.pageContentInset)
+        .padding(.top, TVDesign.pageContentInset)
         .padding(.bottom, TVDesign.panelSectionSpacing)
     }
 
@@ -293,8 +307,8 @@ struct TVRelationsPanel: View {
                             .padding(.vertical, 18)
                     }
                 }
-                .padding(.horizontal, TVDesign.panelContentInset)
-                .padding(.vertical, TVDesign.panelSectionSpacing)
+                .padding(.horizontal, TVDesign.pageContentInset)
+                .padding(.vertical, TVDesign.pageContentInset)
             }
             .scrollIndicators(.hidden)
             .focusSection()

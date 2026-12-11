@@ -17,6 +17,31 @@ final class FeedSequencerTests: XCTestCase {
         XCTAssertEqual(sequence.currentID, "a")
     }
 
+    func testPlayableRequiresHTTPMediaURL() {
+        let author = FeedAuthor(name: "author")
+        let local = FeedItem(
+            id: "local",
+            desc: "",
+            width: 1,
+            height: 1,
+            duration: 1,
+            play: "file:///tmp/video.mp4",
+            author: author
+        )
+        let remote = FeedItem(
+            id: "remote",
+            desc: "",
+            width: 1,
+            height: 1,
+            duration: 1,
+            play: "https://cdn.example/video.mp4",
+            author: author
+        )
+
+        XCTAssertFalse(local.isPlayable)
+        XCTAssertTrue(remote.isPlayable)
+    }
+
     func testAppendPreservesCurrentAndDeduplicates() {
         var sequence = FeedSequencer(items: [item("a"), item("b")])
         let refreshedB = FeedItem(
@@ -117,6 +142,45 @@ final class FeedSequencerTests: XCTestCase {
         XCTAssertEqual(
             item.playbackURL(maxResolution: 360)?.lastPathComponent,
             "default.mp4"
+        )
+    }
+
+    func testPlayablePageFillContinuesUntilMediaOrBudget() {
+        XCTAssertTrue(
+            PlayablePageFillPolicy.shouldContinue(
+                pagesFetched: 1,
+                freshPlayableCount: 0,
+                pageHasMore: true,
+                requestedCursor: "0",
+                nextCursor: "10"
+            )
+        )
+        XCTAssertFalse(
+            PlayablePageFillPolicy.shouldContinue(
+                pagesFetched: 2,
+                freshPlayableCount: 1,
+                pageHasMore: true,
+                requestedCursor: "10",
+                nextCursor: "20"
+            )
+        )
+        XCTAssertFalse(
+            PlayablePageFillPolicy.shouldContinue(
+                pagesFetched: 2,
+                freshPlayableCount: 0,
+                pageHasMore: true,
+                requestedCursor: "10",
+                nextCursor: "10"
+            )
+        )
+        XCTAssertTrue(
+            PlayablePageFillPolicy.reachedBudgetWithoutPlayableContent(
+                pagesFetched: PlayablePageFillPolicy.maximumPagesPerFill,
+                freshPlayableCount: 0,
+                pageHasMore: true,
+                requestedCursor: "70",
+                nextCursor: "80"
+            )
         )
     }
 

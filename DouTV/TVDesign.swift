@@ -54,8 +54,8 @@ enum TVDesign {
     static let noticesPageHeight: CGFloat = 680
     static let collectionsPageWidth: CGFloat = 1_120
     static let collectionsPageHeight: CGFloat = 720
-    static let relationsPageWidth: CGFloat = 1_000
-    static let relationsPageHeight: CGFloat = 760
+    static let relationsPageWidth: CGFloat = 1_800
+    static let relationsPageHeight: CGFloat = 960
     static let sidePanelWidth = trailingPanelWidth
     static let liveChatPanelWidth = trailingPanelWidth
     static let sidebarWidth: CGFloat = 320

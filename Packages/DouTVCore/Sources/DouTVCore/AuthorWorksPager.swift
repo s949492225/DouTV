@@ -5,10 +5,13 @@ public struct AuthorWorksPager: Equatable, Sendable {
     public private(set) var cursor: String
     public private(set) var hasMore: Bool
 
-    public init() {
+    public init(
+        cursor: String = "0",
+        hasMore: Bool = true
+    ) {
         items = []
-        cursor = "0"
-        hasMore = true
+        self.cursor = cursor
+        self.hasMore = hasMore
     }
 
     public mutating func reset() {
@@ -30,7 +33,6 @@ public struct AuthorWorksPager: Equatable, Sendable {
         let nextCursor = page.cursor ?? requestedCursor
         cursor = nextCursor
         hasMore = page.hasMore
-            && !fresh.isEmpty
             && nextCursor != requestedCursor
         return fresh.count
     }
