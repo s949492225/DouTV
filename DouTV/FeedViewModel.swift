@@ -43,6 +43,11 @@ struct CachedLibraryRecord: Codable, Equatable {
     let cachedAt: Date
 }
 
+enum FeedViewModelLifecycle {
+    case root
+    case detachedAuthorPlayback
+}
+
 @MainActor
 final class FeedViewModel: ObservableObject {
     @Published private(set) var sequence = FeedSequencer()
@@ -117,6 +122,9 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var authorPlaybackQueueInstanceID: UUID?
     @Published private(set) var authorPlaybackInitialLoading = false
     @Published private(set) var authorPlaybackLoadingMore = false
+    @Published private(set) var detachedAuthorPlaybackSession:
+        FeedViewModel?
+    @Published private(set) var detachedAuthorPlaybackPresentationID: UUID?
     @Published private(set) var libraryPlaybackContext: LibraryPlaybackContext?
     @Published private(set) var libraryPlaybackLoadingMore = false
     @Published private(set) var livePlaybackContext: LivePlaybackContext?
@@ -146,6 +154,7 @@ final class FeedViewModel: ObservableObject {
     let authorPlaybackUIState = TVFeedUIState()
 
     private let usesFixture: Bool
+    private let lifecycle: FeedViewModelLifecycle
     private let recommendationSeenHistory: RecommendationSeenHistory
     private let startupCache: FeedStartupCache
     private let progressAutoHideDelay: Duration
@@ -233,12 +242,16 @@ final class FeedViewModel: ObservableObject {
         usesFixture: Bool? = nil,
         recommendationSeenHistory: RecommendationSeenHistory? = nil,
         startupCache: FeedStartupCache? = nil,
-        progressAutoHideDelay: Duration = .seconds(5)
+        progressAutoHideDelay: Duration = .seconds(5),
+        sharedClient: DouyinClient? = nil,
+        sharedLogin: DouyinLoginCoordinator? = nil,
+        lifecycle: FeedViewModelLifecycle = .root
     ) {
         let environment = ProcessInfo.processInfo.environment
         let resolvedUsesFixture = usesFixture
             ?? (environment["DOUTV_UI_FIXTURE"] == "1")
         self.usesFixture = resolvedUsesFixture
+        self.lifecycle = lifecycle
         self.recommendationSeenHistory =
             recommendationSeenHistory ?? RecommendationSeenHistory()
         self.startupCache = startupCache ?? FeedStartupCache()
@@ -248,8 +261,8 @@ final class FeedViewModel: ObservableObject {
         .flatMap(Int.init)
         .map(Duration.milliseconds)
         ?? progressAutoHideDelay
-        let client = DouyinClient()
-        if self.usesFixture {
+        let client = sharedClient ?? DouyinClient()
+        if sharedClient == nil, self.usesFixture {
             client.sessionCookies.clear()
             if environment["DOUTV_UI_AUTHENTICATED"] == "1" {
                 client.sessionCookies.set("sessionid", "doutv-ui-fixture")
@@ -261,7 +274,7 @@ final class FeedViewModel: ObservableObject {
         self.cacheScope = client.sessionCookies.accountCacheScope
         self.recommendationSeenHistory.activate(scope: self.cacheScope)
         self.playback = PlaybackController()
-        self.login = DouyinLoginCoordinator(
+        self.login = sharedLogin ?? DouyinLoginCoordinator(
             client: client,
             usesFixture: resolvedUsesFixture
         )
@@ -340,31 +353,36 @@ final class FeedViewModel: ObservableObject {
                 guard let self else { return }
                 let nextScope = self.client.sessionCookies.accountCacheScope
                 if nextScope != self.cacheScope {
-                    self.clearProfileLibraryState(removeCache: false)
-                    self.followedLiveRooms = []
-                    self.followedLiveLoaded = false
-                    self.followRecoveryItems = []
-                    self.followRecoveryCurrentID = nil
-                    self.followRecoveryScope = ""
-                    self.removeAccountProfileCache(scope: self.cacheScope)
+                    let previousScope = self.cacheScope
                     self.cacheScope = nextScope
                     self.recommendationSeenHistory.activate(
                         scope: nextScope
                     )
+                    if self.lifecycle == .root {
+                        self.clearProfileLibraryState(removeCache: false)
+                        self.followedLiveRooms = []
+                        self.followedLiveLoaded = false
+                        self.followRecoveryItems = []
+                        self.followRecoveryCurrentID = nil
+                        self.followRecoveryScope = ""
+                        self.removeAccountProfileCache(
+                            scope: previousScope
+                        )
+                    }
                 }
                 self.isLoggedIn = value
-                if value {
+                if self.lifecycle == .root, value {
                     self.scheduleMessagePrewarm(
                         delay: .milliseconds(600)
                     )
                 }
-                if value {
+                if self.lifecycle == .root, value {
                     self.restoreLibraryCache()
                     self.restoreAccountProfileCache()
                     Task { [weak self] in
                         await self?.loadAccountProfile()
                     }
-                } else {
+                } else if !value {
                     self.clearProfileLibraryState()
                     self.accountProfile = nil
                 }
@@ -379,11 +397,11 @@ final class FeedViewModel: ObservableObject {
                 self.advance(.next)
             }
         }
-        if isLoggedIn {
+        if lifecycle == .root, isLoggedIn {
             restoreLibraryCache()
             restoreAccountProfileCache()
         }
-        if !resolvedUsesFixture {
+        if lifecycle == .root, !resolvedUsesFixture {
             sessionWarmupTask = Task { [weak client] in
                 guard let client else { return }
                 try? await client.prepare()
@@ -1182,6 +1200,11 @@ final class FeedViewModel: ObservableObject {
         cursor: FeedRelationCursor = FeedRelationCursor()
     ) async throws -> FeedRelationPage {
         if usesFixture {
+            if let rawDelay = ProcessInfo.processInfo.environment[
+                "DOUTV_UI_RELATION_DELAY_MS"
+            ], let delay = Int(rawDelay), delay > 0 {
+                try? await Task.sleep(for: .milliseconds(delay))
+            }
             let users: [FeedRelationUser] = ProcessInfo.processInfo
                 .environment["DOUTV_UI_EMPTY_RELATIONS"] == "1"
                 ? []
@@ -1533,6 +1556,129 @@ final class FeedViewModel: ObservableObject {
         authorPlaybackInitialLoading = false
         authorPlaybackUIState.showAuthor = launch.opensAuthorPanel
         authorPlaybackUIState.authorPanelItem = launch.sourceItem
+    }
+
+    @discardableResult
+    func presentDetachedAuthorPlayback(
+        works: [FeedItem],
+        startID: String,
+        authorName: String,
+        sourceItem: FeedItem,
+        profile: FeedUserProfile?,
+        cursor: String,
+        hasMore: Bool
+    ) -> Bool {
+        guard detachedAuthorPlaybackSession == nil else { return false }
+        let session = FeedViewModel(
+            usesFixture: usesFixture,
+            sharedClient: client,
+            sharedLogin: login,
+            lifecycle: .detachedAuthorPlayback
+        )
+        beginCover()
+        guard session.seedDetachedAuthorPlayback(
+            works: works,
+            startID: startID,
+            authorName: authorName,
+            sourceItem: sourceItem,
+            profile: profile,
+            cursor: cursor,
+            hasMore: hasMore,
+            selectedChannel: selectedChannel,
+            accountProfile: accountProfile
+        ) else {
+            endCover()
+            return false
+        }
+        detachedAuthorPlaybackPresentationID =
+            session.authorPlaybackQueueInstanceID
+        detachedAuthorPlaybackSession = session
+        return true
+    }
+
+    func endDetachedAuthorPlayback() {
+        guard let session = detachedAuthorPlaybackSession else { return }
+        session.pauseForInactivity()
+        detachedAuthorPlaybackSession = nil
+        detachedAuthorPlaybackPresentationID = nil
+        endCover()
+    }
+
+    private func seedDetachedAuthorPlayback(
+        works: [FeedItem],
+        startID: String,
+        authorName: String,
+        sourceItem: FeedItem,
+        profile: FeedUserProfile?,
+        cursor: String,
+        hasMore: Bool,
+        selectedChannel: FeedChannel,
+        accountProfile: FeedUserProfile?
+    ) -> Bool {
+        let scopedWorks = works.filter {
+            Self.item($0, belongsTo: sourceItem.author)
+        }
+        let next = FeedSequencer(
+            items: scopedWorks,
+            currentID: startID
+        )
+        guard let first = next.current else { return false }
+
+        self.selectedChannel = selectedChannel
+        self.accountProfile = accountProfile
+        sequence = next
+        initialLoadFinished = true
+        authorPlaybackSourceItem = sourceItem
+        authorPlaybackCursor = cursor
+        authorPlaybackHasMore = hasMore
+        authorPlaybackPendingAdvance = false
+        authorPlaybackLoadingMore = false
+        authorPlaybackInitialLoading = false
+        authorPlaybackQueueInstanceID = UUID()
+        liked = Set(
+            scopedWorks.filter { ($0.userDigged ?? 0) == 1 }.map(\.id)
+        )
+        collected = Set(
+            scopedWorks.filter { ($0.isCollect ?? 0) == 1 }.map(\.id)
+        )
+
+        let routeToken = pushFocusRoute(
+            routeID: "route.author.playback",
+            focusScopeID: "author.playback.focus",
+            initialFocusControlID: "video"
+        )
+        authorPlaybackContext = AuthorPlaybackContext(
+            authorName: authorName,
+            originItemID: startID,
+            isAuthorScoped: true,
+            launchContext: nil,
+            routeToken: routeToken,
+            ownsModelRoute: true
+        )
+
+        authorPlaybackUIState.reset()
+        let cache = TVAuthorPanelCache(
+            item: sourceItem,
+            initialWorks: scopedWorks,
+            initialCursor: cursor,
+            initialHasMore: hasMore,
+            profile: profile ?? sourceItem.author.profile(),
+            accountScope: cacheScope,
+            initialWorksComplete: true
+        )
+        cache.profileLoaded = profile != nil
+            || sourceItem.author.hasExtendedProfile
+        cache.worksLoaded = true
+        authorPlaybackUIState.authorPanelItem = first
+        authorPlaybackUIState.authorPanelCache = cache
+        authorPlaybackUIState.authorPanelActivation &+= 1
+
+        loadPlayback(first)
+        hidePlayerProgress()
+        if authorPlaybackHasMore, sequence.needsMore {
+            requestMoreAuthorWorks(autoAdvance: false)
+        }
+        return true
     }
 
     func beginAuthorPlayback(
@@ -4189,6 +4335,10 @@ final class FeedViewModel: ObservableObject {
     }
 
     func pauseForInactivity() {
+        if let detachedAuthorPlaybackSession {
+            detachedAuthorPlaybackSession.pauseForInactivity()
+            return
+        }
         recommendationSeenHistory.flush()
         cancelUpcomingMediaPrefetch()
         shouldResumeAfterInactivity = playback.isPlaying
@@ -4212,6 +4362,10 @@ final class FeedViewModel: ObservableObject {
     }
 
     func resumeIfNeeded() {
+        if let detachedAuthorPlaybackSession {
+            detachedAuthorPlaybackSession.resumeIfNeeded()
+            return
+        }
         if shouldResumeAfterInactivity {
             shouldResumeAfterInactivity = false
             playback.resume()

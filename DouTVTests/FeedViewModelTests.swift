@@ -2455,6 +2455,73 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testDetachedAuthorPlaybackOwnsIndependentStateAndSeed()
+        async throws {
+        let source = FeedViewModel(usesFixture: true)
+        await source.start()
+        let sourceItem = try XCTUnwrap(source.current)
+        let sourceSequenceIDs = source.sequence.items.map(\.id)
+        let sourcePlayback = ObjectIdentifier(source.playback)
+        let page = try await source.fetchAuthorWorks(for: sourceItem)
+        let selected = try XCTUnwrap(page.items.dropFirst().first)
+
+        let presented = source.presentDetachedAuthorPlayback(
+            works: page.items,
+            startID: selected.id,
+            authorName: sourceItem.author.name,
+            sourceItem: sourceItem,
+            profile: sourceItem.author.profile(),
+            cursor: "20",
+            hasMore: true
+        )
+
+        XCTAssertTrue(presented)
+        XCTAssertEqual(source.current?.id, sourceItem.id)
+        XCTAssertEqual(source.sequence.items.map(\.id), sourceSequenceIDs)
+        XCTAssertNil(source.authorPlaybackContext)
+        XCTAssertFalse(source.playback.isPlaying)
+
+        let session = try XCTUnwrap(
+            source.detachedAuthorPlaybackSession
+        )
+        XCTAssertNotEqual(ObjectIdentifier(session.playback), sourcePlayback)
+        XCTAssertEqual(session.current?.id, selected.id)
+        XCTAssertEqual(
+            session.sequence.items.map(\.id),
+            page.items.map(\.id)
+        )
+        XCTAssertEqual(
+            session.authorPlaybackContext?.authorName,
+            sourceItem.author.name
+        )
+        XCTAssertEqual(
+            session.authorPlaybackPanelSeed?.cursor,
+            "20"
+        )
+        XCTAssertEqual(
+            session.authorPlaybackPanelSeed?.hasMore,
+            true
+        )
+
+        let cache = try XCTUnwrap(
+            session.authorPlaybackUIState.authorPanelCache
+        )
+        XCTAssertEqual(cache.pager.items.map(\.id), page.items.map(\.id))
+        XCTAssertEqual(cache.pager.cursor, "20")
+        XCTAssertTrue(cache.pager.hasMore)
+        XCTAssertTrue(cache.worksLoaded)
+        XCTAssertEqual(cache.worksLoadCount, 0)
+        XCTAssertEqual(cache.profileLoadCount, 0)
+
+        source.endDetachedAuthorPlayback()
+
+        XCTAssertNil(source.detachedAuthorPlaybackSession)
+        XCTAssertEqual(source.current?.id, sourceItem.id)
+        XCTAssertEqual(source.sequence.items.map(\.id), sourceSequenceIDs)
+        XCTAssertTrue(source.playback.isPlaying)
+    }
+
+    @MainActor
     func testLibraryPlaybackUsesRootQueueAndRestoresRecommendationSnapshot()
         async throws {
         let model = FeedViewModel(usesFixture: true)

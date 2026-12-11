@@ -28,6 +28,7 @@ final class TVAuthorPanelCache: ObservableObject {
     var retainedFocusCurrentWorkID: String?
     fileprivate var pendingAuthorPlaybackReturnFocus:
         TVAuthorPanelRetainedFocus?
+    fileprivate var isPresented = false
     @Published private(set) var revision = 0
 
     init(
@@ -80,6 +81,7 @@ struct TVAuthorPanel: View {
     let onClose: () -> Void
     let activationToken: Int
     let isPresented: Bool
+    let isVisible: Bool
     let isAuthorPlaybackPanel: Bool
     let routeIsActiveOverride: Bool?
     let onRouteFocusChanged: ((String) -> Void)?
@@ -110,6 +112,9 @@ struct TVAuthorPanel: View {
     @State private var initialPlaybackLoading = false
     #if DEBUG
     @State private var debugPanelInstanceID = UUID()
+    @State private var debugPlayAttempts = 0
+    @State private var debugLastPlayedID = "none"
+    @State private var debugLastPlayGuard = "none"
     #endif
 
     fileprivate enum AuthorPanelFocus: Hashable {
@@ -131,6 +136,7 @@ struct TVAuthorPanel: View {
         cache: TVAuthorPanelCache? = nil,
         activationToken: Int = 0,
         isPresented: Bool = true,
+        isVisible: Bool = true,
         isAuthorPlaybackPanel: Bool = false,
         routeIsActiveOverride: Bool? = nil,
         onRouteFocusChanged: ((String) -> Void)? = nil
@@ -147,10 +153,12 @@ struct TVAuthorPanel: View {
         self.onClose = onClose
         self.activationToken = activationToken
         self.isPresented = isPresented
+        self.isVisible = isVisible
         self.isAuthorPlaybackPanel = isAuthorPlaybackPanel
         self.routeIsActiveOverride = routeIsActiveOverride
         self.onRouteFocusChanged = onRouteFocusChanged
         _cache = ObservedObject(wrappedValue: resolvedCache)
+        resolvedCache.isPresented = isPresented
         _pager = State(initialValue: resolvedCache.pager)
         _errorMessage = State(initialValue: resolvedCache.errorMessage)
         _profile = State(initialValue: resolvedCache.profile)
@@ -185,13 +193,15 @@ struct TVAuthorPanel: View {
                 .stroke(Color.clear, lineWidth: 0)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("作者页边界")
-                .accessibilityIdentifier("doutv.author.page.frame")
+                .accessibilityIdentifier(
+                    panelIdentifier("doutv.author.page.frame")
+                )
         }
         .focusSection()
         .focusScope(panelFocusScope)
         .onChange(of: focused) { previous, target in
             rememberPanelFocus(target)
-            if target == nil, isPresented {
+            if target == nil, cache.isPresented {
                 rememberPanelFocus(previous)
             }
             updateActivePanelRouteFocus(target)
@@ -223,6 +233,7 @@ struct TVAuthorPanel: View {
             TVLoginView(model: model, login: model.login)
         }
         .onChange(of: isPresented) { _, presented in
+            cache.isPresented = presented
             if presented {
                 persistCache()
                 scheduleSelectActivation()
@@ -243,7 +254,7 @@ struct TVAuthorPanel: View {
         }
         .onChange(of: cache.revision) { _, _ in
             synchronizeCache()
-            guard isPresented else { return }
+            guard cache.isPresented else { return }
             Task { @MainActor in
                 await focusAfterPublishedLaunchStateUpdate()
             }
@@ -265,13 +276,17 @@ struct TVAuthorPanel: View {
                 .accessibilityValue(
                     "works:\(worksLoadCount),profile:\(profileLoadCount)"
                 )
-                .accessibilityIdentifier("doutv.author.load-counts")
+                .accessibilityIdentifier(
+                    panelIdentifier("doutv.author.load-counts")
+                )
             Color.clear
                 .frame(width: 1, height: 1)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Author panel focus")
                 .accessibilityValue(authorFocusStateValue)
-                .accessibilityIdentifier("doutv.author.focus.state")
+                .accessibilityIdentifier(
+                    panelIdentifier("doutv.author.focus.state")
+                )
             Color.clear
                 .frame(width: 1, height: 1)
                 .accessibilityElement(children: .ignore)
@@ -282,21 +297,41 @@ struct TVAuthorPanel: View {
                         "cacheRecent:\(cache.recentWorkID ?? "none")",
                         "owner:\(isAuthorPlaybackPanel ? "author" : "home")",
                         "retained:\(retainedFocusDebugValue)",
-                        "retainedCurrent:\(cache.retainedFocusCurrentWorkID ?? "none")"
+                        "retainedCurrent:\(cache.retainedFocusCurrentWorkID ?? "none")",
+                        "accepts:\(acceptsSelect)",
+                        "lock:\(secondaryWorkFocusLockID ?? "none")",
+                        "plays:\(debugPlayAttempts)",
+                        "lastPlay:\(debugLastPlayedID)",
+                        "playGuard:\(debugLastPlayGuard)"
                     ].joined(separator: ",")
                 )
-                .accessibilityIdentifier("doutv.author.return.state")
+                .accessibilityIdentifier(
+                    panelIdentifier("doutv.author.return.state")
+                )
             Color.clear
                 .frame(width: 1, height: 1)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Author panel instance")
                 .accessibilityValue(debugPanelInstanceID.uuidString)
-                .accessibilityIdentifier("doutv.author.panel.instance")
+                .accessibilityIdentifier(
+                    panelIdentifier("doutv.author.panel.instance")
+                )
         }
         #endif
         .accessibilityElement(children: .contain)
         .accessibilityLabel("作者详情，\(profileName)")
-        .accessibilityIdentifier("doutv.author.panel")
+        .accessibilityHidden(!isVisible || !isPresented)
+        .accessibilityIdentifier(
+            isVisible && isPresented ? "doutv.author.panel" : ""
+        )
+    }
+
+    private var hasAccessibleSurface: Bool {
+        isVisible && isPresented
+    }
+
+    private func panelIdentifier(_ identifier: String) -> String {
+        hasAccessibleSurface ? identifier : ""
     }
 
     private var authorPanelScroll: some View {
@@ -348,42 +383,28 @@ struct TVAuthorPanel: View {
                 !isAuthorPlaybackPanel,
                 previous != nil,
                 current == nil,
-                isPresented
+                cache.isPresented
             else {
                 return
             }
-            isRestoringHomePanelFocus = true
-            activationFocusTask?.cancel()
-            activationFocusTask = Task { @MainActor in
-                defer {
-                    if model.authorPlaybackContext == nil {
-                        isRestoringHomePanelFocus = false
-                    }
-                }
-                try? await Task.sleep(for: .milliseconds(260))
-                guard
-                    !Task.isCancelled,
-                    isPresented,
-                    model.authorPlaybackContext == nil
-                else {
-                    return
-                }
-                if let pendingFocus = pendingHomePlaybackReturnFocus {
-                    let restored = await focusRetainedPanelTarget(
-                        pendingFocus,
-                        proxy: proxy,
-                        token: nil
-                    )
-                    if restored {
-                        cache.pendingAuthorPlaybackReturnFocus = nil
-                    }
-                } else {
-                    await restorePresentedPanelFocus(proxy: proxy)
-                }
+            scheduleHomePanelReturnRestoration(proxy: proxy)
+        }
+        .onChange(
+            of: model.detachedAuthorPlaybackPresentationID
+        ) { previous, current in
+            guard
+                !isAuthorPlaybackPanel,
+                previous != nil,
+                current == nil,
+                cache.isPresented
+            else {
+                return
             }
+            scheduleHomePanelReturnRestoration(proxy: proxy)
         }
         .onAppear {
-            guard isPresented else { return }
+            cache.isPresented = isPresented
+            guard cache.isPresented else { return }
             scheduleSelectActivation()
             resetFocus(in: panelFocusScope)
             focused = .loading
@@ -406,7 +427,7 @@ struct TVAuthorPanel: View {
         proxy: ScrollViewProxy
     ) {
         guard
-            isPresented,
+            cache.isPresented,
             handledActivationToken != token
         else {
             return
@@ -463,7 +484,8 @@ struct TVAuthorPanel: View {
         HStack(alignment: .center, spacing: 16) {
             TVRemoteImage(
                 url: profileAvatarURL,
-                loadedAccessibilityIdentifier: "doutv.author.avatar.image"
+                loadedAccessibilityIdentifier:
+                    panelIdentifier("doutv.author.avatar.image")
             ) {
                 Circle()
                     .fill(.white.opacity(0.16))
@@ -474,7 +496,9 @@ struct TVAuthorPanel: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("作者头像")
-            .accessibilityIdentifier("doutv.author.avatar.image")
+            .accessibilityIdentifier(
+                panelIdentifier("doutv.author.avatar.image")
+            )
             .frame(
                 width: TVDesign.authorProfileAvatarSize,
                 height: TVDesign.authorProfileAvatarSize
@@ -491,7 +515,9 @@ struct TVAuthorPanel: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(height: 68, alignment: .topLeading)
-                    .accessibilityIdentifier("doutv.author.name")
+                    .accessibilityIdentifier(
+                        panelIdentifier("doutv.author.name")
+                    )
 
                 if let douyinIdentifier {
                     Text("抖音号 \(douyinIdentifier)")
@@ -504,7 +530,7 @@ struct TVAuthorPanel: View {
                         .foregroundStyle(.white.opacity(0.78))
                         .lineLimit(1)
                         .accessibilityIdentifier(
-                            "doutv.author.douyin-id"
+                            panelIdentifier("doutv.author.douyin-id")
                         )
                 }
 
@@ -557,7 +583,9 @@ struct TVAuthorPanel: View {
                 Color.clear
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("作者主页背景")
-                    .accessibilityIdentifier("doutv.author.cover")
+                    .accessibilityIdentifier(
+                        panelIdentifier("doutv.author.cover")
+                    )
             }
         }
     }
@@ -584,7 +612,9 @@ struct TVAuthorPanel: View {
                     )
                     .foregroundStyle(TVDesign.secondaryText)
                     .lineLimit(1)
-                    .accessibilityIdentifier("doutv.author.ip")
+                    .accessibilityIdentifier(
+                        panelIdentifier("doutv.author.ip")
+                    )
             }
             if let followMessage, !followMessage.isEmpty {
                 Text(followMessage)
@@ -611,7 +641,9 @@ struct TVAuthorPanel: View {
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("doutv.author.signature")
+                .accessibilityIdentifier(
+                    panelIdentifier("doutv.author.signature")
+                )
         } else if profileLoading {
             VStack(alignment: .leading, spacing: 9) {
                 Capsule()
@@ -682,7 +714,7 @@ struct TVAuthorPanel: View {
             focused = focusFirstWorksControl
         }
         .disabled(followBusy)
-        .accessibilityIdentifier("doutv.author.follow")
+        .accessibilityIdentifier(panelIdentifier("doutv.author.follow"))
     }
 
     private var profileName: String {
@@ -725,7 +757,7 @@ struct TVAuthorPanel: View {
         profileStatContent(value, label)
             .frame(minHeight: 44)
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier(identifier)
+            .accessibilityIdentifier(panelIdentifier(identifier))
     }
 
     private func profileStatContent(
@@ -787,7 +819,9 @@ struct TVAuthorPanel: View {
                 )
                 .accessibilityLabel("正在定位当前播放作品")
                 .accessibilityHint("加载完成后焦点会移动到当前作品")
-                .accessibilityIdentifier("doutv.author.current.loading")
+                .accessibilityIdentifier(
+                    panelIdentifier("doutv.author.current.loading")
+                )
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, TVDesign.pageSectionSpacing)
@@ -809,7 +843,9 @@ struct TVAuthorPanel: View {
                     focused == .retry,
                     in: panelFocusScope
                 )
-                .accessibilityIdentifier("doutv.author.retry")
+                .accessibilityIdentifier(
+                    panelIdentifier("doutv.author.retry")
+                )
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, TVDesign.pageSectionSpacing)
@@ -828,7 +864,9 @@ struct TVAuthorPanel: View {
                     focused == .retry,
                     in: panelFocusScope
                 )
-                .accessibilityIdentifier("doutv.author.retry")
+                .accessibilityIdentifier(
+                    panelIdentifier("doutv.author.retry")
+                )
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, TVDesign.pageSectionSpacing)
@@ -839,6 +877,7 @@ struct TVAuthorPanel: View {
                     focusLockedWorkID: secondaryWorkFocusLockID,
                     currentWorkID: model.current?.id,
                     recentWorkID: cache.recentWorkID ?? recentWorkID,
+                    accessibilityIdentifiersEnabled: hasAccessibleSurface,
                     focused: $focused,
                     onSelect: play,
                     onMoveUp: {
@@ -1103,7 +1142,10 @@ struct TVAuthorPanel: View {
         guard
             force
                 || isAuthorPlaybackPanel
-                || model.authorPlaybackContext == nil
+                || (
+                    model.authorPlaybackContext == nil
+                        && model.detachedAuthorPlaybackPresentationID == nil
+                )
         else {
             return
         }
@@ -1170,6 +1212,10 @@ struct TVAuthorPanel: View {
         if let routeIsActiveOverride {
             return routeIsActiveOverride
         }
+        if !isAuthorPlaybackPanel,
+           model.detachedAuthorPlaybackPresentationID != nil {
+            return false
+        }
         if let context = model.authorPlaybackContext {
             if !context.ownsModelRoute {
                 return model.isProfileOwnedAuthorPlayback
@@ -1223,7 +1269,7 @@ struct TVAuthorPanel: View {
     ) async {
         guard
             !Task.isCancelled,
-            isPresented,
+            cache.isPresented,
             routeAllowsAuthorPanelFocus,
             token == nil || token == activationToken
         else {
@@ -1232,7 +1278,6 @@ struct TVAuthorPanel: View {
         if let retainedFocus = retainedPanelFocusForCurrentPlayback {
             _ = await focusRetainedPanelTarget(
                 retainedFocus,
-                proxy: proxy,
                 token: token
             )
             return
@@ -1246,30 +1291,12 @@ struct TVAuthorPanel: View {
 
     private func focusRetainedPanelTarget(
         _ target: AuthorPanelFocus,
-        proxy: ScrollViewProxy?,
         token: Int?
     ) async -> Bool {
-        if case .work(let workID) = target, let proxy {
-            if let index = works.firstIndex(
-                where: { $0.id == workID }
-            ), index >= 4 {
-                scroll(
-                    proxy,
-                    to: AuthorScrollAnchor.tail,
-                    anchor: .bottom
-                )
-                try? await Task.sleep(for: .milliseconds(260))
-            }
-            scroll(
-                proxy,
-                toPreferredWorkID: workID,
-                workAnchor: .center
-            )
-            try? await Task.sleep(for: .milliseconds(320))
-        }
+        try? await Task.sleep(for: .milliseconds(80))
         guard
             !Task.isCancelled,
-            isPresented,
+            cache.isPresented,
             routeAllowsAuthorPanelFocus,
             token == nil || token == activationToken
         else {
@@ -1292,7 +1319,7 @@ struct TVAuthorPanel: View {
         for _ in 0..<50 {
             guard
                 !Task.isCancelled,
-                isPresented,
+                cache.isPresented,
                 routeAllowsAuthorPanelFocus,
                 token == nil || token == activationToken
             else {
@@ -1320,7 +1347,7 @@ struct TVAuthorPanel: View {
                 }
                 guard
                     !Task.isCancelled,
-                    isPresented,
+                    cache.isPresented,
                     routeAllowsAuthorPanelFocus,
                     model.current?.id == currentID,
                     token == nil || token == activationToken
@@ -1386,14 +1413,54 @@ struct TVAuthorPanel: View {
         acceptsSelect = false
         selectActivationTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled, isPresented else { return }
+            guard !Task.isCancelled, cache.isPresented else { return }
             acceptsSelect = true
             selectActivationTask = nil
         }
     }
 
+    private func scheduleHomePanelReturnRestoration(
+        proxy: ScrollViewProxy
+    ) {
+        isRestoringHomePanelFocus = true
+        activationFocusTask?.cancel()
+        activationFocusTask = Task { @MainActor in
+            defer {
+                if model.authorPlaybackContext == nil,
+                   model.detachedAuthorPlaybackPresentationID == nil {
+                    isRestoringHomePanelFocus = false
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(260))
+            guard
+                !Task.isCancelled,
+                cache.isPresented,
+                model.authorPlaybackContext == nil,
+                model.detachedAuthorPlaybackPresentationID == nil
+            else {
+                return
+            }
+            if let pendingFocus = pendingHomePlaybackReturnFocus {
+                let restored = await focusRetainedPanelTarget(
+                    pendingFocus,
+                    token: nil
+                )
+                if restored {
+                    cache.pendingAuthorPlaybackReturnFocus = nil
+                }
+            } else {
+                await restorePresentedPanelFocus(proxy: proxy)
+            }
+        }
+    }
+
     private func play(_ work: FeedItem) {
-        guard acceptsSelect, work.isPlayable else { return }
+        guard work.isPlayable else { return }
+        guard acceptsSelect || focused == .work(work.id) else { return }
+        #if DEBUG
+        debugPlayAttempts += 1
+        debugLastPlayedID = work.id
+        #endif
         rememberPanelFocus(.work(work.id), force: true)
         let previousCurrentID = model.current?.id
         let updatesSecondaryPanelState =
@@ -1404,14 +1471,18 @@ struct TVAuthorPanel: View {
         activationFocusTask?.cancel()
         activationFocusTask = nil
         guard updatesSecondaryPanelState else {
-            model.beginAuthorPlayback(
+            let presented = model.presentDetachedAuthorPlayback(
                 works: works,
                 startID: work.id,
                 authorName: profileName,
                 sourceItem: item,
+                profile: profile,
                 cursor: pager.cursor,
                 hasMore: pager.hasMore
             )
+            if !presented {
+                cache.pendingAuthorPlaybackReturnFocus = nil
+            }
             return
         }
 
@@ -1422,7 +1493,7 @@ struct TVAuthorPanel: View {
                 if secondaryWorkFocusLockID == work.id {
                     secondaryWorkFocusLockID = nil
                 }
-                if isPresented {
+                if cache.isPresented {
                     scheduleSelectActivation()
                 }
             }
@@ -1430,9 +1501,17 @@ struct TVAuthorPanel: View {
             // Let the focus lock render before publishing the new current item.
             await Task.yield()
             try? await Task.sleep(for: .milliseconds(32))
+            #if DEBUG
+            debugLastPlayGuard = [
+                "cancel:\(Task.isCancelled)",
+                "present:\(cache.isPresented)",
+                "route:\(routeAllowsAuthorPanelFocus)",
+                "lock:\(secondaryWorkFocusLockID == work.id)"
+            ].joined(separator: ",")
+            #endif
             guard
                 !Task.isCancelled,
-                isPresented,
+                cache.isPresented,
                 routeAllowsAuthorPanelFocus,
                 secondaryWorkFocusLockID == work.id
             else {
@@ -1495,6 +1574,7 @@ private struct TVAuthorWorksGrid: View, Equatable {
     let focusLockedWorkID: String?
     let currentWorkID: String?
     let recentWorkID: String?
+    let accessibilityIdentifiersEnabled: Bool
     @FocusState.Binding var focused:
         TVAuthorPanel.AuthorPanelFocus?
     let onSelect: (FeedItem) -> Void
@@ -1506,6 +1586,8 @@ private struct TVAuthorWorksGrid: View, Equatable {
             && lhs.focusLockedWorkID == rhs.focusLockedWorkID
             && lhs.currentWorkID == rhs.currentWorkID
             && lhs.recentWorkID == rhs.recentWorkID
+            && lhs.accessibilityIdentifiersEnabled
+                == rhs.accessibilityIdentifiersEnabled
     }
 
     var body: some View {
@@ -1521,6 +1603,8 @@ private struct TVAuthorWorksGrid: View, Equatable {
                     isFocusLockedOut:
                         focusLockedWorkID != nil
                         && focusLockedWorkID != work.id,
+                    accessibilityIdentifiersEnabled:
+                        accessibilityIdentifiersEnabled,
                     focused: $focused,
                     action: { onSelect(work) },
                     onMoveUp: onMoveUp,
@@ -1543,7 +1627,11 @@ private struct TVAuthorWorksGrid: View, Equatable {
                             ? "刚刚看过"
                             : "")
                 )
-                .accessibilityIdentifier("doutv.author.work")
+                .accessibilityIdentifier(
+                    accessibilityIdentifiersEnabled
+                        ? "doutv.author.work"
+                        : ""
+                )
                 .id(work.id)
             }
         }
@@ -1594,25 +1682,11 @@ private struct TVAuthorWorkStatusCard: View {
             .aspectRatio(0.90, contentMode: .fit)
             .overlay(alignment: .top) {
                 HStack {
-                    Label(
-                        "刚刚看过",
-                        systemImage: "clock.arrow.circlepath"
-                    )
-                    .font(
-                        .system(
-                            size: TVDesign.secondarySize,
-                            weight: .semibold
+                    if isRecent {
+                        Label(
+                            "刚刚看过",
+                            systemImage: "clock.arrow.circlepath"
                         )
-                    )
-                    .padding(.horizontal, 12)
-                    .frame(height: 42)
-                    .background(
-                        .black.opacity(0.72),
-                        in: Capsule()
-                    )
-                    .opacity(isRecent ? 1 : 0)
-                    Spacer(minLength: 0)
-                    Label("播放中", systemImage: "play.fill")
                         .font(
                             .system(
                                 size: TVDesign.secondarySize,
@@ -1625,7 +1699,23 @@ private struct TVAuthorWorkStatusCard: View {
                             .black.opacity(0.72),
                             in: Capsule()
                         )
-                        .opacity(isCurrent ? 1 : 0)
+                    }
+                    Spacer(minLength: 0)
+                    if isCurrent {
+                        Label("播放中", systemImage: "play.fill")
+                        .font(
+                            .system(
+                                size: TVDesign.secondarySize,
+                                weight: .semibold
+                            )
+                        )
+                        .padding(.horizontal, 12)
+                        .frame(height: 42)
+                        .background(
+                            .black.opacity(0.72),
+                            in: Capsule()
+                        )
+                    }
                 }
                 .padding(12)
             }
@@ -1636,6 +1726,7 @@ private struct TVAuthorWorkButton: View, Equatable {
     let work: FeedItem
     let isFirst: Bool
     let isFocusLockedOut: Bool
+    let accessibilityIdentifiersEnabled: Bool
     @FocusState.Binding var focused:
         TVAuthorPanel.AuthorPanelFocus?
     let action: () -> Void
@@ -1646,15 +1737,25 @@ private struct TVAuthorWorkButton: View, Equatable {
         lhs.work.id == rhs.work.id
             && lhs.isFirst == rhs.isFirst
             && lhs.isFocusLockedOut == rhs.isFocusLockedOut
+            && lhs.accessibilityIdentifiersEnabled
+                == rhs.accessibilityIdentifiersEnabled
     }
 
     @ViewBuilder
     var body: some View {
         if isFocusLockedOut {
-            TVAuthorWorkCard(work: work)
+            TVAuthorWorkCard(
+                work: work,
+                accessibilityIdentifiersEnabled:
+                    accessibilityIdentifiersEnabled
+            )
         } else {
             Button(action: action) {
-                TVAuthorWorkCard(work: work)
+                TVAuthorWorkCard(
+                    work: work,
+                    accessibilityIdentifiersEnabled:
+                        accessibilityIdentifiersEnabled
+                )
             }
             .focused($focused, equals: .work(work.id))
             .onMoveCommand { direction in
@@ -1668,13 +1769,17 @@ private struct TVAuthorWorkButton: View, Equatable {
 
 private struct TVAuthorWorkCard: View {
     let work: FeedItem
+    let accessibilityIdentifiersEnabled: Bool
 
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .bottomLeading) {
                 TVRemoteImage(
                     url: work.coverURL,
-                    loadedAccessibilityIdentifier: "doutv.author.work.cover"
+                    loadedAccessibilityIdentifier:
+                        accessibilityIdentifiersEnabled
+                            ? "doutv.author.work.cover"
+                            : ""
                 ) {
                     LinearGradient(
                         colors: [

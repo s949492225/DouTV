@@ -489,78 +489,82 @@ struct TVFeedScreen: View {
         }
     }
 
-    @ViewBuilder
     private var sidePanelLayer: some View {
-        if showMore {
-            GeometryReader { proxy in
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    TVPlaybackMorePanel(
-                        model: model,
-                        onClose: closeMorePanel
-                    )
-                    .frame(
-                        width: trailingPanelWidth,
-                        height: TVDesign.trailingPanelHeight(
-                            for: proxy.size.height
-                        )
-                    )
-                    .clipShape(TVDesign.floatingPageShape)
-                    .padding(TVDesign.trailingPanelScreenInset)
-                }
-                .frame(
-                    maxWidth: .infinity,
-                    maxHeight: .infinity,
-                    alignment: .trailing
-                )
+        ZStack(alignment: .trailing) {
+            if let item = authorPanelItem,
+               let cache = uiState.authorPanelCache {
+                authorPanelLayer(item, cache: cache)
             }
-            .ignoresSafeArea()
-            .tvTrailingPanelEntrance()
-            .transition(.identity)
-            .zIndex(3)
-        } else if showComments {
-            GeometryReader { proxy in
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    TVCommentsPanel(
-                        model: model,
-                        onClose: closeCommentsPanel
-                    )
-                    .frame(
-                        width: trailingPanelWidth,
-                        height: TVDesign.trailingPanelHeight(
-                            for: proxy.size.height
+            if showComments {
+                GeometryReader { proxy in
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        TVCommentsPanel(
+                            model: model,
+                            onClose: closeCommentsPanel
                         )
-                    )
-                    .clipShape(TVDesign.floatingPageShape)
-                    .overlay {
-                        Color.clear
-                            .frame(
-                                width: trailingPanelWidth,
-                                height: TVDesign.trailingPanelHeight(
-                                    for: proxy.size.height
-                                )
+                        .frame(
+                            width: trailingPanelWidth,
+                            height: TVDesign.trailingPanelHeight(
+                                for: proxy.size.height
                             )
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("评论与弹幕边栏")
-                            .accessibilityIdentifier("doutv.comments.panel.frame")
+                        )
+                        .clipShape(TVDesign.floatingPageShape)
+                        .overlay {
+                            Color.clear
+                                .frame(
+                                    width: trailingPanelWidth,
+                                    height: TVDesign.trailingPanelHeight(
+                                        for: proxy.size.height
+                                    )
+                                )
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("评论与弹幕边栏")
+                                .accessibilityIdentifier(
+                                    "doutv.comments.panel.frame"
+                                )
+                        }
+                        .padding(TVDesign.trailingPanelScreenInset)
                     }
-                    .padding(TVDesign.trailingPanelScreenInset)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .trailing
+                    )
                 }
-                .frame(
-                    maxWidth: .infinity,
-                    maxHeight: .infinity,
-                    alignment: .trailing
-                )
+                .ignoresSafeArea()
+                .tvTrailingPanelEntrance()
+                .transition(.identity)
+                .zIndex(2)
             }
-            .ignoresSafeArea()
-            .tvTrailingPanelEntrance()
-            .transition(.identity)
-            .zIndex(2)
-        } else if showAuthor,
-                  let item = authorPanelItem,
-                  let cache = uiState.authorPanelCache {
-            authorPanelLayer(item, cache: cache)
+            if showMore {
+                GeometryReader { proxy in
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        TVPlaybackMorePanel(
+                            model: model,
+                            onClose: closeMorePanel
+                        )
+                        .frame(
+                            width: trailingPanelWidth,
+                            height: TVDesign.trailingPanelHeight(
+                                for: proxy.size.height
+                            )
+                        )
+                        .clipShape(TVDesign.floatingPageShape)
+                        .padding(TVDesign.trailingPanelScreenInset)
+                    }
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .trailing
+                    )
+                }
+                .ignoresSafeArea()
+                .tvTrailingPanelEntrance()
+                .transition(.identity)
+                .zIndex(3)
+            }
         }
     }
 
@@ -577,11 +581,13 @@ struct TVFeedScreen: View {
                     cache: cache,
                     activationToken: authorPanelActivation,
                     isPresented: authorPanelInputActive,
+                    isVisible: showAuthor,
                     isAuthorPlaybackPanel:
                         presentationMode == .authorPlayback,
                     routeIsActiveOverride: routeIsActiveOverride,
                     onRouteFocusChanged: onAuthorPanelRouteFocusChanged
                 )
+                .id(cache.authorKey)
                 .frame(
                     width: TVDesign.trailingPanelWidth,
                     height: TVDesign.trailingPanelHeight(
@@ -603,10 +609,11 @@ struct TVFeedScreen: View {
         )
         .ignoresSafeArea()
         .offset(x: authorPanelOffset)
-        .allowsHitTesting(authorPanelInputActive)
-        .accessibilityHidden(!authorPanelInputActive)
+        .allowsHitTesting(showAuthor && authorPanelInputActive)
+        .accessibilityHidden(!showAuthor || !authorPanelInputActive)
+        .opacity(showAuthor ? 1 : 0)
         .transition(.identity)
-        .zIndex(2)
+        .zIndex(1)
     }
 
     @ViewBuilder

@@ -58,6 +58,16 @@ struct TVAppRootView: View {
                 )
                 .transition(playbackPageTransition)
                 .zIndex(10)
+            } else if let authorSession =
+                        model.detachedAuthorPlaybackSession {
+                TVAuthorPlaybackScreen(
+                    model: authorSession,
+                    uiState: authorSession.authorPlaybackUIState,
+                    focusScope: authorPlaybackFocusScope,
+                    onClose: model.endDetachedAuthorPlayback
+                )
+                .transition(playbackPageTransition)
+                .zIndex(10)
             } else if model.authorPlaybackContext != nil,
                !model.isProfileOwnedAuthorPlayback {
                 TVAuthorPlaybackScreen(
@@ -98,6 +108,7 @@ struct TVAppRootView: View {
     private var globalPlaybackVisible: Bool {
         model.livePlaybackContext != nil
             || model.libraryPlaybackContext != nil
+            || model.detachedAuthorPlaybackSession != nil
             || (
                 model.authorPlaybackContext != nil
                     && !model.isProfileOwnedAuthorPlayback
@@ -115,6 +126,10 @@ struct TVAppRootView: View {
         if let context = model.libraryPlaybackContext {
             return "library.\(context.routeToken.instanceID)"
         }
+        if let context =
+            model.detachedAuthorPlaybackSession?.authorPlaybackContext {
+            return "author.detached.\(context.routeToken.instanceID)"
+        }
         if let context = model.authorPlaybackContext,
            !model.isProfileOwnedAuthorPlayback {
             return "author.\(context.routeToken.instanceID)"
@@ -124,13 +139,15 @@ struct TVAppRootView: View {
 
     #if DEBUG
     private var routeFocusStateValue: String {
-        let node = model.routeFocusStack.activeNode
+        let stack = model.detachedAuthorPlaybackSession?
+            .routeFocusStack ?? model.routeFocusStack
+        let node = stack.activeNode
         return [
             "active:\(node?.routeID ?? "none")",
             "instance:\(node?.instanceID.uuidString ?? "none")",
             "last:\(node?.lastFocusedControlID ?? "none")",
-            "depth:\(model.routeFocusStack.nodes.count)",
-            "generation:\(model.routeFocusStack.generation)"
+            "depth:\(stack.nodes.count)",
+            "generation:\(stack.generation)"
         ].joined(separator: ",")
     }
     #endif

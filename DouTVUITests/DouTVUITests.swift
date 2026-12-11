@@ -3405,6 +3405,15 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(app.buttons["doutv.author.stat.followers"].exists)
         XCTAssertTrue(works.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(waitUntilFocused(works.firstMatch, timeout: 3))
+        for index in 4..<works.count {
+            let thirdRowCard = works.element(boundBy: index)
+            guard thirdRowCard.exists else { continue }
+            XCTAssertGreaterThanOrEqual(
+                thirdRowCard.frame.minY,
+                authorPage.frame.maxY - 24,
+                "The default author viewport must not reveal a third row"
+            )
+        }
         XCTAssertFalse(app.buttons["doutv.author.mode.works"].exists)
         XCTAssertFalse(app.buttons["doutv.author.mode.related"].exists)
         XCTAssertEqual(
@@ -3990,8 +3999,13 @@ final class DouTVUITests: XCTestCase {
         let homeReturnState = homePanel.descendants(matching: .any)[
             "doutv.author.return.state"
         ]
+        let homePanelInstance = homePanel.descendants(matching: .any)[
+            "doutv.author.panel.instance"
+        ]
         XCTAssertTrue(homePanel.waitForExistence(timeout: 8))
         XCTAssertTrue(homeWorks.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(homePanelInstance.waitForExistence(timeout: 3))
+        let homePanelInstanceID = homePanelInstance.value as? String
 
         let originalFocusedWorks = homeWorks
             .allElementsBoundByIndex
@@ -4060,7 +4074,9 @@ final class DouTVUITests: XCTestCase {
                 authorPlayer.buttons["doutv.playback"].firstMatch,
                 "深夜食堂",
                 timeout: 5
-            )
+            ),
+            "state=\(secondaryReturnState.value as? String ?? "nil"), " +
+                "focus=\(secondaryFocusState.value as? String ?? "nil")"
         )
         XCTAssertEqual(
             queueInstance.value as? String,
@@ -4149,6 +4165,11 @@ final class DouTVUITests: XCTestCase {
         press(.menu)
         XCTAssertFalse(authorPlayer.waitForExistence(timeout: 5))
         XCTAssertTrue(homePanel.waitForExistence(timeout: 5))
+        XCTAssertEqual(
+            homePanelInstance.value as? String,
+            homePanelInstanceID,
+            "The source author panel must remain the same instance"
+        )
 
         for _ in 0..<24 {
             let focusedWorks = homeWorks
@@ -4213,7 +4234,13 @@ final class DouTVUITests: XCTestCase {
         let secondaryWorks = secondaryPanel.buttons.matching(
             identifier: "doutv.author.work"
         )
+        let secondaryPanelInstance = secondaryPanel.descendants(
+            matching: .any
+        )["doutv.author.panel.instance"]
         XCTAssertTrue(secondaryWorks.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(secondaryPanelInstance.waitForExistence(timeout: 3))
+        let secondaryPanelInstanceID =
+            secondaryPanelInstance.value as? String
 
         for _ in 0..<4 {
             press(.down)
@@ -4237,6 +4264,13 @@ final class DouTVUITests: XCTestCase {
 
         press(.left)
         XCTAssertTrue(secondaryPanel.waitForExistence(timeout: 3))
+        XCTAssertEqual(
+            secondaryPanel.descendants(matching: .any)[
+                "doutv.author.panel.instance"
+            ].value as? String,
+            secondaryPanelInstanceID,
+            "Closing and reopening the panel must preserve its instance"
+        )
         let reopenedWorks = secondaryPanel.buttons.matching(
             identifier: "doutv.author.work"
         )
@@ -5275,6 +5309,19 @@ final class DouTVUITests: XCTestCase {
 
         let relations = app.descendants(matching: .any)["doutv.relations.panel"]
         XCTAssertTrue(relations.waitForExistence(timeout: 5))
+        XCTAssertEqual(relations.frame.minX, 60, accuracy: 2)
+        XCTAssertEqual(relations.frame.minY, 60, accuracy: 2)
+        XCTAssertEqual(
+            relations.frame.maxX,
+            app.frame.width - 60,
+            accuracy: 2,
+            "Following and follower lists must be independent full pages"
+        )
+        XCTAssertEqual(
+            relations.frame.maxY,
+            app.frame.height - 60,
+            accuracy: 2
+        )
         XCTAssertTrue(
             app.descendants(matching: .any)["doutv.relations.back"]
                 .waitForExistence(timeout: 3)
@@ -5298,6 +5345,18 @@ final class DouTVUITests: XCTestCase {
                 timeout: 3
             )
         )
+        let relationRows = app.buttons.matching(
+            identifier: "doutv.relations.user"
+        )
+        XCTAssertTrue(relationRows.firstMatch.waitForExistence(timeout: 3))
+        XCTAssertGreaterThanOrEqual(relationRows.count, 2)
+        XCTAssertEqual(
+            relationRows.element(boundBy: 0).frame.minY,
+            relationRows.element(boundBy: 1).frame.minY,
+            accuracy: 2,
+            "Relation rows must remain a stable two-column list"
+        )
+        attach("relations-flat-list-followers")
         let relationUser = app.buttons
             .matching(identifier: "doutv.relations.user")
             .firstMatch
@@ -5317,6 +5376,48 @@ final class DouTVUITests: XCTestCase {
         )
         XCTAssertTrue(
             app.staticTexts["profile.header.title"].waitForExistence(timeout: 3)
+        )
+        XCTAssertTrue(waitUntilFocused(followers, timeout: 3))
+    }
+
+    @MainActor
+    func testRelationLoadingOwnsFocusAndMenuClosesBeforeUsersLoad() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_AUTHENTICATED"] = "1"
+        app.launchEnvironment["DOUTV_UI_START_SECTION"] = "profile"
+        app.launchEnvironment["DOUTV_UI_RELATION_DELAY_MS"] = "5000"
+        app.launch()
+
+        openAuthenticatedProfileRelation(
+            rawValue: "followers",
+            title: "粉丝"
+        )
+        let relations = app.descendants(matching: .any)[
+            "doutv.relations.panel"
+        ]
+        let loading = app.descendants(matching: .any)[
+            "doutv.relations.loading"
+        ]
+        XCTAssertTrue(loading.waitForExistence(timeout: 2))
+        XCTAssertTrue(
+            waitUntilFocused(loading, timeout: 2),
+            "The loading relation page must own focus before users exist"
+        )
+
+        press(.menu)
+        pause(0.35)
+
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(relations.waitForNonExistence(timeout: 2))
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.sidebar.panel"].exists
+        )
+        XCTAssertTrue(
+            waitUntilFocused(
+                app.buttons["profile.relations.followers"],
+                timeout: 3
+            )
         )
     }
 
