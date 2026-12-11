@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-struct TVLoginView: View {
+struct TVLoginDialog: View {
     @ObservedObject var model: FeedViewModel
     @ObservedObject var login: DouyinLoginCoordinator
     @Environment(\.dismiss) private var dismiss
@@ -17,7 +17,7 @@ struct TVLoginView: View {
     }
 
     var body: some View {
-        TVModalScaffold(width: 980) {
+        TVDialogScaffold(width: 980) {
             VStack(spacing: 28) {
                 header
                 content

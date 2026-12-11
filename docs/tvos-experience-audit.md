@@ -1,7 +1,7 @@
 # DouTV tvOS Experience Audit
 
 - **Started:** 2026-12-10
-- **Current build:** DouTV 0.2.46 (48)
+- **Current build:** DouTV 0.3.6 (61)
 - **Platform:** tvOS 27.2 simulator, 1920×1080
 - **Session:** Real network; authenticated review started first, then the UI-test
   installation reset the simulator session to guest for continued public-path
@@ -79,7 +79,7 @@ decision that top-leading playback indicators must be passive.
 **Evidence:**
 
 - The v0.2.45 implementation used
-  `DouTV/TVFeedScreen.swift`: `playbackNavigationButton`.
+  `DouTV/TVFeedPage.swift`: `playbackNavigationButton`.
 - The v0.2.45 router exposed `TVFocusTarget.navigationMenu` and mapped
   standard-scope Left to it.
 - Real-network simulator interaction moved focus from the video to the
@@ -194,6 +194,32 @@ safe area, and remains below the 60 pt overscan boundary. The passive leading
 glyph stays above the rolling text and obscures it briefly when a comment
 passes through the leading 60 pt column.
 
+### AUD-007 — Relaunch or continued paging could replay recommendation videos
+
+- **Severity:** High
+- **Status:** Verified
+- **Affected surface:** Recommendation feed startup snapshot and pagination
+
+**Observed:** The seen-history namespace was derived from rotating session
+cookies, and startup snapshot restoration bypassed the unseen filter used by
+network paging. A relaunch could therefore reinsert videos already watched in
+the previous session, and continued Down input could expose those repeated
+items.
+
+**Resolution:** Cache ownership now uses the stable `uid_tt` account identity,
+with a one-time migration from the prior session-scoped history. Startup
+snapshots run through the same current-queue and seen-ID filter as network
+pages. A mixed snapshot resumes at its first unseen item; a fully watched
+snapshot waits for fresh network content. Recommendation pages and appended
+queues continue to deduplicate by work ID and require cursor-independent page
+progress.
+
+**Verification:** tvOS unit tests cover stable scope across session rotation,
+legacy migration, mixed seen/unseen restoration, fully watched snapshots, and
+repeated Down input without duplicate IDs. The complete Core, JavaScriptCore,
+tvOS unit, and non-opt-in UI suites passed with zero failures in the v0.3.6
+release run.
+
 ## Verified working
 
 ### Author detail and scoped playback
@@ -230,34 +256,27 @@ passes through the leading 60 pt column.
 - Persistence/loading did not replace the panel with a sheet, and the video
   frame remained edge-to-edge behind it.
 
-## Verification queue
+## v0.3.6 UI regression coverage
 
-These items still require real-network interaction after AUD-001 is fixed:
+The complete non-opt-in tvOS UI suite passed in v0.3.6. It covers:
 
-1. Main feed: 10 consecutive Up/Down presses keep focus on the full-screen
-   video and move exactly one item per press.
-2. ~~Main feed: Left leaves focus on video; Right enters the action rail.~~
-   Verified in v0.2.46 focused UI and Core tests.
-3. Progress: Select/Menu/play-pause/auto-hide do not change the current item.
-4. Right rail: Author, Like, Collect, Comments, More navigate only vertically;
-   Left returns to video without paging.
-5. Comments: focus isolation, Menu return, danmaku tab, timed-item behavior,
-   and complete composer path.
-6. Author panel: follow-state styling, related tab, grid paging, relation
-   pages, and Menu restoration.
-7. Author playback: queue-only Up/Down, panel/paging state, and two-level Menu
-   return to the source feed context.
-8. Sidebar: Menu open/close, section switching, Settings, About, and account
-   profile.
-9. Profile: metric row, content-library tabs, relation pages, and logout prompt
-   without completing the destructive confirmation.
-10. Search: history/hot topics, scope selection on focus, keyboard dismissal,
-    result autofocus, and result paging.
-11. Messages: signed-in friend strip, notice categories, and focus recovery.
-12. Live: browser default focus, player controls, chat panel, footer channel
-    navigation, explicit Select switching, and Menu-layer protection.
-13. Loading and failures: startup has one status owner; transient buffering
-    does not block a ready stream; retry owns focus.
+1. Main feed paging, focus retention, Left author entry, and Right action-rail
+   restoration.
+2. Select/Menu/Play-Pause/auto-hide behavior without changing the current item.
+3. Comments, danmaku, composer, phone continuation, translation, and nested
+   Menu return.
+4. Author-panel Menu dispatch, deep-work focus, repeated open/close, scoped
+   playback, Comments, and More.
+5. Following and Followers lists from loading/empty/failure through user-row
+   author playback and layered return to the source Profile metric.
+6. Collections page, topic playback, and Profile source-focus restoration.
+7. Library, Live, Collections, and author playback as application-root routes.
+8. Sidebar, Profile, Settings, About, Search, Messages, and passive menu glyphs.
+9. Search scope/result focus, keyboard dismissal, hot topics, user detail, and
+   Live return focus.
+10. Live browser/player/footer/chat focus isolation and duplicate-Menu guards.
+11. Startup, buffering, playback failure, retry, and ready-stream loading
+    behavior.
 
 ## Screenshot hygiene
 

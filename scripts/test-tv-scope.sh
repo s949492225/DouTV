@@ -12,16 +12,16 @@ Usage: scripts/test-tv-scope.sh <scope>
 Scopes:
   core-author         Author works pager
   core-focus          Focus routing and formatting
-  core-pages          Relations and feed pagination
+  core-pages          Following/follower lists and feed pagination
   core-player         Playback and presentation state
-  core-route          Profile subroute identity and author launch context
+  core-route          App-root route identity and follow-author launch context
   core-all            All DouTVCore tests
   tv-author-unit      Author model and restore behavior
   tv-author-panel-ui  Author page geometry and two-row work grid
-  tv-author-ui        Author panel, relations, and scoped work playback
+  tv-author-ui        Author panel and scoped work playback
   tv-profile-guest-ui Signed-out profile login entry and continue watching
-  tv-profile-ui       Signed-out, signed-in, and relation profile flows
-  tv-profile-route-ui Relation user to author playback and nested Menu return
+  tv-profile-ui       Signed-out, signed-in, Following, and Followers flows
+  tv-profile-route-ui Follow user to author playback and layered Menu return
   tv-feed-ui          Feed remote, menus, seeking, and action rail
   tv-feed-seek-ui     Feed progress tap, drag, hold, and focus behavior
   tv-feed-chrome-ui   Feed paging, sidebar, and playback-chrome visibility
@@ -30,7 +30,7 @@ Scopes:
   tv-messages-ui      Messages empty-state recovery focus
   tv-live-ui          Live browser, player, footer, and chat
   tv-dialog-ui        Shared frosted dialog shell
-  tv-modal-ui         Login, comments, settings, and About presentations
+  tv-task-dialog-ui   Login, comments, settings, and About task presentations
   tv-login-ui         Login-specific UI flow
   tv-unit             All tvOS unit tests, excluding UI tests
   mac-api-latency     Safe live read-only API latency grid on macOS
@@ -147,18 +147,25 @@ case "$scope" in
         run_tv_tests \
             "DouTVUITests/DouTVUITests/testUnauthenticatedProfileHeaderIsTheOnlyLoginEntry" \
             "DouTVUITests/DouTVUITests/testProfileContinueReturnsToThePlayingFeed" \
-            "DouTVUITests/DouTVUITests/testAuthenticatedProfileExposesNetworkLibraryAndUtilityPanels" \
+            "DouTVUITests/DouTVUITests/testAuthenticatedProfileExposesNetworkLibraryAndUtilityPages" \
             "DouTVUITests/DouTVUITests/testAuthenticatedSidebarShowsAccountAvatarAndNickname" \
             "DouTVUITests/DouTVUITests/testAuthenticatedProfileExposesLogoutConfirmation" \
-            "DouTVUITests/DouTVUITests/testProfileFollowersPanelClosesWithMenuBeforeNavigation" \
-            "DouTVUITests/DouTVUITests/testEmptyRelationsPanelFocusesRetryAndClosesWithMenu"
+            "DouTVUITests/DouTVUITests/testProfileFollowersPageClosesWithMenuBeforeNavigation" \
+            "DouTVUITests/DouTVUITests/testFollowLoadingOwnsFocusAndMenuClosesBeforeUsersLoad" \
+            "DouTVUITests/DouTVUITests/testEmptyFollowPageFocusesRetryAndClosesWithMenu"
         ;;
     tv-profile-route-ui)
         run_tv_tests \
-            "DouTVTests/FeedViewModelTests/testRelationAuthorOpensScopedPlaybackWithExpandedSeed" \
-            "DouTVTests/FeedViewModelTests/testProfileSubroutesPreservePageAndRelationsInstance" \
-            "DouTVUITests/DouTVUITests/testProfileFollowingUserOpensAuthorPlaybackWithPanelVisible" \
-            "DouTVUITests/DouTVUITests/testProfileFollowerUserOpensAuthorPlaybackWithPanelVisible" \
+            "DouTVTests/FeedViewModelTests/testFollowAuthorOpensScopedPlaybackWithExpandedSeed" \
+            "DouTVTests/FeedViewModelTests/testCollectionPlaybackUsesNestedRootPageAndRestoresSnapshot" \
+            "DouTVTests/FeedViewModelTests/testRootFollowPagesAndAuthorPlaybackRoutesPreserveInstances" \
+            "DouTVTests/FeedViewModelTests/testRootRouterRejectsLayerSkippingPops" \
+            "DouTVTests/FeedViewModelTests/testRootRouterRejectsNestedFollowPagePush" \
+            "DouTVTests/FeedViewModelTests/testRootRouterOnlyTopPageCanOwnFocus" \
+            "DouTVTests/FeedViewModelTests/testRootRouterOwnsStandalonePlaybackOverBasePage" \
+            "DouTVTests/FeedViewModelTests/testRootRouterRestoresSourcePlaybackAfterDetachedAuthorPage" \
+            "DouTVUITests/DouTVUITests/testFollowPageUserOpensAuthorPlaybackWithPanelVisible" \
+            "DouTVUITests/DouTVUITests/testFollowerPageUserOpensAuthorPlaybackWithPanelVisible" \
             "DouTVUITests/DouTVUITests/testAuthorPlaybackWithoutWorksKeepsPanelAndRetryFocus" \
             "DouTVUITests/DouTVUITests/testDelayedAuthorWorksCannotFocusPoppedRoute"
         ;;
@@ -174,17 +181,17 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testVideoLeftOpensAuthorAndRightRestoresActionRail" \
             "DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback" \
             "DouTVUITests/DouTVUITests/testProgressAutoHidesAfterFiveSecondsAndRestoresVideoFocus" \
-            "DouTVUITests/DouTVUITests/testProgressAndActionRailOwnDirectionsWithoutPaging" \
+            "DouTVUITests/DouTVUITests/testProgressConsumesVerticalInputAndActionRailRemainsSeparate" \
             "DouTVUITests/DouTVUITests/testLongHorizontalPressOnVideoDoesNotSeek"
         ;;
     tv-feed-seek-ui)
         run_core_tests --filter FocusAndFormattingTests
         run_core_tests --filter PlayerStateTests
         run_tv_tests \
-            "DouTVUITests/DouTVUITests/testDoubleHorizontalPressAccumulatesSeeks" \
+            "DouTVUITests/DouTVUITests/testRepeatedHorizontalPressUpdatesTargetImmediately" \
             "DouTVUITests/DouTVUITests/testLongHorizontalPressOnVideoDoesNotSeek" \
             "DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback" \
-            "DouTVUITests/DouTVUITests/testProgressAndActionRailOwnDirectionsWithoutPaging"
+            "DouTVUITests/DouTVUITests/testProgressConsumesVerticalInputAndActionRailRemainsSeparate"
         ;;
     tv-feed-chrome-ui)
         run_tv_tests \
@@ -210,7 +217,7 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testSearchOpensNativeInputFlow" \
             "DouTVUITests/DouTVUITests/testSearchScopesSelectOnFocusWithoutConfirmation" \
             "DouTVUITests/DouTVUITests/testSearchHotTopicSubmissionShowsResults" \
-            "DouTVUITests/DouTVUITests/testSearchFieldOpensShadowKeyboardComposer" \
+            "DouTVUITests/DouTVUITests/testSearchFieldOpensKeyboardDialog" \
             "DouTVUITests/DouTVUITests/testSearchLongHotListKeepsHeaderAndNavigationOnScreen" \
             "DouTVUITests/DouTVUITests/testMenuOpensSidebarFromSearchWithoutLeavingApp"
         ;;
@@ -225,17 +232,17 @@ case "$scope" in
         ;;
     tv-dialog-ui)
         run_tv_tests \
-            "DouTVUITests/DouTVUITests/testAboutPanelClosesWithMenuAndRestoresSidebarFocus" \
-            "DouTVUITests/DouTVUITests/testPlaybackSettingsLiveInSidebar" \
+            "DouTVUITests/DouTVUITests/testAboutPageClosesWithMenuAndRestoresSidebarFocus" \
+            "DouTVUITests/DouTVUITests/testSettingsPageOpensFromSidebar" \
             "DouTVUITests/DouTVUITests/testLoginShowsPhoneScannableQRCode"
         ;;
-    tv-modal-ui)
+    tv-task-dialog-ui)
         run_tv_tests \
-            "DouTVUITests/DouTVUITests/testAboutPanelClosesWithMenuAndRestoresSidebarFocus" \
-            "DouTVUITests/DouTVUITests/testPlaybackSettingsLiveInSidebar" \
+            "DouTVUITests/DouTVUITests/testAboutPageClosesWithMenuAndRestoresSidebarFocus" \
+            "DouTVUITests/DouTVUITests/testSettingsPageOpensFromSidebar" \
             "DouTVUITests/DouTVUITests/testCommentsUseFocusableTVPanel" \
             "DouTVUITests/DouTVUITests/testCommentRepliesUseNestedMenuLayerWithoutVisibleBackButton" \
-            "DouTVUITests/DouTVUITests/testSearchFieldOpensShadowKeyboardComposer"
+            "DouTVUITests/DouTVUITests/testSearchFieldOpensKeyboardDialog"
         ;;
     tv-login-ui)
         run_tv_tests \

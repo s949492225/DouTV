@@ -79,7 +79,7 @@ JavaScriptCore、Swift 查询参数和隐藏 WebView 共用同一套桌面 Safar
 - 登录 Cookie 仍保存在 App 沙盒并跨启动恢复；登录测试会创建新的 Cookie store 实例验证身份、缓存作用域和清理行为。
 - 当 `webid`、`msToken`、`UIFID`/`UIFID_TEMP`、`s_v_web_id` 与 `ttwid`/挑战 Cookie 已完整存在时，`prepare()` 跳过首页和精选页 HTML 引导，直接进入 JavaScriptCore/URLSession 推荐请求。
 - 非夹具会话在 `FeedViewModel` 构造后立即转发执行 `prepare()`，不再等首帧视图任务启动后才开始会话预热；推荐请求仍复用同一个 bootstrap task，不重复访问引导页，也不跳过任何签名或 Cookie 校验。
-- 推荐启动快照写入 Application Support，文件名使用不可逆账号作用域；仅十分钟内的可播放快照可用于首帧，真正的签名网络结果随后覆盖同 ID 作品并追加新内容。
+- 推荐启动快照写入 Application Support，文件名使用稳定账号身份的不可逆作用域，而不是会轮换的 session cookie；仅十分钟内的可播放快照可用于首帧，并先与当前账号已看历史和当前队列做同一套去重。真正的签名网络结果随后覆盖同 ID 作品并追加新内容。
 - 首个短视频条目先用 `preferredForwardBufferDuration = 0` 让 `AVPlayer` 采用系统自动低延迟目标，`readyToPlay` 后再扩展为 12 秒持续缓冲；这与复刻 App 对相邻条目优先快速起播的策略一致。
 - DEBUG 构建只输出不含作品 ID、Cookie、token 或 query 的 `[DouTV] playback-ready ms=…` 诊断，供真实网络首次加载与切换条目计时。
 - 推荐队列在剩余四条时提前取下一页，而不是等到只剩一条时才发起请求。

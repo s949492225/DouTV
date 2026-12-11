@@ -1,7 +1,7 @@
 import DouTVCore
 import SwiftUI
 
-struct TVMessagesScreen: View {
+struct TVMessagesPage: View {
     @ObservedObject var model: FeedViewModel
     let onShowNavigation: () -> Void
     let onOpenCurrentVideo: () -> Void
@@ -10,11 +10,10 @@ struct TVMessagesScreen: View {
     var body: some View {
         ZStack {
             TVAmbientBackdrop(item: model.current)
-            TVPageGlassScaffold(
-                accessibilityIdentifier: "doutv.messages.page.surface",
-                style: .plain
+            TVPageScaffold(
+                accessibilityIdentifier: "doutv.messages.page.surface"
             ) {
-                TVNoticesPanel(
+                TVMessagesPageContent(
                     model: model,
                     isCovered: friendAuthor != nil,
                     onClose: onShowNavigation,
@@ -61,7 +60,7 @@ struct TVMessagesScreen: View {
                 .allowsHitTesting(false)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("消息页面")
-                .accessibilityIdentifier("doutv.messages.screen")
+                .accessibilityIdentifier("doutv.messages.page")
         }
     }
 
@@ -79,7 +78,7 @@ struct TVMessagesScreen: View {
     }
 }
 
-struct TVNoticesPanel: View {
+struct TVMessagesPageContent: View {
     @ObservedObject var model: FeedViewModel
     var isCovered = false
     let onClose: () -> Void
@@ -88,7 +87,7 @@ struct TVNoticesPanel: View {
 
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: NoticeFocus?
-    @Namespace private var panelFocusScope
+    @Namespace private var pageFocusScope
     @State private var items: [DouyinNoticeItem] = []
     @State private var friends: [FeedRelationUser] = []
     @State private var maxTime: Double = 0
@@ -100,6 +99,9 @@ struct TVNoticesPanel: View {
     @State private var selectedGroup = DouyinNoticeGroup.all
     @State private var lastFocused: NoticeFocus?
     @State private var ignoreFocusChangesUntil: TimeInterval = 0
+    @State private var menuGuardUntil: TimeInterval = 0
+    @State private var focusTreeGeneration = 0
+    @State private var preferredFriendRestoreID: String?
     @State private var usedPrefetchedCache = false
     private let columns = [
         GridItem(.flexible(), spacing: TVDesign.controlSpacing),
@@ -129,11 +131,11 @@ struct TVNoticesPanel: View {
             content
         }
         .focusSection()
-        .focusScope(panelFocusScope)
+        .focusScope(pageFocusScope)
         .defaultFocus($focused, .group(.all))
         .disabled(isCovered)
         .accessibilityHidden(isCovered)
-        .onExitCommand(perform: onClose)
+        .onExitCommand(perform: handleMenuExit)
         .onAppear {
             guard !isCovered else { return }
             focusCurrentControl()
@@ -155,6 +157,12 @@ struct TVNoticesPanel: View {
             guard wasCovered else { return }
             ignoreFocusChangesUntil =
                 ProcessInfo.processInfo.systemUptime + 0.8
+            menuGuardUntil =
+                ProcessInfo.processInfo.systemUptime + 0.35
+            if case .friend(let friendID) = lastFocused {
+                preferredFriendRestoreID = friendID
+            }
+            focusTreeGeneration &+= 1
             focused = nil
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(180))
@@ -164,12 +172,12 @@ struct TVNoticesPanel: View {
         .task {
             await load(reset: true)
         }
-        .task(id: model.isLoggedIn) {
+        .task(id: model.currentAccountCacheScope) {
             await loadFriends()
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("消息与互动")
-        .accessibilityIdentifier("doutv.notices.panel")
+        .accessibilityIdentifier("doutv.messages.page.content")
         .overlay {
             Color.clear
                 .frame(width: 1, height: 1)
@@ -179,8 +187,15 @@ struct TVNoticesPanel: View {
                 .accessibilityValue(
                     usedPrefetchedCache ? "已预热" : "现场加载"
                 )
-                .accessibilityIdentifier("doutv.notices.prewarm.status")
+                .accessibilityIdentifier("doutv.messages.prewarm.status")
         }
+    }
+
+    private func handleMenuExit() {
+        guard ProcessInfo.processInfo.systemUptime >= menuGuardUntil else {
+            return
+        }
+        onClose()
     }
 
     private var header: some View {
@@ -213,7 +228,7 @@ struct TVNoticesPanel: View {
                     )
                     .focused($focused, equals: .markRead)
                     .disabled(markingRead || loading)
-                    .accessibilityIdentifier("doutv.notices.mark-read")
+                    .accessibilityIdentifier("doutv.messages.mark-read")
                 }
             }
         }
@@ -272,11 +287,16 @@ struct TVNoticesPanel: View {
                         .padding(.vertical, 12)
                         .frame(minWidth: 144, minHeight: 150)
                     }
-                    .buttonStyle(TVNoticeFriendButtonStyle())
+                    .buttonStyle(TVMessageFriendButtonStyle())
+                    .id("\(friend.id).\(focusTreeGeneration)")
                     .focused($focused, equals: .friend(friend.id))
+                    .prefersDefaultFocus(
+                        preferredFriendRestoreID == friend.id,
+                        in: pageFocusScope
+                    )
                     .accessibilityLabel("好友 \(friend.name)")
                     .accessibilityHint("打开作者主页")
-                    .accessibilityIdentifier("doutv.notices.friend")
+                    .accessibilityIdentifier("doutv.messages.friend")
                 }
             }
             .padding(
@@ -287,9 +307,14 @@ struct TVNoticesPanel: View {
         }
         .scrollIndicators(.hidden)
         .focusSection()
+        .onMoveCommand { direction in
+            if direction == .up {
+                focused = .group(selectedGroup)
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("好友")
-        .accessibilityIdentifier("doutv.notices.friends")
+        .accessibilityIdentifier("doutv.messages.friends")
     }
 
     private var hasUnread: Bool {
@@ -318,7 +343,24 @@ struct TVNoticesPanel: View {
                 }
                 .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
                 .focused($focused, equals: .group(group))
-                .accessibilityIdentifier("doutv.notices.group.\(group.id)")
+                .accessibilityIdentifier("doutv.messages.group.\(group.id)")
+                .onMoveCommand { direction in
+                    guard direction == .left || direction == .right else {
+                        return
+                    }
+                    let groups = DouyinNoticeGroup.allCases
+                    guard
+                        let index = groups.firstIndex(of: group)
+                    else {
+                        return
+                    }
+                    let offset = direction == .left ? -1 : 1
+                    let requested = index + offset
+                    guard groups.indices.contains(requested) else {
+                        return
+                    }
+                    focused = .group(groups[requested])
+                }
             }
         }
         .padding(
@@ -349,7 +391,7 @@ struct TVNoticesPanel: View {
                 }
                 .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
                 .focused($focused, equals: .retry)
-                .accessibilityIdentifier("doutv.notices.retry")
+                .accessibilityIdentifier("doutv.messages.retry")
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if items.isEmpty {
@@ -365,7 +407,7 @@ struct TVNoticesPanel: View {
                 }
                 .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
                 .focused($focused, equals: .retry)
-                .accessibilityIdentifier("doutv.notices.retry")
+                .accessibilityIdentifier("doutv.messages.retry")
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -403,6 +445,11 @@ struct TVNoticesPanel: View {
             }
             .scrollIndicators(.hidden)
             .focusSection()
+            .onMoveCommand { direction in
+                if direction == .up {
+                    focused = .group(selectedGroup)
+                }
+            }
         }
     }
 
@@ -414,12 +461,12 @@ struct TVNoticesPanel: View {
             } label: {
                 noticeRow(notice)
             }
-            .buttonStyle(TVNoticeRowButtonStyle())
+            .buttonStyle(TVMessageRowButtonStyle())
             .focused($focused, equals: .notice(notice.id))
             .disabled(openingNoticeID != nil)
             .accessibilityLabel(noticeAccessibilityLabel(notice))
             .accessibilityHint("打开相关作品")
-            .accessibilityIdentifier("doutv.notices.item")
+            .accessibilityIdentifier("doutv.messages.item")
         } else {
             noticeRow(notice)
                 .background(
@@ -427,7 +474,7 @@ struct TVNoticesPanel: View {
                         .fill(.white.opacity(0.035))
                 )
                 .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("doutv.notices.item")
+                .accessibilityIdentifier("doutv.messages.item")
         }
     }
 
@@ -507,9 +554,11 @@ struct TVNoticesPanel: View {
             : "guest"
         if reset {
             guard !loading else { return }
+            loading = true
             errorMessage = nil
             await TVMessagePrewarm.shared.prefetch(model: model)
-            if let cached = TVNoticeMemory.shared.entry(
+            guard !Task.isCancelled else { return }
+            if let cached = TVMessagesMemory.shared.entry(
                 scope: cacheScope,
                 group: requestedGroup
             ) {
@@ -523,8 +572,9 @@ struct TVNoticesPanel: View {
                 maxTime = 0
                 hasMore = false
             }
+        } else {
+            loading = true
         }
-        loading = true
         defer {
             loading = false
             if items.isEmpty {
@@ -538,6 +588,7 @@ struct TVNoticesPanel: View {
                 group: requestedGroup,
                 maxTime: reset ? 0 : maxTime
             )
+            guard !Task.isCancelled else { return }
             let activeScope = model.isLoggedIn
                 ? model.currentAccountCacheScope
                 : "guest"
@@ -553,12 +604,12 @@ struct TVNoticesPanel: View {
             hasMore = page.hasMore
             errorMessage = nil
             if items.isEmpty {
-                TVNoticeMemory.shared.remove(
+                TVMessagesMemory.shared.remove(
                     scope: cacheScope,
                     group: requestedGroup
                 )
             } else {
-                TVNoticeMemory.shared.store(
+                TVMessagesMemory.shared.store(
                     scope: cacheScope,
                     group: requestedGroup,
                     items: items,
@@ -590,12 +641,26 @@ struct TVNoticesPanel: View {
         if model.accountProfile == nil {
             await model.loadAccountProfile()
         }
+        guard
+            !Task.isCancelled,
+            model.isLoggedIn,
+            model.currentAccountCacheScope == scope
+        else {
+            return
+        }
         guard let profile = model.accountProfile else { return }
         do {
             let page = try await model.fetchRelationUsers(
                 .following,
                 for: profile
             )
+            guard
+                !Task.isCancelled,
+                model.isLoggedIn,
+                model.currentAccountCacheScope == scope
+            else {
+                return
+            }
             friends = Array(page.items.prefix(20))
             TVMessagePrewarm.shared.storeFriends(
                 friends,
@@ -607,15 +672,30 @@ struct TVNoticesPanel: View {
     }
 
     private func focusCurrentControl() {
-        focused = lastFocused ?? .group(selectedGroup)
-        resetFocus(in: panelFocusScope)
+        let target = lastFocused ?? .group(selectedGroup)
+        Task { @MainActor in
+            for _ in 0..<4 {
+                guard !isCovered else { return }
+                resetFocus(in: pageFocusScope)
+                await Task.yield()
+                guard !isCovered else { return }
+                focused = target
+                try? await Task.sleep(for: .milliseconds(100))
+                if focused == target {
+                    preferredFriendRestoreID = nil
+                    return
+                }
+            }
+        }
     }
 
     private func focusRetry() async {
         try? await Task.sleep(for: .milliseconds(220))
-        guard items.isEmpty else { return }
+        guard !Task.isCancelled, !isCovered, items.isEmpty else {
+            return
+        }
         focused = .retry
-        resetFocus(in: panelFocusScope)
+        resetFocus(in: pageFocusScope)
     }
 
     private func select(_ group: DouyinNoticeGroup) {
@@ -678,14 +758,14 @@ struct TVNoticesPanel: View {
 }
 
 @MainActor
-final class TVNoticeMemory {
+final class TVMessagesMemory {
     struct Entry {
         let items: [DouyinNoticeItem]
         let maxTime: Double
         let hasMore: Bool
     }
 
-    static let shared = TVNoticeMemory()
+    static let shared = TVMessagesMemory()
 
     private var entries: [String: Entry] = [:]
     private var order: [String] = []
@@ -795,7 +875,7 @@ final class TVMessagePrewarm {
         do {
             let page = try await model.fetchNotices(group: .all)
             guard !Task.isCancelled else { return }
-            TVNoticeMemory.shared.store(
+            TVMessagesMemory.shared.store(
                 scope: scope,
                 group: .all,
                 items: page.items,
@@ -856,19 +936,19 @@ final class TVMessagePrewarm {
     }
 }
 
-private struct TVNoticeRowButtonStyle: ButtonStyle {
+private struct TVMessageRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        TVNoticeRowButtonBody(configuration: configuration)
+        TVMessageRowButtonBody(configuration: configuration)
     }
 }
 
-private struct TVNoticeFriendButtonStyle: ButtonStyle {
+private struct TVMessageFriendButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        TVNoticeFriendButtonBody(configuration: configuration)
+        TVMessageFriendButtonBody(configuration: configuration)
     }
 }
 
-private struct TVNoticeFriendButtonBody: View {
+private struct TVMessageFriendButtonBody: View {
     let configuration: ButtonStyleConfiguration
     @Environment(\.isFocused) private var isFocused
 
@@ -903,7 +983,7 @@ private struct TVNoticeFriendButtonBody: View {
     }
 }
 
-private struct TVNoticeRowButtonBody: View {
+private struct TVMessageRowButtonBody: View {
     let configuration: ButtonStyleConfiguration
     @Environment(\.isFocused) private var isFocused
 

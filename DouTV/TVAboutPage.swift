@@ -1,9 +1,10 @@
 import SwiftUI
 
-struct TVAboutScreen: View {
+struct TVAboutPage: View {
     let onShowNavigation: () -> Void
     @FocusState private var focused: AboutFocus?
     @State private var phoneDestination: AboutPhoneDestination?
+    @State private var menuGuardUntil: TimeInterval = 0
 
     private enum AboutFocus: Hashable {
         case repository
@@ -19,9 +20,8 @@ struct TVAboutScreen: View {
     }
 
     var body: some View {
-        TVPageGlassScaffold(
-            accessibilityIdentifier: "doutv.about.page",
-            style: .plain
+        TVPageScaffold(
+            accessibilityIdentifier: "doutv.about.page"
         ) {
             ScrollView {
                 VStack(alignment: .leading, spacing: TVDesign.moduleSpacing) {
@@ -43,11 +43,15 @@ struct TVAboutScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .defaultFocus($focused, .repository)
-        .onExitCommand {
-            onShowNavigation()
-        }
-        .fullScreenCover(item: $phoneDestination) { destination in
-            TVPhoneContinuationSheet(
+        .onExitCommand(perform: handleMenuExit)
+        .fullScreenCover(
+            item: $phoneDestination,
+            onDismiss: {
+                menuGuardUntil =
+                    ProcessInfo.processInfo.systemUptime + 0.35
+            }
+        ) { destination in
+            TVPhoneContinuationDialog(
                 title: destination.title,
                 url: destination.url,
                 accessibilityPrefix: destination.id,
@@ -55,7 +59,13 @@ struct TVAboutScreen: View {
             )
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("doutv.about.screen")
+    }
+
+    private func handleMenuExit() {
+        guard ProcessInfo.processInfo.systemUptime >= menuGuardUntil else {
+            return
+        }
+        onShowNavigation()
     }
 
     private var versionSection: some View {

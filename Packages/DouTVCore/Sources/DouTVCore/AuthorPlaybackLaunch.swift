@@ -2,9 +2,9 @@ import Foundation
 
 /// Immutable snapshot of the relation list that launched author playback.
 ///
-/// The list view remains mounted while the full-screen player covers it. This
-/// snapshot keeps the routing intent and account-scoped paging state explicit,
-/// so returning to the list can be verified without recreating or refetching it.
+/// The follow page route remains mounted beneath the application-level
+/// author-playback route. This snapshot keeps routing intent and account-scoped
+/// paging state explicit without replacing the active sidebar section.
 public struct FeedRelationListReturnState: Equatable, Sendable {
     public let kind: FeedRelationKind
     public let pager: FeedRelationsPager

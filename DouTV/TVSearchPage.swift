@@ -1,18 +1,31 @@
 import DouTVCore
 import SwiftUI
+import UIKit
 
-struct TVSearchScreen: View {
+struct TVSearchPage: View {
     @ObservedObject var model: FeedViewModel
+    @ObservedObject var appRouter: TVAppRootRouter
     var onDismiss: (() -> Void)? = nil
     let onShowNavigation: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.resetFocus) private var resetFocus
+    @Namespace private var searchFocusScope
     @State private var query = ""
     @State private var showLogin = false
     @State private var showKeyboard = false
     @State private var showAllHotSearches = false
     @State private var authorTarget: FeedItem?
+    @State private var authorPanelSourceFocus: SearchFocus?
+    @State private var suppressNavigationUntil: TimeInterval = 0
     @State private var livePlaybackSourceRoomID: String?
     @State private var pendingResultFocusScope: DouyinSearchScope?
+    @State private var suppressScopeResultAutofocus = false
+    @State private var resultsFocusGeneration = 0
+    @State private var pendingGeneralUserNavigation = false
+    @State private var explicitResultFocusGeneration = 0
+    @State private var suppressDefaultSearchFocus = false
+    @State private var authorPanelFocusTask: Task<Void, Never>?
+    @State private var liveResultFocusTask: Task<Void, Never>?
     @FocusState private var focused: SearchFocus?
 
     private enum SearchFocus: Hashable {
@@ -51,29 +64,96 @@ struct TVSearchScreen: View {
     var body: some View {
         ZStack {
             TVAmbientBackdrop(item: model.current)
-            TVPageGlassScaffold(
-                accessibilityIdentifier: "doutv.search.page.surface",
-                style: .plain
+            TVPageScaffold(
+                accessibilityIdentifier: "doutv.search.page.surface"
             ) {
                 VStack(alignment: .leading, spacing: TVDesign.moduleSpacing) {
                     header
                     searchBar
+                        .id("search.bar.\(resultsFocusGeneration)")
                     scopeSelector
+                        .id("search.scopes.\(resultsFocusGeneration)")
                     results
+                        .id("search.results.\(resultsFocusGeneration)")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(maxHeight: .infinity, alignment: .topLeading)
+            }
+            .disabled(authorTarget != nil)
+            .accessibilityHidden(authorTarget != nil)
+
+            if let authorTarget {
+                GeometryReader { proxy in
+                    TVAuthorPanel(
+                        model: model,
+                        item: authorTarget,
+                        onClose: closeAuthorPanel
+                    )
+                    .frame(
+                        width: min(
+                            TVDesign.trailingPanelWidth,
+                            max(
+                                0,
+                                proxy.size.width
+                                    - TVDesign.floatingPageInset * 2
+                            )
+                        ),
+                        height: min(
+                            TVDesign.authorPageHeight,
+                            max(
+                                0,
+                                proxy.size.height
+                                    - TVDesign.floatingPageInset * 2
+                            )
+                        )
+                    )
+                    .padding(.trailing, TVDesign.floatingPageInset)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .trailing
+                    )
+                }
+                .tvTrailingPanelEntrance()
+                .transition(.identity)
+                .zIndex(2)
             }
         }
         .onAppear {
             query = model.searchKeyword
         }
+        .focusScope(searchFocusScope)
+        .overlay {
+            TVRemoteInputObserver(
+                isActive: capturesSearchFocusNavigation,
+                captureDirectionalPresses: {
+                    capturesSearchFocusNavigation
+                },
+                onDirectionBegan: handleSearchFocusDirection,
+                onHoldBegan: { _ in },
+                onDirectionEnded: { _, _ in }
+            )
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+        }
         .task {
             await model.loadHotSearch()
         }
-        .defaultFocus($focused, .field)
+        .defaultFocus(
+            $focused,
+            suppressDefaultSearchFocus ? nil : .field
+        )
         .task {
             try? await Task.sleep(for: .milliseconds(250))
+            guard
+                !Task.isCancelled,
+                authorTarget == nil,
+                !appRouter.hasPageRoutes,
+                !suppressDefaultSearchFocus,
+                focused == nil
+            else {
+                return
+            }
             focused = .field
         }
         .onChange(of: focused) { _, target in
@@ -86,6 +166,10 @@ struct TVSearchScreen: View {
             } else if focusAllowsResultTransition(target) == false {
                 pendingResultFocusScope = nil
             }
+            if case .scope = target {
+                return
+            }
+            suppressScopeResultAutofocus = false
         }
         .task(id: focused) {
             guard case let .scope(scope) = focused else { return }
@@ -99,48 +183,39 @@ struct TVSearchScreen: View {
             }
             pendingResultFocusScope = scope
             await model.loadSelectedSearchScope()
+            guard !suppressScopeResultAutofocus else {
+                pendingResultFocusScope = nil
+                return
+            }
             focusPendingSearchResultIfReady()
         }
         .fullScreenCover(isPresented: $showLogin, onDismiss: {
+            suppressNavigationUntil =
+                ProcessInfo.processInfo.systemUptime + 0.35
             guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return
             }
             submitSearch(query)
         }) {
-            TVLoginView(model: model, login: model.login)
+            TVLoginDialog(model: model, login: model.login)
         }
         .fullScreenCover(
             isPresented: $showKeyboard,
             onDismiss: {
+                suppressNavigationUntil =
+                    ProcessInfo.processInfo.systemUptime + 0.35
                 focused = .field
                 focusPendingSearchResultIfReady()
             }
         ) {
-            TVSearchInput(model: model, initialQuery: query) { value in
+            TVSearchInputDialog(model: model, initialQuery: query) { value in
                 query = value
                 submitSearch(value)
             }
         }
-        .fullScreenCover(item: $authorTarget) { item in
-            ZStack(alignment: .trailing) {
-                Color.black.opacity(0.72).ignoresSafeArea()
-                TVAuthorPanel(
-                    model: model,
-                    item: item,
-                    onClose: { authorTarget = nil }
-                )
-                .frame(
-                    width: TVDesign.trailingPanelWidth,
-                    height: 1_000
-                )
-                .padding(40)
-                .tvTrailingPanelEntrance()
-                .transition(.identity)
-            }
-            .preferredColorScheme(.dark)
-        }
         .onChange(of: model.livePlaybackContext) { previous, current in
             guard previous != nil, current == nil else { return }
+            suppressDefaultSearchFocus = true
             restoreLiveResultFocus()
         }
         .onChange(of: model.searchLoading) { _, loading in
@@ -149,6 +224,19 @@ struct TVSearchScreen: View {
             focusSearchErrorIfNeeded()
         }
         .onMoveCommand { direction in
+            suppressDefaultSearchFocus = false
+            if direction == .up, focused?.isResult == true {
+                focused = .scope(model.searchScope)
+                return
+            }
+            if direction == .down,
+               model.searchScope == .general,
+               let user = model.generalSearchUsers.first,
+               focused == .result(user.id),
+               let firstVideo = model.searchResults.first {
+                focused = .result(firstVideo.id)
+                return
+            }
             switch (focused, direction) {
             case (.field?, .down), (.submit?, .down):
                 pendingResultFocusScope = nil
@@ -160,7 +248,14 @@ struct TVSearchScreen: View {
                 break
             }
         }
-        .onExitCommand(perform: onShowNavigation)
+        .onExitCommand(perform: handleSearchMenu)
+        .onDisappear {
+            authorPanelFocusTask?.cancel()
+            authorPanelFocusTask = nil
+            liveResultFocusTask?.cancel()
+            liveResultFocusTask = nil
+            suppressDefaultSearchFocus = false
+        }
     }
 
     private var header: some View {
@@ -316,6 +411,24 @@ struct TVSearchScreen: View {
                 .accessibilityValue(
                     model.searchScope == scope ? "已选择" : "未选择"
                 )
+                .onMoveCommand { direction in
+                    if direction == .up {
+                        focused = .field
+                        return
+                    }
+                    if direction == .down {
+                        focusFirstResultForUserDirection(scope)
+                        return
+                    }
+                    guard direction == .left || direction == .right else {
+                        return
+                    }
+                    suppressScopeResultAutofocus = true
+                    moveScope(
+                        from: scope,
+                        direction: direction
+                    )
+                }
             }
             Spacer(minLength: 0)
         }
@@ -328,6 +441,95 @@ struct TVSearchScreen: View {
 
     private var isSearchControlFocused: Bool {
         focused == .field || focused == .submit
+    }
+
+    private var capturesSearchFocusNavigation: Bool {
+        guard authorTarget == nil, !showKeyboard else { return false }
+        if pendingGeneralUserNavigation {
+            return true
+        }
+        if case .scope = focused {
+            return true
+        }
+        return false
+    }
+
+    private func handleSearchFocusDirection(
+        _ type: UIPress.PressType
+    ) {
+        if pendingGeneralUserNavigation {
+            if type == .upArrow {
+                pendingGeneralUserNavigation = false
+                focused = .scope(.general)
+                return
+            }
+            if type == .downArrow,
+               let firstVideo = model.searchResults.first {
+                pendingGeneralUserNavigation = false
+                focused = .result(firstVideo.id)
+            }
+            return
+        }
+        guard case .scope(let scope) = focused else { return }
+        switch type {
+        case .upArrow:
+            focused = .field
+        case .downArrow:
+            focusFirstResultForUserDirection(scope)
+        case .leftArrow:
+            moveScope(from: scope, direction: .left)
+        case .rightArrow:
+            moveScope(from: scope, direction: .right)
+        default:
+            break
+        }
+    }
+
+    private func moveScope(
+        from scope: DouyinSearchScope,
+        direction: MoveCommandDirection
+    ) {
+        explicitResultFocusGeneration &+= 1
+        let scopes = DouyinSearchScope.allCases
+        guard
+            let index = scopes.firstIndex(of: scope)
+        else {
+            return
+        }
+        let requested = direction == .left ? index - 1 : index + 1
+        guard scopes.indices.contains(requested) else { return }
+        focused = .scope(scopes[requested])
+    }
+
+    private func focusFirstResultForUserDirection(
+        _ scope: DouyinSearchScope
+    ) {
+        explicitResultFocusGeneration &+= 1
+        let generation = explicitResultFocusGeneration
+        pendingResultFocusScope = scope
+        Task { @MainActor in
+            for _ in 0..<30 {
+                guard
+                    generation == explicitResultFocusGeneration,
+                    authorTarget == nil,
+                    !showKeyboard,
+                    !showLogin,
+                    !appRouter.hasPageRoutes,
+                    scope == model.searchScope
+                else {
+                    return
+                }
+                if !model.searchLoading,
+                   let target = firstResultFocus {
+                    pendingResultFocusScope = nil
+                    focused = target
+                    return
+                }
+                try? await Task.sleep(
+                    for: .milliseconds(100)
+                )
+            }
+        }
     }
 
     private var firstResultFocus: SearchFocus? {
@@ -406,15 +608,6 @@ struct TVSearchScreen: View {
                 }
             }
         }
-        .onMoveCommand { direction in
-            guard direction == .up, focused?.isResult == true else {
-                return
-            }
-            let scope = model.searchScope
-            Task { @MainActor in
-                focused = .scope(scope)
-            }
-        }
     }
 
     private var currentScopeIsEmpty: Bool {
@@ -446,19 +639,26 @@ struct TVSearchScreen: View {
                         searchUserRow(user)
                     }
                     .buttonStyle(SearchUserRowStyle())
+                    .frame(
+                        maxWidth: .infinity,
+                        alignment: .leading
+                    )
                     .focused($focused, equals: .result(user.id))
                     .accessibilityHint("打开作者主页")
                     .accessibilityIdentifier("doutv.search.general.user")
                     .onMoveCommand { direction in
-                        guard
-                            direction == .down,
-                            let firstVideo = model.searchResults.first
-                        else {
+                        switch direction {
+                        case .up:
+                            focused = .scope(.general)
+                        case .down:
+                            guard
+                                let firstVideo = model.searchResults.first
+                            else {
+                                return
+                            }
+                            focused = .result(firstVideo.id)
+                        default:
                             return
-                        }
-                        let target = SearchFocus.result(firstVideo.id)
-                        Task { @MainActor in
-                            focused = target
                         }
                     }
 
@@ -484,8 +684,8 @@ struct TVSearchScreen: View {
                     }
                 }
                 .padding(.top, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, TVDesign.pageContentInset)
             .padding(.bottom, TVDesign.safeAreaInset)
         }
         .scrollIndicators(.hidden)
@@ -512,7 +712,7 @@ struct TVSearchScreen: View {
                     loadMoreButton
                 }
             }
-            .padding(.horizontal, TVDesign.pageContentInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, TVDesign.safeAreaInset)
         }
         .scrollIndicators(.hidden)
@@ -532,6 +732,10 @@ struct TVSearchScreen: View {
                         searchUserRow(user)
                     }
                     .buttonStyle(SearchUserRowStyle())
+                    .frame(
+                        maxWidth: .infinity,
+                        alignment: .leading
+                    )
                     .focused($focused, equals: .result(user.id))
                     .accessibilityLabel(
                         "\(user.name)，\(FeedFormatting.compactCount(user.followers)) 个粉丝"
@@ -543,7 +747,7 @@ struct TVSearchScreen: View {
                     loadMoreButton
                 }
             }
-            .padding(.horizontal, TVDesign.pageContentInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, TVDesign.safeAreaInset)
         }
         .scrollIndicators(.hidden)
@@ -562,8 +766,7 @@ struct TVSearchScreen: View {
             ) {
                 ForEach(model.searchLiveRooms) { room in
                     Button {
-                        livePlaybackSourceRoomID = room.id
-                        model.playLive(room)
+                        playLiveResult(room)
                     } label: {
                         searchLiveCard(room)
                     }
@@ -578,7 +781,7 @@ struct TVSearchScreen: View {
                     loadMoreButton
                 }
             }
-            .padding(.horizontal, TVDesign.pageContentInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, TVDesign.safeAreaInset)
         }
         .scrollIndicators(.hidden)
@@ -809,6 +1012,7 @@ struct TVSearchScreen: View {
         guard
             !showKeyboard,
             !showLogin,
+            !appRouter.hasPageRoutes,
             let scope = pendingResultFocusScope,
             scope == model.searchScope,
             !model.searchLoading,
@@ -822,6 +1026,7 @@ struct TVSearchScreen: View {
             guard
                 !showKeyboard,
                 !showLogin,
+                !appRouter.hasPageRoutes,
                 pendingResultFocusScope == scope,
                 scope == model.searchScope,
                 !model.searchLoading,
@@ -836,10 +1041,48 @@ struct TVSearchScreen: View {
 
     private func restoreLiveResultFocus() {
         guard let roomID = livePlaybackSourceRoomID else { return }
-        Task { @MainActor in
-            await Task.yield()
-            guard model.livePlaybackContext == nil else { return }
-            focused = .result(roomID)
+        suppressDefaultSearchFocus = true
+        liveResultFocusTask?.cancel()
+        liveResultFocusTask = Task { @MainActor in
+            defer {
+                if !Task.isCancelled {
+                    suppressDefaultSearchFocus = false
+                }
+                liveResultFocusTask = nil
+            }
+            try? await Task.sleep(for: .milliseconds(80))
+            for _ in 0..<10 where appRouter.hasPageRoutes {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard
+                !Task.isCancelled,
+                model.livePlaybackContext == nil,
+                !appRouter.hasPageRoutes
+            else {
+                return
+            }
+            resultsFocusGeneration &+= 1
+            try? await Task.sleep(for: .milliseconds(120))
+            for attempt in 0..<4 {
+                if attempt > 0 {
+                    try? await Task.sleep(
+                        for: .milliseconds(80)
+                    )
+                }
+                focused = .result(roomID)
+                await Task.yield()
+                guard
+                    !Task.isCancelled,
+                    model.livePlaybackContext == nil,
+                    !appRouter.hasPageRoutes
+                else {
+                    return
+                }
+                resetFocus(in: searchFocusScope)
+                if focused == .result(roomID), attempt == 3 {
+                    break
+                }
+            }
         }
     }
 
@@ -847,6 +1090,7 @@ struct TVSearchScreen: View {
         guard
             !showKeyboard,
             !showLogin,
+            !appRouter.hasPageRoutes,
             model.searchError != nil,
             currentScopeIsEmpty,
             focused == nil || focused == .retryResults
@@ -1043,6 +1287,9 @@ struct TVSearchScreen: View {
     }
 
     private func openUser(_ user: DouyinSearchUser) {
+        authorPanelFocusTask?.cancel()
+        authorPanelFocusTask = nil
+        authorPanelSourceFocus = focused
         authorTarget = FeedItem(
             id: "search-user-\(user.id)",
             desc: "",
@@ -1060,6 +1307,85 @@ struct TVSearchScreen: View {
                 ip: user.ip
             )
         )
+    }
+
+    private func playLiveResult(_ room: DouyinLiveRoom) {
+        guard room.bestHLS != nil else {
+            model.showToast("这个直播间暂时没有可播放线路")
+            return
+        }
+        liveResultFocusTask?.cancel()
+        liveResultFocusTask = nil
+        suppressDefaultSearchFocus = true
+        guard let routeToken = appRouter.pushRootPage(
+            routeID: "route.live.playback.page",
+            focusScopeID: "live.playback.page.focus",
+            initialFocusControlID: "player"
+        ) else {
+            suppressDefaultSearchFocus = false
+            return
+        }
+        livePlaybackSourceRoomID = room.id
+        guard model.playLive(room, externalRouteToken: routeToken) else {
+            livePlaybackSourceRoomID = nil
+            suppressDefaultSearchFocus = false
+            _ = appRouter.popRootPage(matching: routeToken.instanceID)
+            return
+        }
+    }
+
+    private func closeAuthorPanel() {
+        guard authorTarget != nil else { return }
+        let returnFocus = authorPanelSourceFocus ?? focused
+        resultsFocusGeneration &+= 1
+        focused = returnFocus
+        if model.searchScope == .general,
+           let user = model.generalSearchUsers.first,
+           returnFocus == .result(user.id) {
+            pendingGeneralUserNavigation = true
+        }
+        authorTarget = nil
+        suppressNavigationUntil =
+            ProcessInfo.processInfo.systemUptime + 0.35
+        authorPanelFocusTask?.cancel()
+        authorPanelFocusTask = Task { @MainActor in
+            for attempt in 0..<4 {
+                try? await Task.sleep(
+                    for: .milliseconds(attempt == 0 ? 80 : 100)
+                )
+                guard !Task.isCancelled, authorTarget == nil else {
+                    return
+                }
+                if attempt == 0 {
+                    authorPanelSourceFocus = nil
+                }
+                focused = nil
+                await Task.yield()
+                focused = returnFocus
+                await Task.yield()
+                guard
+                    !Task.isCancelled,
+                    authorTarget == nil,
+                    focused == returnFocus
+                else {
+                    return
+                }
+                resetFocus(in: searchFocusScope)
+            }
+            authorPanelFocusTask = nil
+        }
+    }
+
+    private func handleSearchMenu() {
+        if authorTarget != nil {
+            closeAuthorPanel()
+            return
+        }
+        guard ProcessInfo.processInfo.systemUptime >= suppressNavigationUntil
+        else {
+            return
+        }
+        onShowNavigation()
     }
 
     private func validatedHTTPURL(_ raw: String) -> URL? {
@@ -1108,7 +1434,7 @@ private struct SearchScopeTabBody: View {
     }
 }
 
-private struct TVSearchInput: View {
+private struct TVSearchInputDialog: View {
     @ObservedObject var model: FeedViewModel
     let onSearch: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -1132,7 +1458,7 @@ private struct TVSearchInput: View {
     }
 
     var body: some View {
-        TVModalScaffold(width: 900) {
+        TVDialogScaffold(width: 900) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 8) {

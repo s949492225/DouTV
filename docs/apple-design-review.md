@@ -84,15 +84,15 @@ The security-verification behavior follows the replicated app rather than bypass
 
 **Applied:** the profile identity header is fixed above the six-tab content library and is the only signed-out login entry. Selecting “My” enters the page without opening a QR sheet automatically; pressing the focused header opens login. No separate login capsule or repeated library-login buttons are rendered. Settings and About are standalone full-screen destinations after the sidebar separator. Cover and avatar artwork is fetched only over HTTP(S); the app stores no local media copies.
 
-Messages is a top-level destination. Its leading content follows the reference message page with a friend-avatar strip before the notification categories; each friend card opens the existing author page, and an empty following list hides the strip. The “Collections” library tab exposes the music/mix/series secondary page, while watch later is its own tab. Comments use a floating right panel with 40 pt screen clearance on every side. Relations, messages, and music/mix/series use dedicated pages rather than nested glass on top of glass.
+Messages is a top-level destination. Its leading content follows the reference message page with a friend-avatar strip before the notification categories; each friend card opens the existing author page, and an empty following list hides the strip. The “Collections” library tab exposes the music/mix/series secondary page, while watch later is its own tab. Comments use a floating right panel with 40 pt screen clearance on every side. Following, Followers, Messages, and music/mix/series use dedicated plain pages rather than nested glass on top of glass.
 
 The author page follows the iPad reference's hierarchy without taking over half the display. It uses the same 600 pt trailing-panel width as every other right-side panel, with 40 pt screen clearance, full 34 pt corners, the navigation panel's `ultraThinMaterial`, border, highlight, and shadow, a fixed 24 pt content inset, a compact identity header, a single-row text metrics band, a multiline left-aligned bio, and a works-only two-column grid. A short profile fully shows the first two rows; a multiline bio is allowed to push the grid down and scroll. Focused cards remain fully visible without overlapping adjacent cards or boundaries. Avatar, metrics, bio, and grid are separated by explicit module boundaries.
 
 Opening a work follows the replicated app's standalone list-player behavior: the author panel remains as the source return context, while a separate full-screen SwiftUI page owns the video. It reuses the home player's persistent metadata/actions, Select-only progress, auto-hide, and Menu layering, replaces the navigation Menu control with a persistent non-focusable leading back indicator, filters navigation to the source author, prefetches the next author page four items from the tail, and deduplicates merged works. Author playback horizontal directions both enter the persistent action rail; only progress owns Seek. Author, Comments, and More panels open within this new page rather than navigating back to the home layer. The page owns a separate author-panel cache whose first grid presentation is seeded from the active author queue and whose profile, works, pagination, focus, and “刚刚看过” state remain local to that panel instance. Closing and reopening the same panel restores its last focused work and position unless playback changed. On dismissal, the source panel returns with its own unchanged queue, cursor, focus, scroll position, and “刚刚看过” state; secondary state is never merged into the home surface.
 
-Following and follower destinations now mirror the replicated app as single-purpose list pages instead of adding a second in-panel tab hierarchy. The title carries the loaded/total count, each row uses the familiar avatar, nickname, and one-line signature pattern, pagination continues at the list edge, and completion uses the restrained “到底了” footer. tvOS keeps its larger type and focus highlight without adding chevrons or duplicate relationship labels. Selecting a relationship user enters the existing author-playback subroute with its author panel already visible, rather than opening a nested author panel. The user’s own follower rows replace the mobile context menu with one visible secondary Remove focus target and a system confirmation alert, preserving the capability without inventing a remote long-press.
+Following and follower destinations mirror the replicated app as separate application-root list pages instead of adding a second in-panel tab hierarchy or a business-specific route type. The title carries the loaded/total count, each row uses the familiar avatar, nickname, and one-line signature pattern, pagination continues at the list edge, and completion uses the restrained “到底了” footer. tvOS keeps its larger type and focus highlight without adding chevrons or duplicate labels. Selecting a listed user pushes the author-playback page route with its author panel already visible. The user’s own follower rows replace the mobile context menu with one visible secondary Remove focus target and a system confirmation alert, preserving the capability without inventing a remote long-press.
 
-Relation destinations remain internal subroutes of the owning ProfilePage. The covered profile root leaves input and accessibility ownership, and the relation page remains mounted while author playback is presented. Returning restores the same relation pager, loaded users, scroll position, and focused row before the next Menu restores the original relationship metric. This removes both the old double-blur relation surface and the intermediate nested-author view.
+Following and follower destinations are independent entries in the application root route stack. No `profileRoot` or `RelationsRoute` instance is created. The covered My section leaves input and accessibility ownership; the selected list page remains mounted while author playback is presented. Returning restores the same pager, loaded users, scroll position, and focused row before the next Menu restores the source metric. This removes the old double-blur surface and the intermediate nested-author view.
 
 Library data is a network product with an account-scoped stale-while-revalidate cache. The cache key is derived from a SHA-256 hash of session identity rather than a raw Cookie, is restored before the refresh, and is purged on account change or logout. This preserves fast return visits without exposing one profile's account library to another.
 
@@ -104,7 +104,7 @@ Library data is a network product with an account-scoped stale-while-revalidate 
 
 ### Medium: spacing and type scale were normalized
 
-The playback overlay now uses one 30 pt horizontal baseline for the passive leading glyph, bottom metadata, progress strip, and trailing action rail. The timeline and elapsed/duration labels sit 60 pt above the bottom edge, with only their gradient continuing to the edge so the transport row reads inside the screen. Comments, live chat, leading navigation, and author detail share one 40 pt screen-clearance rule. Author detail remains a free-floating page rather than an edge-attached panel, while relations, notices, and collected topics use compact centered cards with explicit outer margins. Focus scaling is anchored toward the screen interior so growth never collides with the floating borders.
+The playback overlay now uses one 30 pt horizontal baseline for the passive leading glyph, bottom metadata, progress strip, and trailing action rail. The timeline and elapsed/duration labels sit 60 pt above the bottom edge, with only their gradient continuing to the edge so the transport row reads inside the screen. Comments, live chat, leading navigation, and author detail share one 40 pt screen-clearance rule. Author detail remains a trailing panel; Following, Followers, Messages, and Collections are plain pages, while any cards inside them belong to their content layer. Focus scaling is anchored toward the screen interior so growth never collides with page or panel boundaries.
 
 The leading playback navigation control is now a persistent 60×60 pt passive icon-only circle on the main player. It exposes a non-actionable accessibility description without adding visible “菜单” copy, cannot receive focus, and does not respond to Select. The author playback route uses the same passive treatment with a back symbol. Physical Menu is the only navigation/back control on these playback surfaces; the glyph visibility still does not depend on the progress layer.
 
@@ -112,19 +112,19 @@ The full-screen playback routes now lay out in physical-screen coordinates and a
 
 The author page now follows the Douyin web profile hierarchy in a 600 pt floating `ultraThinMaterial` glass panel with a fixed 24 pt ScrollView viewport inset on all four sides. Its 552 pt profile cover uses only `cover_url / white_cover_url`, maintains the fixed 3:1 ratio (`184 pt` high), and uses a complete 24 pt continuous-corner treatment rather than entering the panel edge. The cover contains the 128 pt foreground avatar, name, Douyin ID, and follow action inset another 20 pt from the cover edge; the multiline bio, IP, three text metrics, and works-only grid follow below. The real 1125×633 artwork is fill-cropped and never sets page height. The player remains full-screen with aspect-fill behind the glass. Author detail adds no avatar atmosphere, page-wide scrim, or second material layer. The metrics use equal-width columns and the works count and related-mode switch are removed. Scrolled content is clipped to the fixed inset viewport, while the focused card remains fully visible with its scale, stroke, and glow. Selecting a work presents the separate full-screen author player and restores the prior feed item and playback state when closed. No top-right close control is added.
 
-Full-screen destinations use `TVPageGlassScaffold` in its plain style with 60 pt outer clearance; trailing panels use one 600 pt `ultraThinMaterial` treatment with 34 pt continuous corners, border, highlight, elevation, and a Reduce Transparency fallback. Author detail, comments, playback More, and live chat share the trailing geometry. `TVModalScaffold` is reserved for scoped tasks such as login and text input. Content cards stay in the content layer and do not stack additional material. Control groups use 16 pt spacing, independent modules use at least 28 pt, and focused controls retain at least 12 pt clearance from neighbors and borders. Menu is the single dismissal path.
+Full-screen destinations use `TVPageScaffold` in its plain style with 60 pt outer clearance; trailing panels use one 600 pt `ultraThinMaterial` treatment with 34 pt continuous corners, border, highlight, elevation, and a Reduce Transparency fallback. Author detail, comments, playback More, and live chat share the trailing geometry. `TVDialogScaffold` is reserved for scoped tasks such as login and text input. Content cards stay in the content layer and do not stack additional material. Control groups use 16 pt spacing, independent modules use at least 28 pt, and focused controls retain at least 12 pt clearance from neighbors and borders. Menu is the single dismissal path.
 
 The page scaffold now positions every non-playback root explicitly in the physical screen coordinate space and uses the same 60 pt value on leading, trailing, top, and bottom. This prevents the horizontal safe-area expansion used by full-screen playback from turning the page margin into a left-only inset. Search, My, About, Messages, Settings, and Live Browser therefore share one centered plain-page boundary.
 
 Persistent instructional copy was removed from the sidebar, search, playback settings, live browser, and live player overlays. The same guidance remains in accessibility hints or appears only when an error requires an action, keeping playback surfaces focused on content.
 
-Side panels now use an explicit focus-and-input gate. Comments, playback More, author detail, relations, notices, collections, and live chat move focus into the newly presented surface on appearance and disable the underlying video or covered panel for directional input. Comments, playback More, author detail, and live chat float over a full-size video without changing its frame or layout. Covered relation pages are removed from both focus and accessibility while a nested author page is visible. This keeps every arrow press scoped to what is visually on top, restores the prior layer after one Menu press, and restores feed paging only after the final panel closes; Seek becomes available again only after Select reveals the progress track. On shorts screens, one remote Play/Pause press toggles playback and exposes a labeled floating state; a second press within 0.38 seconds refreshes the feed. Live playback retains play/pause.
+Side panels now use an explicit focus-and-input gate. Comments, playback More, author detail, and live chat move focus into the newly presented surface on appearance and disable the underlying video or covered panel for directional input. Comments, playback More, author detail, and live chat float over a full-size video without changing its frame or layout. Following, followers, collections, and playback pages use the application root route stack instead. Covered pages are removed from both focus and accessibility while a higher route is visible. This keeps every arrow press scoped to what is visually on top, restores the prior layer after one Menu press, and restores feed paging only after the final layer closes; Seek becomes available again only after Select reveals the progress track. On shorts screens, one remote Play/Pause press toggles playback and exposes a labeled floating state; a second press within 0.38 seconds refreshes the feed. Live playback retains play/pause.
 
 The presentation hierarchy is now explicit and testable: global modal, highest side-panel depth, page overlay, playback controls, then playback surface. A global modal outranks every side panel; a nested side panel owns all focus until dismissed; and directional playback commands are unavailable whenever any higher layer owns focus. `TVPresentationStack` in `DouTVCore` encodes this order, single-layer dismissal, and the playback direction gate.
 
 Shorts playback now exposes both initial item loading and playback stalls through `AVPlayerItem.status` and `AVPlayer.timeControlStatus`. A compact buffering badge appears only after 350 ms. Playback failure presents a focus-isolated recovery page with Retry and Next; the video surface is removed from directional focus until recovery.
 
-Startup now follows DouDuo's cache-first behavior while retaining one visible status owner. The account-scoped ten-minute recommendation snapshot is restored before network work begins, supplying the queue, current item, playback surface, and focus without a blocking cover; the signed request then refreshes and replaces that data in the background. If no usable snapshot exists, the app presents a separate edge-to-edge startup page rather than decorating an empty player: the complete transparent project lockup is extracted directly from the App Icon, preserving its original graphic-to-`tv` proportions, with a system progress indicator over a dark neutral spotlight. The lockup has no card background and is intentionally sized for TV viewing distance. The page intentionally omits menu and navigation surfaces; its focusable page consumes remote input and absorbs Menu so the loading page cannot accidentally open navigation or leak to the system. Video buffering and explicit refresh remain suppressed until their own valid states, preventing stacked prompts. This applies `loading.md > Best practices`, which favors immediate context and reserved, non-decorative waiting feedback.
+Startup now follows DouDuo's cache-first behavior while retaining one visible status owner. The stable-account-scoped ten-minute recommendation snapshot is filtered through the same seen-ID policy as network paging before it supplies a queue, current item, playback surface, and focus without a blocking cover. If no unseen snapshot exists, the app presents a separate edge-to-edge startup page rather than decorating an empty player: the complete transparent project lockup is extracted directly from the App Icon, preserving its original graphic-to-`tv` proportions, with a system progress indicator over a dark neutral spotlight. The lockup has no card background and is intentionally sized for TV viewing distance. The page intentionally omits menu and navigation surfaces; its focusable page consumes remote input and absorbs Menu so the loading page cannot accidentally open navigation or leak to the system. Video buffering and explicit refresh remain suppressed until their own valid states, preventing stacked prompts. This applies `loading.md > Best practices`, which favors immediate context and reserved, non-decorative waiting feedback.
 
 The author page is works-only. The former `作品 / 相关` tabs, related request path, cached related pager, and mode focus state were removed so the first work row has one unambiguous upward focus target: Follow.
 
@@ -217,7 +217,7 @@ Simulator stress testing found that a duplicate Menu event after closing Live Co
 
 The reference app keeps application settings, the current-video action menu, messages, and personal content in separate destinations. TV width also supports denser grids than the phone source.
 
-**Applied:** Settings and About are standalone full-screen pages. Current-video controls, refresh, watch later, and not-interested now open from the right action rail’s More entry in a 600 pt trailing panel; sharing is intentionally omitted. Messages is a top-level destination. My follows the reference structure with left-aligned “获赞、关注、粉丝,” followed by six content-library tabs where Works appears only as a tab, and a responsive six-column grid. Search uses the reference text-tab hierarchy (“综合、视频、用户、直播”), two-column user rows, and portrait live cards. Messages and relationship lists use two TV columns. Comments remain single-column for reading.
+**Applied:** Settings and About are full-screen section destinations hosted by the shared `TVRootPage`. Current-video controls, refresh, watch later, and not-interested open from the right action rail’s More entry in a 600 pt trailing panel; sharing is intentionally omitted. Messages is a top-level destination. My follows the reference structure with left-aligned “获赞、关注、粉丝,” followed by six content-library tabs where Works appears only as a tab, and a responsive six-column grid. Search uses the reference text-tab hierarchy (“综合、视频、用户、直播”), two-column user rows, and portrait live cards. Messages can use a two-column content grid; Following and Followers deliberately use one-column plain rows. Comments remain single-column for reading.
 
 The progress track is 4 pt high and 8 pt focused. Background, buffered, elapsed, thumb, outline, and halo share a neutral white visual family. When hidden, all of those elements leave layout and the persistent metadata falls to the 60 pt bottom-safe position. When visible, the title/music and status/time rows use balanced compact clearance around the timeline, and the status row lands on the 60 pt safe edge. The focus capsule keeps 12 pt around the track ends and remains visually separate from the status row. Module gaps remain at least 16 pt between controls and 28 pt between independent modules.
 
@@ -231,9 +231,9 @@ The hidden metadata state now relies on the tvOS vertical safe area rather than 
 
 ### High: repeated recommendations and incomplete following behavior
 
-The reference app treats Recommendation as an account-specific discovery feed and Following as a chronological feed from followed authors. Applying one generic paging policy to both caused repeated recommendations after refresh while losing the retained following queue and current work during channel switches.
+The reference app treats Recommendation as an account-specific discovery feed and Following as a chronological feed from followed authors. Applying one generic paging policy to both caused repeated recommendations after refresh while losing the retained following queue and current work during channel switches. Its cold-start path also removes watched cached videos before offering immediate playback.
 
-**Applied:** Recommendation now keeps a persisted, account-scoped seen-ID history capped at 5000 entries, excludes the active queue on refresh, deduplicates every incoming page, and fills toward six fresh items across at most eight requests. Following deliberately ignores seen-history filtering, retains its queue and current item across navigation, deduplicates pages by work ID, and stops on an empty page or a cursor that does not advance.
+**Applied:** Recommendation now keeps a persisted seen-ID history under a stable account identity rather than rotating session credentials, caps it at 5000 entries, excludes the active queue on refresh and startup-snapshot restore, deduplicates every incoming page, and fills toward six fresh items across at most eight requests. Existing session-scoped records migrate once to the stable namespace. Following deliberately ignores seen-history filtering, retains its queue and current item across navigation, deduplicates pages by work ID, and stops on an empty page or a cursor that does not advance.
 
 ### High: danmaku existed only as a hidden list
 
@@ -630,3 +630,62 @@ panel that owns them. Secondary selections no longer leak back into the source
 panel. Four focused UI cases and the directly affected playback restoration
 unit passed. The real-network author journey also passed after switching a
 work in the secondary panel, closing/reopening its panel, and returning home.
+
+### v0.3.6 root-page navigation, plain lists, and naming consistency
+
+**Summary: Good.**
+Following and followers now read as independent application pages rather than
+cards or Profile-owned subviews. The shared `TVFollowListPage` implementation
+uses one plain, full-width user row per entry, while the router represents the
+surfaces as ordinary `route.following.page` and `route.followers.page` entries
+above one persistent `TVRootPage` base at `route.app.root`.
+
+`layout.md › Visual hierarchy` and `lists-and-tables.md › Best practices` favor
+one scannable row pattern over card repetition for people, names, and
+signatures. The page keeps a physical-screen 60 pt boundary, places the passive
+back mark at `(60, 60)`, and begins the 32 pt title at `x = 156`. Focus uses a
+leading marker, brightness, and shadow inside the unchanged row width. The
+follower Remove action is inline and secondary rather than another capsule card.
+
+`focus-and-selection.md › Best practices` supports preserving the user’s prior
+position when content is covered and restored. The source My page remains
+mounted while a Following/Followers route is active. Listed-user author playback
+is a second root-stack page layer above both `route.app.root` and the list page;
+the list page remains mounted with its pager, scroll position, and logical row
+focus. Delayed focus work is tied to the page instance and active route
+generation, so a stale load cannot focus a page that has already been popped.
+
+`modality.md › Best practices` and `materials.md › Liquid Glass` support the
+component split. Full-screen destinations use `Page`; focus-isolated trailing
+surfaces use `Panel`; login, editing, account, and continuation tasks use
+`Dialog`. `TVPageScaffold` now has no glass-card presentation at all. Only the
+sidebar, trailing panels, controls, and task dialogs retain functional glass.
+
+Collections follows the same ownership model. Selecting a collection topic
+pushes `route.collection.playback.page.*` above the mounted `route.collections.page` page.
+Closing playback restores the source topic; closing the collection page then
+restores the Profile Collections entry. The full UI suite verifies that
+two-layer return path, the follower-list layers, and the final 60 pt coordinate
+checks.
+
+Recommendation cold-start behavior now follows the reference app rather than
+treating the previous session as automatically restorable. The snapshot is a
+transport hint only: watched IDs are removed, the first unseen item may own the
+initial video focus, and an all-watched snapshot falls back to network loading.
+This preserves immediate playback without showing the same short again after a
+relaunch. The About page accessibility tree also contains one page container
+instead of duplicate nested identifiers, so automated focus and frame checks
+resolve a single element.
+
+The author panel now attaches `onExitCommand` only when it owns Menu dismissal.
+Inside `TVFeedPage`, the feed owns that command, preventing the focused panel
+from swallowing the first Menu press. The regression was caught by the full UI
+run and the focused author-panel retest now passes.
+
+Final review verdict: no Critical or High design issue remains. Generic tvOS
+Debug and Release builds passed; Core, JavaScriptCore, tvOS unit, and all
+non-opt-in tvOS UI lanes passed with zero failures. The full UI run executed 81
+tests in 1,786.092 seconds with 6 explicit real-network/system-reference skips.
+Section 10 was reviewed for the changed route hierarchy, focus ownership, plain
+list treatment, trailing-panel behavior, functional-glass scope, and
+accessibility-tree isolation.

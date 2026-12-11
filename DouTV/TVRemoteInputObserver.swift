@@ -60,6 +60,7 @@ struct TVRemoteInputObserver: UIViewRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         private weak var window: UIWindow?
+        private var recognizersAttached = false
         private let recognizer = DirectionalPressGestureRecognizer()
         private let panRecognizer = UIPanGestureRecognizer(
             target: nil,
@@ -118,22 +119,44 @@ struct TVRemoteInputObserver: UIViewRepresentable {
                     && !panIsActive
                     && (self.captureDirectionalPresses?() ?? false)
             }
+            synchronizeRecognizerAttachment()
         }
 
         func attach(to window: UIWindow?) {
-            guard self.window !== window else { return }
-            detach()
-            guard let window else { return }
+            if self.window !== window {
+                removeRecognizers()
+            }
             self.window = window
-            window.addGestureRecognizer(recognizer)
-            window.addGestureRecognizer(panRecognizer)
+            synchronizeRecognizerAttachment()
         }
 
         func detach() {
-            guard let window else { return }
+            removeRecognizers()
+            self.window = nil
+        }
+
+        private func synchronizeRecognizerAttachment() {
+            guard let window else {
+                removeRecognizers()
+                return
+            }
+            if isActive, !recognizersAttached {
+                window.addGestureRecognizer(recognizer)
+                window.addGestureRecognizer(panRecognizer)
+                recognizersAttached = true
+            } else if !isActive, recognizersAttached {
+                removeRecognizers()
+            }
+        }
+
+        private func removeRecognizers() {
+            guard recognizersAttached, let window else {
+                recognizersAttached = false
+                return
+            }
             window.removeGestureRecognizer(recognizer)
             window.removeGestureRecognizer(panRecognizer)
-            self.window = nil
+            recognizersAttached = false
         }
 
         func gestureRecognizerShouldBegin(

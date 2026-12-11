@@ -7,8 +7,8 @@ struct TVCommentsPanel: View {
     let onClose: () -> Void
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: CommentFocus?
-    @State private var showComposer = false
-    @State private var showDanmakuComposer = false
+    @State private var showCommentComposerDialog = false
+    @State private var showDanmakuComposerDialog = false
     @State private var showLogin = false
     @State private var replyTarget: CommentItem?
     @State private var replyThread: CommentItem?
@@ -19,6 +19,9 @@ struct TVCommentsPanel: View {
     @State private var replyThreadError: String?
     @State private var selectedTab: PanelTab = .comments
     @State private var deleteTarget: CommentItem?
+    @State private var menuGuardUntil: TimeInterval = 0
+    @State private var preferredRestoreFocus: CommentFocus?
+    @State private var replyThreadFocusTask: Task<Void, Never>?
     @Namespace private var panelFocusScope
 
     private enum CommentFocus: Hashable {
@@ -73,6 +76,10 @@ struct TVCommentsPanel: View {
                 resetFocus(in: panelFocusScope)
             }
         }
+        .onDisappear {
+            replyThreadFocusTask?.cancel()
+            replyThreadFocusTask = nil
+        }
         .onAppear {
             focused = .compose
             resetFocus(in: panelFocusScope)
@@ -126,49 +133,49 @@ struct TVCommentsPanel: View {
         } message: {
             Text("删除后无法恢复。")
         }
-        .fullScreenCover(isPresented: $showComposer, onDismiss: {
+        .fullScreenCover(isPresented: $showCommentComposerDialog, onDismiss: {
+            menuGuardUntil =
+                ProcessInfo.processInfo.systemUptime + 0.35
             replyTarget = nil
             Task { @MainActor in
                 if replyThread != nil {
                     await loadReplyThread(reset: true)
                 } else {
-                    try? await Task.sleep(for: .milliseconds(120))
-                    focused = .compose
-                    resetFocus(in: panelFocusScope)
+                    await restoreFocus(to: .compose)
                 }
             }
         }) {
-            TVCommentComposer(
+            TVCommentComposerDialog(
                 model: model,
-                isPresented: $showComposer,
+                isPresented: $showCommentComposerDialog,
                 replyTarget: replyTarget,
                 threadRoot: replyThread
             )
         }
         .fullScreenCover(
-            isPresented: $showDanmakuComposer,
+            isPresented: $showDanmakuComposerDialog,
             onDismiss: {
+                menuGuardUntil =
+                    ProcessInfo.processInfo.systemUptime + 0.35
                 Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(120))
-                    focused = .danmakuCompose
-                    resetFocus(in: panelFocusScope)
+                    await restoreFocus(to: .danmakuCompose)
                 }
             }
         ) {
-            TVDanmakuComposer(
+            TVDanmakuComposerDialog(
                 model: model,
-                isPresented: $showDanmakuComposer
+                isPresented: $showDanmakuComposerDialog
             )
         }
         .fullScreenCover(isPresented: $showLogin, onDismiss: {
+            menuGuardUntil =
+                ProcessInfo.processInfo.systemUptime + 0.35
             Task { await model.reloadAfterLoginIfNeeded() }
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(120))
-                focused = .compose
-                resetFocus(in: panelFocusScope)
+                await restoreFocus(to: .compose)
             }
         }) {
-            TVLoginView(model: model, login: model.login)
+            TVLoginDialog(model: model, login: model.login)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("doutv.comments.panel")
@@ -251,7 +258,7 @@ struct TVCommentsPanel: View {
         VStack(spacing: TVDesign.controlSpacing) {
             Button {
                 replyTarget = nil
-                showComposer = true
+                showCommentComposerDialog = true
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "keyboard")
@@ -267,6 +274,10 @@ struct TVCommentsPanel: View {
             }
             .buttonStyle(TVPanelWideButtonStyle())
             .focused($focused, equals: .compose)
+            .prefersDefaultFocus(
+                preferredRestoreFocus == .compose,
+                in: panelFocusScope
+            )
             .accessibilityIdentifier("doutv.comments.compose")
 
             HStack(spacing: TVDesign.controlSpacing) {
@@ -295,7 +306,7 @@ struct TVCommentsPanel: View {
 
     private var danmakuComposer: some View {
         Button {
-            showDanmakuComposer = true
+            showDanmakuComposerDialog = true
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "text.bubble")
@@ -311,6 +322,10 @@ struct TVCommentsPanel: View {
         }
         .buttonStyle(TVPanelWideButtonStyle())
         .focused($focused, equals: .danmakuCompose)
+        .prefersDefaultFocus(
+            preferredRestoreFocus == .danmakuCompose,
+            in: panelFocusScope
+        )
         .accessibilityIdentifier("doutv.danmaku.compose")
         .padding(
             .horizontal,
@@ -367,7 +382,7 @@ struct TVCommentsPanel: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 Button {
                                     replyTarget = reply
-                                    showComposer = true
+                                    showCommentComposerDialog = true
                                 } label: {
                                     commentRow(reply)
                                 }
@@ -414,7 +429,7 @@ struct TVCommentsPanel: View {
 
             Button {
                 replyTarget = nil
-                showComposer = true
+                showCommentComposerDialog = true
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "arrowshape.turn.up.left")
@@ -641,7 +656,7 @@ struct TVCommentsPanel: View {
         return VStack(alignment: .leading, spacing: 0) {
             Button {
                 replyTarget = displayed
-                showComposer = true
+                showCommentComposerDialog = true
             } label: {
                 commentRow(displayed)
             }
@@ -863,24 +878,43 @@ struct TVCommentsPanel: View {
 
     private func closeReplyThread() {
         guard let thread = replyThread else { return }
+        menuGuardUntil =
+            ProcessInfo.processInfo.systemUptime + 0.35
         withAnimation(.easeInOut(duration: 0.18)) {
             replyThread = nil
             replyThreadItems = []
             replyThreadError = nil
         }
-        Task { @MainActor in
+        replyThreadFocusTask?.cancel()
+        replyThreadFocusTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(140))
+            guard !Task.isCancelled else { return }
             focused = .replies(thread.id)
             resetFocus(in: panelFocusScope)
+            replyThreadFocusTask = nil
         }
     }
 
     private func handleExit() {
+        guard ProcessInfo.processInfo.systemUptime >= menuGuardUntil else {
+            return
+        }
         if replyThread != nil {
             closeReplyThread()
         } else {
             onClose()
         }
+    }
+
+    private func restoreFocus(to target: CommentFocus) async {
+        preferredRestoreFocus = target
+        await Task.yield()
+        resetFocus(in: panelFocusScope)
+        try? await Task.sleep(for: .milliseconds(80))
+        guard !Task.isCancelled else { return }
+        focused = target
+        try? await Task.sleep(for: .milliseconds(120))
+        preferredRestoreFocus = nil
     }
 
     private func loadReplyThread(reset: Bool) async {
@@ -955,7 +989,7 @@ struct TVCommentsPanel: View {
     }
 }
 
-private struct TVDanmakuComposer: View {
+private struct TVDanmakuComposerDialog: View {
     @ObservedObject var model: FeedViewModel
     @ObservedObject private var emojiStore = TVCommentEmojiStore.shared
     @Binding var isPresented: Bool
@@ -969,7 +1003,7 @@ private struct TVDanmakuComposer: View {
     }
 
     var body: some View {
-        TVModalScaffold(width: 900) {
+        TVDialogScaffold(width: 900) {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("发送弹幕")

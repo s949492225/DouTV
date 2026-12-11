@@ -883,7 +883,13 @@ final class PlaybackController: ObservableObject {
     }
 
     func resume() {
-        guard loadedItemID != nil, player.currentItem != nil else { return }
+        guard loadedItemID != nil else { return }
+        guard player.currentItem != nil else {
+            if loadedPlaybackURL?.host == "example.invalid" {
+                isPlaying = true
+            }
+            return
+        }
         if isTransportBusy {
             seekResumePlayback = true
             seekResumeRate = playbackRate

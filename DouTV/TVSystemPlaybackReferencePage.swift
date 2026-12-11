@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Debug-only visual and remote-interaction baseline for the production custom
 /// transport. This screen is never compiled into a Release build.
-struct TVSystemPlaybackReferenceScreen: View {
+struct TVSystemPlaybackReferencePage: View {
     let url: URL
     @State private var player = AVPlayer()
 

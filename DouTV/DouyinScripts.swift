@@ -734,7 +734,7 @@ enum DouyinScripts {
     });
     """#
 
-    static let relations = #"""
+    static let followList = #"""
     const protectedHeaders = {
       'x-tt-argus': '1',
       'x-secsdk-csrf-token': 'DOWNGRADE'

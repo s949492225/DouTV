@@ -1,132 +1,45 @@
 import DouTVCore
 import SwiftUI
 
-enum TVProfileSubroute: Equatable {
-    case root
-    case relations(FeedRelationKind)
-    case authorPlayback(String)
+struct TVFollowMetricFocusRequest: Equatable {
+    let kind: FeedRelationKind
+    let generation: UUID
 }
 
-@MainActor
-final class TVProfileRouteController: ObservableObject {
-    @Published private(set) var current: TVProfileSubroute = .root
-    @Published private(set) var focusStack = TVRouteFocusStack()
-    let pageInstanceID = UUID()
-
-    init() {
-        _ = focusStack.reset(
-            to: "profile.subroute.root",
-            focusScopeID: "profile.root.focus"
-        )
-    }
-
-    var activeToken: TVRouteFocusToken? {
-        focusStack.activeToken
-    }
-
-    var activeInstanceID: UUID? {
-        focusStack.activeNode?.instanceID
-    }
-
-    @discardableResult
-    func pushRelations(
-        _ kind: FeedRelationKind
-    ) -> TVRouteFocusToken {
-        let token = focusStack.push(
-            routeID: "profile.subroute.relations.\(kind.rawValue)",
-            focusScopeID: "profile.relations.\(kind.rawValue).focus"
-        )
-        current = .relations(kind)
-        return token
-    }
-
-    @discardableResult
-    func pushAuthorPlayback(
-        authorID: String
-    ) -> TVRouteFocusToken {
-        let token = focusStack.push(
-            routeID: "profile.subroute.author.\(authorID)",
-            focusScopeID: "profile.author.playback.focus",
-            initialFocusControlID: "author.panel.loading"
-        )
-        current = .authorPlayback(authorID)
-        return token
-    }
-
-    @discardableResult
-    func pop(
-        matching token: TVRouteFocusToken
-    ) -> TVRouteFocusPopResult? {
-        let active = activeToken(for: token.instanceID) ?? token
-        guard let result = focusStack.pop(matching: active) else {
-            return nil
-        }
-        current = subroute(for: focusStack.activeNode?.routeID)
-        return result
-    }
-
-    func isActive(_ token: TVRouteFocusToken) -> Bool {
-        focusStack.isActive(token)
-    }
-
-    func isActive(instanceID: UUID) -> Bool {
-        activeInstanceID == instanceID
-    }
-
-    func activeToken(for instanceID: UUID) -> TVRouteFocusToken? {
-        guard activeInstanceID == instanceID else { return nil }
-        return focusStack.activeToken
-    }
-
-    @discardableResult
-    func updateFocus(
-        for token: TVRouteFocusToken,
-        controlID: String?
-    ) -> Bool {
-        focusStack.updateFocus(for: token, controlID: controlID)
-    }
-
-    private func subroute(for routeID: String?) -> TVProfileSubroute {
-        guard let routeID else { return .root }
-        if routeID.hasPrefix("profile.subroute.author.") {
-            return .authorPlayback(
-                String(routeID.dropFirst(
-                    "profile.subroute.author.".count
-                ))
-            )
-        }
-        if routeID == "profile.subroute.relations.following" {
-            return .relations(.following)
-        }
-        if routeID == "profile.subroute.relations.followers" {
-            return .relations(.followers)
-        }
-        return .root
-    }
-}
-
-struct TVProfileScreen: View {
+struct TVProfilePage: View {
     @ObservedObject var model: FeedViewModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let onShowNavigation: () -> Void
-    let onOpenCurrentVideo: () -> Void
-    @StateObject private var routeController = TVProfileRouteController()
+    let onOpenLibraryPlayback: (
+        FeedItem,
+        DouyinLibraryKind
+    ) -> Void
+    let onOpenCollections: () -> Void
+    let onOpenFollowPage: (
+        FeedRelationKind,
+        FeedUserProfile
+    ) -> Void
+    let isCovered: Bool
+    let followMetricFocusRequest: TVFollowMetricFocusRequest?
+    let collectionFocusRequest: UUID?
+    @Environment(\.resetFocus) private var resetFocus
+    @State private var pageInstanceID = UUID()
     @State private var showLogin = false
     @State private var confirmLogout = false
-    @State private var showCollections = false
-    @State private var relationTarget: RelationTarget?
     @State private var selectedLibraryKind: DouyinLibraryKind = .posts
-    @State private var navigationReopenBlockedUntil: TimeInterval = 0
-    @State private var authorPlaybackMenuDispatch = 0
     @State private var libraryFocusArmed = false
+    @State private var menuGuardUntil: TimeInterval = 0
+    @State private var defaultFollowPageKind: FeedRelationKind = .following
+    @State private var defaultCollectionFocus = false
     @State private var pendingLibraryReturn:
         (kind: DouyinLibraryKind, itemID: String)?
-    @Namespace private var authorPlaybackFocusScope
+    @Namespace private var profileFocusScope
+    @State private var profileFocusTask: Task<Void, Never>?
+    @State private var libraryReturnTask: Task<Void, Never>?
     @FocusState private var focused: ProfileFocus?
 
     private enum ProfileFocus: Hashable {
         case login
-        case relation(FeedRelationKind)
+        case followPage(FeedRelationKind)
         case collectionTopics
         case libraryTab(DouyinLibraryKind)
         case libraryAction(DouyinLibraryKind)
@@ -135,154 +48,93 @@ struct TVProfileScreen: View {
         case logout
     }
 
-    private struct RelationTarget: Identifiable {
-        let id = UUID()
-        let kind: FeedRelationKind
-        let profile: FeedUserProfile
-        let routeToken: TVRouteFocusToken
+    private var profileSurfaceCovered: Bool {
+        profileOverlayVisible || isCovered
     }
 
     var body: some View {
         ZStack {
             TVAmbientBackdrop(item: model.current)
-            if routeController.current == .root {
-                TVPageGlassScaffold(
-                    accessibilityIdentifier: "doutv.profile.page.surface",
-                    style: .plain
+            TVPageScaffold(
+                accessibilityIdentifier: "doutv.profile.page.surface"
+            ) {
+                VStack(
+                    alignment: .leading,
+                    spacing: TVDesign.moduleSpacing
                 ) {
-                    VStack(
-                        alignment: .leading,
-                        spacing: TVDesign.moduleSpacing
-                    ) {
-                        TVPageMenuTitleRow(
-                            title: "我的",
-                            accessibilityIdentifier: "doutv.profile.title"
-                        )
-                        profileHeader
-
-                        ScrollViewReader { scrollProxy in
-                            ScrollView {
-                                VStack(
-                                    alignment: .leading,
-                                    spacing: TVDesign.shelfSpacing
-                                ) {
-                                    librarySection
-                                }
-                                .padding(.top, TVDesign.pageSectionSpacing)
-                                .padding(.bottom, TVDesign.safeAreaInset)
-                                .frame(
-                                    maxWidth: .infinity,
-                                    alignment: .leading
-                                )
-                            }
-                            .scrollIndicators(.hidden)
-                            .onChange(
-                                of: pendingLibraryReturn?.itemID
-                            ) { _, itemID in
-                                guard
-                                    itemID != nil,
-                                    let pending = pendingLibraryReturn
-                                else {
-                                    return
-                                }
-                                selectedLibraryKind = pending.kind
-                                Task { @MainActor in
-                                    try? await Task.sleep(
-                                        for: .milliseconds(60)
-                                    )
-                                    let scrollID =
-                                        "profile-library-\(pending.itemID)"
-                                    withAnimation(.easeOut(duration: 0.18)) {
-                                        scrollProxy.scrollTo(
-                                            scrollID,
-                                            anchor: .center
-                                        )
-                                    }
-                                    try? await Task.sleep(
-                                        for: .milliseconds(120)
-                                    )
-                                    guard routeController.current == .root else {
-                                        pendingLibraryReturn = nil
-                                        return
-                                    }
-                                    focused = .libraryItem(
-                                        pending.kind,
-                                        pending.itemID
-                                    )
-                                    pendingLibraryReturn = nil
-                                }
-                            }
-                        }
-                    }
-                    .frame(
-                        maxWidth: .infinity,
-                        maxHeight: .infinity,
-                        alignment: .topLeading
+                    TVPageMenuTitleRow(
+                        title: "我的",
+                        accessibilityIdentifier: "doutv.profile.title"
                     )
+                    profileHeader
+                        .accessibilityHidden(profileSurfaceCovered)
+                    profileScrollContent
+                        .accessibilityHidden(profileSurfaceCovered)
                 }
-                .disabled(profileOverlayVisible)
-                .accessibilityHidden(profileOverlayVisible)
+                .frame(
+                    maxWidth: .infinity,
+                    maxHeight: .infinity,
+                    alignment: .topLeading
+                )
+                .accessibilityElement(
+                    children: profileSurfaceCovered ? .ignore : .contain
+                )
+                .accessibilityHidden(profileSurfaceCovered)
             }
+            .focusScope(profileFocusScope)
+            .disabled(profileSurfaceCovered)
+            .accessibilityHidden(profileSurfaceCovered)
 
-            if showCollections {
-                floatingPage(
-                    width: TVDesign.collectionsPageWidth,
-                    height: TVDesign.collectionsPageHeight
-                ) {
-                    TVCollectionsPanel(
-                        model: model,
-                        onClose: closeCollections,
-                        onPlay: openCollectionPlayback
-                    )
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.97)))
-                .zIndex(19)
-            }
-
-            relationOverlayLayer
-            authorPlaybackOverlayLayer
         }
-        .animation(
-            reduceMotion ? nil : .easeInOut(duration: 0.22),
-            value: routeController.current
-        )
         .preferredColorScheme(.dark)
-        .disabled(model.libraryPlaybackContext != nil)
-        .allowsHitTesting(model.libraryPlaybackContext == nil)
-        .accessibilityHidden(model.libraryPlaybackContext != nil)
-        .defaultFocus($focused, defaultFocus)
+        .disabled(profileSurfaceCovered)
+        .allowsHitTesting(!profileSurfaceCovered)
+        .accessibilityHidden(profileSurfaceCovered)
+        .defaultFocus(
+            $focused,
+            isCovered ? nil : defaultFocus
+        )
         .fullScreenCover(isPresented: $showLogin, onDismiss: {
+            menuGuardUntil =
+                ProcessInfo.processInfo.systemUptime + 0.35
             Task {
                 await model.reloadAfterLoginIfNeeded()
                 await model.loadAccountProfile()
                 guard model.isLoggedIn,
-                      routeController.current == .root else {
+                      !isCovered else {
                     return
                 }
-                focused = .relation(.following)
+                defaultFollowPageKind = .following
+                defaultCollectionFocus = false
+                focused = .followPage(.following)
                 try? await Task.sleep(for: .milliseconds(180))
-                guard focused == .relation(.following) else { return }
+                guard focused == .followPage(.following) else { return }
                 libraryFocusArmed = true
             }
         }) {
-            TVLoginView(model: model, login: model.login)
+            TVLoginDialog(model: model, login: model.login)
         }
-        .task(id: model.isLoggedIn) {
+        .task(id: model.currentAccountCacheScope) {
             if model.isLoggedIn {
                 await model.loadAccountProfile()
-                guard routeController.current == .root else { return }
+                guard !isCovered else { return }
                 if focused == nil || focused == .login {
-                    focused = .relation(.following)
+                    defaultFollowPageKind = .following
+                    defaultCollectionFocus = false
+                    focused = .followPage(.following)
                 }
                 try? await Task.sleep(for: .milliseconds(180))
-                guard routeController.current == .root else { return }
-                focused = .relation(.following)
+                guard !isCovered else { return }
+                defaultFollowPageKind = .following
+                defaultCollectionFocus = false
+                focused = .followPage(.following)
                 libraryFocusArmed = true
             } else {
                 libraryFocusArmed = false
             }
         }
         .onChange(of: focused) { _, target in
+            guard let target else { return }
             updateRootRouteFocus(target)
             guard case let .libraryTab(kind) = target else {
                 return
@@ -292,19 +144,42 @@ struct TVProfileScreen: View {
             guard model.isLoggedIn else { return }
             Task { await model.loadLibrary(kind) }
         }
-        .onChange(of: model.libraryPlaybackContext) {
+        .onChange(of: followMetricFocusRequest) { _, request in
+            guard let request else { return }
+            defaultFollowPageKind = request.kind
+            defaultCollectionFocus = false
+            scheduleProfilePageFocus(.followPage(request.kind))
+        }
+        .onChange(of: collectionFocusRequest) { _, request in
+            guard request != nil else { return }
+            scheduleProfilePageFocus(.collectionTopics)
+        }
+        .onChange(of: isCovered) { _, covered in
+            if covered {
+                profileFocusTask?.cancel()
+                profileFocusTask = nil
+                focused = nil
+            }
+        }
+        .onChange(of: model.queuePlaybackContext) {
             previous,
             current in
             guard
                 previous != nil,
-                current == nil,
-                routeController.current == .root
+                current == nil
             else {
                 return
             }
-            pendingLibraryReturn = previous.map {
-                ($0.kind, $0.sourceItemID)
+            guard
+                let previous,
+                let libraryKind = previous.source.libraryKind
+            else {
+                return
             }
+            pendingLibraryReturn = (
+                libraryKind,
+                previous.sourceItemID
+            )
         }
         .alert("退出抖音账号？", isPresented: $confirmLogout) {
             Button("退出登录", role: .destructive) {
@@ -315,213 +190,128 @@ struct TVProfileScreen: View {
             Text("退出后仍可匿名浏览推荐。")
         }
         .onExitCommand(perform: handleMenuExit)
+        .onDisappear {
+            profileFocusTask?.cancel()
+            profileFocusTask = nil
+            libraryReturnTask?.cancel()
+            libraryReturnTask = nil
+        }
         #if DEBUG
         .overlay(alignment: .bottomLeading) {
             Color.clear
                 .frame(width: 1, height: 1)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Profile route state")
-                .accessibilityValue(profileRouteStateValue)
-                .accessibilityIdentifier("doutv.profile.route.state")
+                .accessibilityLabel("Profile page state")
+                .accessibilityValue(profilePageStateValue)
+                .accessibilityIdentifier("doutv.profile.page.state")
         }
         #endif
     }
 
+    private var profileScrollContent: some View {
+        ScrollViewReader { scrollProxy in
+            ScrollView {
+                VStack(
+                    alignment: .leading,
+                    spacing: TVDesign.shelfSpacing
+                ) {
+                    librarySection
+                }
+                .padding(.top, TVDesign.pageSectionSpacing)
+                .padding(.bottom, TVDesign.safeAreaInset)
+                .frame(
+                    maxWidth: .infinity,
+                    alignment: .leading
+                )
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: pendingLibraryReturn?.itemID) { _, itemID in
+                guard
+                    itemID != nil,
+                    let pending = pendingLibraryReturn
+                else {
+                    return
+                }
+                selectedLibraryKind = pending.kind
+                libraryReturnTask?.cancel()
+                libraryReturnTask = Task { @MainActor in
+                    await restorePendingLibraryItem(
+                        pending,
+                        scrollProxy: scrollProxy
+                    )
+                }
+            }
+        }
+    }
+
+    private func restorePendingLibraryItem(
+        _ pending: (kind: DouyinLibraryKind, itemID: String),
+        scrollProxy: ScrollViewProxy
+    ) async {
+        for _ in 0..<20 where isCovered {
+            guard !Task.isCancelled else { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard !Task.isCancelled, !isCovered else {
+            pendingLibraryReturn = nil
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(60))
+        guard !Task.isCancelled else { return }
+        let scrollID = "profile-library-" + pending.itemID
+        withAnimation(.easeOut(duration: 0.18)) {
+            scrollProxy.scrollTo(scrollID, anchor: .center)
+        }
+        try? await Task.sleep(for: .milliseconds(120))
+        guard !Task.isCancelled, !isCovered else {
+            pendingLibraryReturn = nil
+            return
+        }
+        guard model.libraryItems(for: pending.kind).contains(
+            where: { $0.id == pending.itemID }
+        ) else {
+            focused = .libraryTab(pending.kind)
+            resetFocus(in: profileFocusScope)
+            pendingLibraryReturn = nil
+            libraryReturnTask = nil
+            return
+        }
+        focused = .libraryItem(
+            pending.kind,
+            pending.itemID
+        )
+        pendingLibraryReturn = nil
+        libraryReturnTask = nil
+    }
+
     #if DEBUG
-    private var profileRouteStateValue: String {
-        let active = routeController.focusStack.activeNode
+    private var profilePageStateValue: String {
+        let active = model.routeFocusStack.activeNode
         return [
-            "page:\(routeController.pageInstanceID.uuidString)",
-            "subroute:\(profileSubrouteValue(routeController.current))",
+            "page:\(pageInstanceID.uuidString)",
+            "route:\(active?.routeID ?? "none")",
             "activeInstance:\(active?.instanceID.uuidString ?? "none")",
             "last:\(active?.lastFocusedControlID ?? "none")",
-            "depth:\(routeController.focusStack.nodes.count)",
-            "generation:\(routeController.focusStack.generation)",
+            "depth:\(model.routeFocusStack.nodes.count)",
+            "generation:\(model.routeFocusStack.generation)",
             "queue:\(model.authorPlaybackQueueInstanceID?.uuidString ?? "none")",
             "libraryLoads:" + DouyinLibraryKind.allCases.map {
                 "\($0.rawValue):\(model.libraryLoadCounts[$0] ?? 0)"
             }.joined(separator: ",")
         ].joined(separator: ",")
     }
-
-    private func profileSubrouteValue(
-        _ route: TVProfileSubroute
-    ) -> String {
-        switch route {
-        case .root:
-            "root"
-        case .relations(let kind):
-            "relations.\(kind.rawValue)"
-        case .authorPlayback(let authorID):
-            "author.\(authorID)"
-        }
-    }
     #endif
 
     private var profileOverlayVisible: Bool {
-        showCollections
-            || routeController.current != .root
-            || model.libraryPlaybackContext != nil
+        model.queuePlaybackContext != nil
+            || isCovered
     }
 
     private func handleMenuExit() {
-        if case .authorPlayback = routeController.current {
-            handleAuthorPlaybackMenu()
-            return
-        }
-        if case .relations = routeController.current {
-            closeRelations()
-            return
-        }
-        if showCollections {
-            closeCollections()
-            return
-        }
-        guard ProcessInfo.processInfo.systemUptime >= navigationReopenBlockedUntil else {
+        guard ProcessInfo.processInfo.systemUptime >= menuGuardUntil else {
             return
         }
         onShowNavigation()
-    }
-
-    private func blockNavigationReopen() {
-        navigationReopenBlockedUntil = ProcessInfo.processInfo.systemUptime + 0.35
-    }
-
-    @ViewBuilder
-    private var relationOverlayLayer: some View {
-        if let target = relationTarget {
-            floatingPage(
-                width: TVDesign.relationsPageWidth,
-                height: TVDesign.relationsPageHeight
-            ) {
-                TVRelationsPanel(
-                    model: model,
-                    profile: target.profile,
-                    kind: target.kind,
-                    isCovered: !routeController.isActive(
-                        instanceID: target.routeToken.instanceID
-                    ),
-                    routeInstanceID: target.routeToken.instanceID,
-                    isRouteActive: routeController.isActive(instanceID:),
-                    activeRouteToken: routeController.activeToken(for:),
-                    updateRouteFocus: routeController.updateFocus(for:controlID:),
-                    canRemoveFollowers: target.kind == .followers,
-                    onClose: closeRelations,
-                    onOpenUser: openRelationUser
-                )
-            }
-            .tvTrailingPanelEntrance()
-            .transition(.identity)
-            .zIndex(20)
-        }
-    }
-
-    @ViewBuilder
-    private var authorPlaybackOverlayLayer: some View {
-        if case .authorPlayback(let authorID) = routeController.current,
-           model.isProfileOwnedAuthorPlayback,
-           model.authorPlaybackContext != nil {
-            TVAuthorPlaybackScreen(
-                model: model,
-                uiState: model.authorPlaybackUIState,
-                focusScope: authorPlaybackFocusScope,
-                handlesMenuCommands: false,
-                externalMenuCommand: authorPlaybackMenuDispatch,
-                routeIsActive: {
-                    routeController.current
-                        == .authorPlayback(authorID)
-                        && routeController.focusStack.activeNode?.routeID
-                            .hasPrefix("profile.subroute.author.") == true
-                },
-                onRouteFocusChanged: { target in
-                    guard let token = routeController.activeToken else {
-                        return
-                    }
-                    routeController.updateFocus(
-                        for: token,
-                        controlID: target == .playback
-                            ? "video"
-                            : String(describing: target)
-                    )
-                },
-                onAuthorPanelRouteFocusChanged: { controlID in
-                    guard let token = routeController.activeToken else {
-                        return
-                    }
-                    routeController.updateFocus(
-                        for: token,
-                        controlID: controlID
-                    )
-                },
-                onClose: closeAuthorPlaybackSubroute
-            )
-            .transition(
-                reduceMotion ? .identity : .opacity
-            )
-            .zIndex(30)
-            .onExitCommand(perform: handleAuthorPlaybackMenu)
-        }
-    }
-
-    private func handleAuthorPlaybackMenu() {
-        guard case .authorPlayback = routeController.current else {
-            return
-        }
-        if model.authorPlaybackUIState.showAuthor {
-            authorPlaybackMenuDispatch &+= 1
-            return
-        }
-        if model.current == nil {
-            closeAuthorPlaybackSubroute()
-            return
-        }
-        let lastControl = routeController.focusStack
-            .activeNode?
-            .lastFocusedControlID
-        if model.authorPlaybackUIState.showComments
-            || model.authorPlaybackUIState.showMore
-            || model.authorPlaybackUIState.showLogin
-            || model.progressVisible
-            || lastControl != "video" {
-            authorPlaybackMenuDispatch &+= 1
-        } else {
-            closeAuthorPlaybackSubroute()
-        }
-    }
-
-    private func floatingPage<Content: View>(
-        width: CGFloat,
-        height: CGFloat,
-        @ViewBuilder content: @escaping () -> Content
-    ) -> some View {
-        GeometryReader { proxy in
-            ZStack {
-                Color.clear
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                content()
-                    .frame(
-                        width: min(
-                            width,
-                            max(
-                                0,
-                                proxy.size.width
-                                    - TVDesign.floatingPageInset * 2
-                            )
-                        ),
-                        height: min(
-                            height,
-                            max(
-                                0,
-                                proxy.size.height
-                                    - TVDesign.floatingPageInset * 2
-                            )
-                        )
-                    )
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var profileHeader: some View {
@@ -655,14 +445,13 @@ struct TVProfileScreen: View {
         profile: FeedUserProfile
     ) -> some View {
         Button {
-            updateRootRouteFocus(.relation(kind))
-            focused = nil
-            let routeToken = routeController.pushRelations(kind)
-            relationTarget = RelationTarget(
-                kind: kind,
-                profile: profile,
-                routeToken: routeToken
-            )
+            updateRootRouteFocus(.followPage(kind))
+            profileFocusTask?.cancel()
+            profileFocusTask = nil
+            defaultFollowPageKind = kind
+            defaultCollectionFocus = false
+            focused = .followPage(kind)
+            onOpenFollowPage(kind, profile)
         } label: {
             HStack(spacing: 8) {
                 Text(FeedFormatting.compactCount(value))
@@ -679,7 +468,7 @@ struct TVProfileScreen: View {
             .frame(minHeight: 64)
         }
         .buttonStyle(TVProfileMetricStyle())
-        .focused($focused, equals: .relation(kind))
+        .focused($focused, equals: .followPage(kind))
         .onMoveCommand { direction in
             if direction == .down {
                 DispatchQueue.main.async {
@@ -689,7 +478,7 @@ struct TVProfileScreen: View {
         }
         .accessibilityLabel("\(kind.title) \(value)")
         .accessibilityHint("查看\(kind.title)列表")
-        .accessibilityIdentifier("profile.relations.\(kind.rawValue)")
+        .accessibilityIdentifier("profile.\(kind.rawValue).open")
     }
 
     private func profileStaticMetric(
@@ -732,7 +521,7 @@ struct TVProfileScreen: View {
         .focused($focused, equals: .logout)
         .onMoveCommand { direction in
             if direction == .left {
-                focused = .relation(.followers)
+                focused = .followPage(.followers)
             } else if direction == .down {
                 focused = .libraryTab(selectedLibraryKind)
             }
@@ -800,6 +589,13 @@ struct TVProfileScreen: View {
                 .accessibilityIdentifier(
                     "profile.library.tab.\(kind.rawValue)"
                 )
+                .onMoveCommand { direction in
+                    if direction == .down,
+                       kind == .collections,
+                       model.isLoggedIn {
+                        focused = .collectionTopics
+                    }
+                }
             }
             Spacer(minLength: 0)
         }
@@ -829,7 +625,7 @@ struct TVProfileScreen: View {
 
             if kind == .collections, model.isLoggedIn {
                 Button {
-                    showCollections = true
+                    onOpenCollections()
                 } label: {
                     Label(
                         "音乐、合集与短剧",
@@ -874,17 +670,20 @@ struct TVProfileScreen: View {
             } else {
                 LazyVGrid(
                     columns: Array(
-                        repeating: GridItem(.flexible(), spacing: 20),
-                        count: 6
+                        repeating: GridItem(
+                            .fixed(TVProfileLibraryMetrics.cardWidth),
+                            spacing: TVProfileLibraryMetrics.columnSpacing
+                        ),
+                        count: TVProfileLibraryMetrics.columnCount
                     ),
                     alignment: .leading,
                     spacing: 24
                 ) {
                         ForEach(items) { item in
                             Button {
-                                _ = model.beginLibraryPlayback(
+                                onOpenLibraryPlayback(
                                     item,
-                                    kind: kind
+                                    kind
                                 )
                             } label: {
                                 libraryItemCard(item, kind: kind)
@@ -924,6 +723,7 @@ struct TVProfileScreen: View {
                             .accessibilityIdentifier("profile.library.more.\(kind.rawValue)")
                         }
                     }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(
                     .horizontal,
                     20 + TVDesign.focusClearance
@@ -965,8 +765,8 @@ struct TVProfileScreen: View {
         _ item: FeedItem,
         kind: DouyinLibraryKind
     ) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            GeometryReader { geometry in
+        GeometryReader { geometry in
+            ZStack(alignment: .bottomLeading) {
                 TVRemoteImage(url: item.coverURL) {
                     LinearGradient(
                         colors: [
@@ -982,111 +782,114 @@ struct TVProfileScreen: View {
                             .foregroundStyle(.white.opacity(0.45))
                     }
                 }
-                .frame(width: geometry.size.width, height: geometry.size.height)
+                .frame(
+                    width: geometry.size.width,
+                    height: geometry.size.height
+                )
                 .clipped()
-            }
 
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.22), .black.opacity(0.88)],
-                startPoint: .top,
-                endPoint: .bottom
+                LinearGradient(
+                    colors: [
+                        .clear,
+                        .black.opacity(0.22),
+                        .black.opacity(0.88)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(item.desc.isEmpty ? kind.title : item.desc)
+                        .font(
+                            .system(
+                                size: TVDesign.bodySize,
+                                weight: .semibold
+                            )
+                        )
+                        .lineLimit(2)
+                        .accessibilityIdentifier(
+                            "profile.library.card.title." +
+                            "\(kind.rawValue).\(item.id)"
+                        )
+                    Text("@\(item.author.name)")
+                        .font(
+                            .system(
+                                size: TVDesign.secondarySize,
+                                weight: .medium
+                            )
+                        )
+                        .foregroundStyle(TVDesign.secondaryText)
+                }
+                .padding(16)
+            }
+            .frame(
+                width: geometry.size.width,
+                height: geometry.size.height
             )
-
-            VStack(alignment: .leading, spacing: 7) {
-                Text(item.desc.isEmpty ? kind.title : item.desc)
-                    .font(.system(size: TVDesign.bodySize, weight: .semibold))
-                    .lineLimit(2)
-                Text("@\(item.author.name)")
-                    .font(.system(size: TVDesign.secondarySize, weight: .medium))
-                    .foregroundStyle(TVDesign.secondaryText)
-            }
-            .padding(16)
+            .clipShape(
+                RoundedRectangle(
+                    cornerRadius: TVDesign.cardCornerRadius,
+                    style: .continuous
+                )
+            )
         }
+        .frame(width: TVProfileLibraryMetrics.cardWidth)
         .aspectRatio(230.0 / 300.0, contentMode: .fit)
-        .clipShape(
-            RoundedRectangle(
-                cornerRadius: TVDesign.cardCornerRadius,
-                style: .continuous
-            )
-        )
     }
 
-    private func closeRelations() {
-        guard let target = relationTarget else { return }
-        blockNavigationReopen()
-        focused = nil
-        routeController.pop(matching: target.routeToken)
-        relationTarget = nil
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(60))
-            guard routeController.current == .root else {
-                return
+    private func scheduleProfilePageFocus(_ target: ProfileFocus) {
+        profileFocusTask?.cancel()
+        if case let .followPage(kind) = target {
+            defaultFollowPageKind = kind
+            defaultCollectionFocus = false
+        } else if target == .collectionTopics {
+            defaultCollectionFocus = true
+        }
+        profileFocusTask = Task { @MainActor in
+            for attempt in 0..<3 {
+                try? await Task.sleep(
+                    for: .milliseconds(attempt == 0 ? 80 : 120)
+                )
+                guard
+                    !Task.isCancelled,
+                    !isCovered,
+                    model.activeRouteID == "route.root.profile",
+                    attempt == 0 || focused == target
+                else {
+                    return
+                }
+                focused = nil
+                await Task.yield()
+                guard
+                    !Task.isCancelled,
+                    !isCovered,
+                    model.activeRouteID == "route.root.profile"
+                else {
+                    return
+                }
+                focused = target
             }
-            focused = .relation(target.kind)
         }
-    }
-
-    private func closeCollections() {
-        blockNavigationReopen()
-        withAnimation(.easeInOut(duration: 0.2)) {
-            showCollections = false
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(180))
-            focused = .collectionTopics
-        }
-    }
-
-    private func openCollectionPlayback() {
-        showCollections = false
-        onOpenCurrentVideo()
-    }
-
-    private func openRelationUser(
-        _ user: FeedRelationUser,
-        _ returnState: FeedRelationListReturnState
-    ) {
-        blockNavigationReopen()
-        authorPlaybackMenuDispatch = 0
-        let routeToken = routeController.pushAuthorPlayback(
-            authorID: user.id
-        )
-        Task {
-            await model.openRelationAuthorPlayback(
-                user,
-                returnState: returnState,
-                externalRouteToken: routeToken
-            )
-        }
-    }
-
-    private func closeAuthorPlaybackSubroute() {
-        guard case .authorPlayback = routeController.current else {
-            return
-        }
-        let token = routeController.activeToken
-        model.endAuthorPlayback()
-        if let token {
-            routeController.pop(matching: token)
-        }
-        authorPlaybackMenuDispatch = 0
     }
 
     private var defaultFocus: ProfileFocus {
         if !model.isLoggedIn {
             return .login
         }
-        return .relation(.following)
+        if defaultCollectionFocus {
+            return .collectionTopics
+        }
+        return .followPage(defaultFollowPageKind)
     }
 
     private func updateRootRouteFocus(_ target: ProfileFocus?) {
         guard
-            let token = routeController.activeToken,
-            token.routeID == "profile.subroute.root"
+            let token = model.activeRouteToken,
+            token.routeID == "route.root.profile"
         else {
             return
         }
-        routeController.updateFocus(
+        model.updateActiveRouteFocus(
             for: token,
             controlID: target.map(profileFocusIdentifier)
         )
@@ -1096,8 +899,8 @@ struct TVProfileScreen: View {
         switch target {
         case .login:
             "login"
-        case .relation(let kind):
-            "relation.\(kind.rawValue)"
+        case .followPage(let kind):
+            "followPage.\(kind.rawValue)"
         case .collectionTopics:
             "collections"
         case .libraryTab(let kind):
@@ -1262,6 +1065,12 @@ private struct TVProfileActionBody: View {
             .focusEffectDisabled()
             .animation(.easeInOut(duration: 0.15), value: isFocused)
     }
+}
+
+private enum TVProfileLibraryMetrics {
+    static let columnCount = 6
+    static let cardWidth: CGFloat = 272
+    static let columnSpacing: CGFloat = 20
 }
 
 private struct TVProfileCardStyle: ButtonStyle {

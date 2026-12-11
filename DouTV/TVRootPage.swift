@@ -1,7 +1,7 @@
 import DouTVCore
 import SwiftUI
 
-enum TVRootSection: Hashable {
+enum TVRootPageSection: Hashable {
     case following
     case recommended
     case live
@@ -48,43 +48,49 @@ enum TVRootSection: Hashable {
     }
 }
 
-struct TVRootView: View {
+struct TVRootPage: View {
     @ObservedObject var model: FeedViewModel
+    @ObservedObject var appRouter: TVAppRootRouter
     let isCovered: Bool
     @StateObject private var feedUIState = TVFeedUIState()
     @Environment(\.resetFocus) private var resetFocus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var rootFocusScope
-    @State private var selection: TVRootSection = .recommended
+    @State private var selection: TVRootPageSection = .recommended
     @State private var navigationVisible = false
     @State private var suppressNavigationReopen = false
-    @State private var lastNavigationFocus: TVNavigationFocus?
-    @FocusState private var navigationFocus: TVNavigationFocus?
+    @State private var lastNavigationFocus: TVRootPageNavigationFocus?
+    @State private var followMetricFocusRequest:
+        TVFollowMetricFocusRequest?
+    @State private var collectionTopicFocusRequest: UUID?
+    @FocusState private var navigationFocus: TVRootPageNavigationFocus?
 
-    private enum TVNavigationFocus: Hashable {
+    private enum TVRootPageNavigationFocus: Hashable {
         case profile
-        case section(TVRootSection)
+        case section(TVRootPageSection)
         case settings
         case about
     }
 
     private let navigationItems = [
-        TVNavigationItem(section: .following, title: "关注", symbol: "person.2.fill"),
-        TVNavigationItem(section: .recommended, title: "推荐", symbol: "play.rectangle.on.rectangle"),
-        TVNavigationItem(section: .live, title: "直播", symbol: "dot.radiowaves.left.and.right"),
-        TVNavigationItem(section: .search, title: "搜索", symbol: "magnifyingglass"),
-        TVNavigationItem(section: .messages, title: "消息", symbol: "bell.fill")
+        TVRootPageNavigationItem(section: .following, title: "关注", symbol: "person.2.fill"),
+        TVRootPageNavigationItem(section: .recommended, title: "推荐", symbol: "play.rectangle.on.rectangle"),
+        TVRootPageNavigationItem(section: .live, title: "直播", symbol: "dot.radiowaves.left.and.right"),
+        TVRootPageNavigationItem(section: .search, title: "搜索", symbol: "magnifyingglass"),
+        TVRootPageNavigationItem(section: .messages, title: "消息", symbol: "bell.fill")
     ]
 
     init(
         model: FeedViewModel,
+        appRouter: TVAppRootRouter,
         isCovered: Bool = false
     ) {
         self.model = model
+        self.appRouter = appRouter
         self.isCovered = isCovered
         let environment = ProcessInfo.processInfo.environment
         _selection = State(
-            initialValue: TVRootSection(
+            initialValue: TVRootPageSection(
                 uiStartValue: environment["DOUTV_UI_START_SECTION"]
             ) ?? .recommended
         )
@@ -122,6 +128,7 @@ struct TVRootView: View {
         .focusScope(rootFocusScope)
         .onChange(of: model.authorPlaybackContext) { previous, current in
             guard previous != nil, current == nil else { return }
+            appRouter.noteMenuDismissal()
             guard previous?.launchContext?.opensAuthorPanel != true else {
                 return
             }
@@ -163,12 +170,29 @@ struct TVRootView: View {
                 model.pauseForInactivity()
             }
         }
+        .onChange(
+            of: model.routeFocusStack.activeNode?.lastFocusedControlID
+        ) { _, controlID in
+            guard
+                let controlID
+            else {
+                return
+            }
+            _ = appRouter.updateFocus(
+                for: appRouter.baseRouteToken,
+                controlID: controlID
+            )
+        }
     }
 
-    private func activateRootFocusRoute(_ section: TVRootSection) {
+    private func activateRootFocusRoute(_ section: TVRootPageSection) {
         model.resetFocusRoute(
             to: "route.root.\(section.routeKey)",
             focusScopeID: "root.\(section.routeKey).focus"
+        )
+        _ = appRouter.updateFocus(
+            for: appRouter.baseRouteToken,
+            controlID: "section.\(section.routeKey)"
         )
     }
 
@@ -185,11 +209,57 @@ struct TVRootView: View {
         reduceMotion ? .identity : .opacity
     }
 
-    @ViewBuilder
     private var rootContent: some View {
+        ZStack {
+            sectionContent
+                .opacity(appRouter.hasPageRoutes ? 0 : 1)
+                .accessibilityElement(
+                    children: appRouter.hasPageRoutes
+                        ? .ignore
+                        : .contain
+                )
+                .disabled(appRouter.hasPageRoutes)
+                .accessibilityHidden(appRouter.hasPageRoutes)
+
+            if let route = appRouter.followPageRoute {
+                followPage(route)
+                    .transition(reduceMotion ? .identity : .opacity)
+                    .zIndex(5)
+            } else if appRouter.containsRootPage(
+                routeID: "route.collections.page"
+            ) {
+                collectionsPage
+                    .transition(reduceMotion ? .identity : .opacity)
+                    .zIndex(5)
+            }
+        }
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.22),
+            value: baseRootPageAnimationKey
+        )
+    }
+
+    private var baseRootPageAnimationKey: String? {
+        if let followPage = appRouter.followPageRoute {
+            return "follow:\(followPage.id.uuidString)"
+        }
+        if let collectionsToken {
+            return "collections:\(collectionsToken.instanceID.uuidString)"
+        }
+        return nil
+    }
+
+    private var collectionsToken: TVRouteFocusToken? {
+        appRouter.focusStack.nodes.first {
+            $0.routeID == "route.collections.page"
+        }?.token
+    }
+
+    @ViewBuilder
+    private var sectionContent: some View {
         switch selection {
         case .following:
-            TVFeedScreen(
+            TVFeedPage(
                 model: model,
                 preferredFocusNamespace: rootFocusScope,
                 prefersDefaultFocus: true,
@@ -199,7 +269,7 @@ struct TVRootView: View {
                 uiState: feedUIState
             )
         case .recommended:
-            TVFeedScreen(
+            TVFeedPage(
                 model: model,
                 preferredFocusNamespace: rootFocusScope,
                 prefersDefaultFocus: true,
@@ -209,32 +279,223 @@ struct TVRootView: View {
                 uiState: feedUIState
             )
         case .live:
-            TVLiveBrowserScreen(model: model, onShowNavigation: showNavigation)
-        case .search:
-            TVSearchScreen(
+            TVLiveBrowserPage(
                 model: model,
+                appRouter: appRouter,
+                onShowNavigation: showNavigation
+            )
+        case .search:
+            TVSearchPage(
+                model: model,
+                appRouter: appRouter,
                 onDismiss: { select(.recommended) },
                 onShowNavigation: showNavigation
             )
         case .messages:
-            TVMessagesScreen(
+            TVMessagesPage(
                 model: model,
                 onShowNavigation: showNavigation,
                 onOpenCurrentVideo: { select(.recommended) }
             )
         case .profile:
-            TVProfileScreen(
+            TVProfilePage(
                 model: model,
                 onShowNavigation: showNavigation,
-                onOpenCurrentVideo: { select(.recommended) }
+                onOpenLibraryPlayback: openLibraryPlayback,
+                onOpenCollections: openCollections,
+                onOpenFollowPage: openFollowPage,
+                isCovered: appRouter.hasPageRoutes,
+                followMetricFocusRequest: followMetricFocusRequest,
+                collectionFocusRequest: collectionTopicFocusRequest
             )
         case .settings:
-            TVSettingsScreen(
+            TVSettingsPage(
                 model: model,
                 onShowNavigation: showNavigation
             )
         case .about:
-            TVAboutScreen(onShowNavigation: showNavigation)
+            TVAboutPage(onShowNavigation: showNavigation)
+        }
+    }
+
+    private func followPage(
+        _ route: TVFollowPageRoute
+    ) -> some View {
+        TVFollowListPage(
+            model: model,
+            profile: route.profile,
+            kind: route.kind,
+            isCovered:
+                isCovered
+                || !appRouter.isActive(
+                    instanceID: route.instanceID
+                ),
+            routeInstanceID: route.instanceID,
+            isRouteActive: appRouter.isActive(instanceID:),
+            activeRouteToken: appRouter.activeToken(for:),
+            updateRouteFocus: appRouter.updateFocus(for:controlID:),
+            canRemoveFollowers: route.kind == .followers,
+            onOpenUser: { user, returnState in
+                openFollowAuthorPlaybackPage(
+                    user,
+                    returnState: returnState
+                )
+            }
+        )
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity
+        )
+        .id(route.id)
+        .ignoresSafeArea()
+        .onExitCommand(perform: closeFollowPage)
+    }
+
+    private var collectionsPage: some View {
+        TVCollectionsPage(
+            model: model,
+            isCovered:
+                isCovered
+                || appRouter.activeRouteID != "route.collections.page",
+            onClose: closeCollections,
+            onFocusChanged: { controlID in
+                guard let collectionsToken else { return }
+                _ = appRouter.updateFocus(
+                    for: collectionsToken,
+                    controlID: controlID
+                )
+            },
+            onPlay: openCollectionsPlayback
+        )
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity
+        )
+        .id(collectionsToken?.instanceID)
+        .ignoresSafeArea()
+    }
+
+    private func openFollowPage(
+        _ kind: FeedRelationKind,
+        _ profile: FeedUserProfile
+    ) {
+        guard selection == .profile else { return }
+        guard appRouter.pushFollowPage(
+            kind: kind,
+            profile: profile
+        ) != nil else { return }
+        followMetricFocusRequest = nil
+    }
+
+    private func openCollections() {
+        guard appRouter.pushRootPage(
+            routeID: "route.collections.page",
+            focusScopeID: "collections.focus",
+            initialFocusControlID: "tab"
+        ) != nil else {
+            return
+        }
+        collectionTopicFocusRequest = nil
+    }
+
+    private func closeCollections() {
+        guard
+            !appRouter.isMenuInteractionGuarded,
+            appRouter.activeRouteID == "route.collections.page",
+            let token = appRouter.activeToken,
+            appRouter.popRootPage(matching: token.instanceID)
+        else {
+            return
+        }
+        collectionTopicFocusRequest = UUID()
+    }
+
+    private func openCollectionsPlayback(
+        kind: DouyinCollectionKind,
+        topicID: String,
+        items: [FeedItem],
+        startID: String
+    ) {
+        let source = QueuePlaybackSource.collection(
+            kind: kind,
+            topicID: topicID
+        )
+        guard
+            appRouter.activeRouteID == "route.collections.page",
+            let token = appRouter.pushRootPage(
+                routeID: source.routeID,
+                focusScopeID: source.focusScopeID,
+                initialFocusControlID: "video",
+                allowNested: true
+            )
+        else {
+            return
+        }
+        guard model.beginCollectionPlayback(
+            items,
+            startID: startID,
+            kind: kind,
+            topicID: topicID,
+            externalRouteToken: token
+        ) else {
+            _ = appRouter.popRootPage(matching: token.instanceID)
+            return
+        }
+    }
+
+    private func closeFollowPage() {
+        guard
+            !appRouter.isMenuInteractionGuarded,
+            let route = appRouter.followPageRoute,
+            appRouter.popFollowPage()
+        else {
+            return
+        }
+        followMetricFocusRequest = TVFollowMetricFocusRequest(
+            kind: route.kind,
+            generation: UUID()
+        )
+    }
+
+    private func openFollowAuthorPlaybackPage(
+        _ user: FeedRelationUser,
+        returnState: FeedRelationListReturnState
+    ) {
+        guard let routeToken = appRouter.pushAuthorPlaybackPage(
+            authorID: user.id
+        ) else {
+            return
+        }
+        guard model.beginAuthorPlaybackFromFollowPage(
+            user,
+            returnState: returnState,
+            externalRouteToken: routeToken
+        ) != nil else {
+            _ = appRouter.popAuthorPlaybackPage()
+            return
+        }
+    }
+
+    private func openLibraryPlayback(
+        _ item: FeedItem,
+        kind: DouyinLibraryKind
+    ) {
+        guard let routeToken = appRouter.pushRootPage(
+            routeID: "route.library.playback.page.\(kind.rawValue)",
+            focusScopeID: "library.playback.page.focus",
+            initialFocusControlID: "video"
+        ) else {
+            return
+        }
+        guard model.beginLibraryPlayback(
+            item,
+            kind: kind,
+            externalRouteToken: routeToken
+        ) else {
+            _ = appRouter.popRootPage(
+                matching: routeToken.instanceID
+            )
+            return
         }
     }
 
@@ -315,7 +576,7 @@ struct TVRootView: View {
         .accessibilityIdentifier("doutv.sidebar")
     }
 
-    private func sidebarNavigationButton(_ item: TVNavigationItem) -> some View {
+    private func sidebarNavigationButton(_ item: TVRootPageNavigationItem) -> some View {
         Button {
             select(item.section)
         } label: {
@@ -490,6 +751,8 @@ struct TVRootView: View {
         guard
             !isCovered,
             !navigationVisible,
+            !appRouter.hasPageRoutes,
+            !appRouter.isMenuInteractionGuarded,
             !suppressNavigationReopen
         else {
             return
@@ -507,7 +770,7 @@ struct TVRootView: View {
         }
     }
 
-    private func navigationFocusTarget(for section: TVRootSection) -> TVNavigationFocus {
+    private func navigationFocusTarget(for section: TVRootPageSection) -> TVRootPageNavigationFocus {
         switch section {
         case .profile:
             .profile
@@ -522,17 +785,20 @@ struct TVRootView: View {
 
     private func closeNavigation() {
         suppressNavigationReopen = true
+        navigationFocus = nil
         withAnimation(.easeInOut(duration: 0.2)) {
             navigationVisible = false
         }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(350))
-            suppressNavigationReopen = false
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !navigationVisible else { return }
             resetFocus(in: rootFocusScope)
+            try? await Task.sleep(for: .milliseconds(270))
+            suppressNavigationReopen = false
         }
     }
 
-    private func select(_ section: TVRootSection) {
+    private func select(_ section: TVRootPageSection) {
         let shouldRefreshRecommendation =
             selection == .recommended && section == .recommended
         if section == .live {
@@ -550,12 +816,12 @@ struct TVRootView: View {
     }
 }
 
-private struct TVNavigationItem: Identifiable {
-    let section: TVRootSection
+private struct TVRootPageNavigationItem: Identifiable {
+    let section: TVRootPageSection
     let title: String
     let symbol: String
 
-    var id: TVRootSection { section }
+    var id: TVRootPageSection { section }
 }
 
 private struct TVSidebarButtonStyle: ButtonStyle {

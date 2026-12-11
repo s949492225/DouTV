@@ -28,10 +28,10 @@ final class TVFeedUIState: ObservableObject {
 enum TVFeedPresentationMode {
     case feed
     case authorPlayback
-    case libraryPlayback
+    case queuePlayback
 }
 
-struct TVFeedScreen: View {
+struct TVFeedPage: View {
     @ObservedObject var model: FeedViewModel
     @ObservedObject private var playback: PlaybackController
     @ObservedObject var uiState: TVFeedUIState
@@ -47,6 +47,7 @@ struct TVFeedScreen: View {
     let routeIsActiveOverride: Bool?
     let onRouteFocusChanged: ((TVFocusTarget) -> Void)?
     let onAuthorPanelRouteFocusChanged: ((String) -> Void)?
+    let onAuthorPanelDismissed: (() -> Void)?
     @Environment(\.resetFocus) private var resetFocus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: TVFocusTarget?
@@ -68,7 +69,9 @@ struct TVFeedScreen: View {
     @State private var navigationReopenBlockedUntil: TimeInterval = 0
     @State private var feedFocusRequestGeneration = 0
     @State private var playbackFocusSurfaceGeneration = 0
+    @State private var actionRailGeneration = 0
     @State private var hasEstablishedInitialPlaybackFocus = false
+    @State private var hasUserNavigatedPlaybackFocus = false
     @State private var playPauseRouter = ShortsPlayPauseRouter()
     @State private var playbackFeedback: PlaybackFeedback?
     @State private var playbackFeedbackTask: Task<Void, Never>?
@@ -114,7 +117,8 @@ struct TVFeedScreen: View {
         externalMenuCommand: Int = 0,
         routeIsActiveOverride: Bool? = nil,
         onRouteFocusChanged: ((TVFocusTarget) -> Void)? = nil,
-        onAuthorPanelRouteFocusChanged: ((String) -> Void)? = nil
+        onAuthorPanelRouteFocusChanged: ((String) -> Void)? = nil,
+        onAuthorPanelDismissed: (() -> Void)? = nil
     ) {
         _model = ObservedObject(wrappedValue: model)
         _playback = ObservedObject(wrappedValue: model.playback)
@@ -132,6 +136,7 @@ struct TVFeedScreen: View {
         self.onRouteFocusChanged = onRouteFocusChanged
         self.onAuthorPanelRouteFocusChanged =
             onAuthorPanelRouteFocusChanged
+        self.onAuthorPanelDismissed = onAuthorPanelDismissed
         let startsWithAuthorPanel = uiState.showAuthor
         _authorPanelInputActive = State(
             initialValue: startsWithAuthorPanel
@@ -277,11 +282,12 @@ struct TVFeedScreen: View {
                 )
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(2)
-            } else if presentationMode == .libraryPlayback,
-                      model.libraryPlaybackLoadingMore {
+            } else if presentationMode == .queuePlayback,
+                      model.queuePlaybackLoadingMore {
                 paginationBadge(
-                    text: "正在加载内容库作品",
-                    identifier: "doutv.library.player.loading-more"
+                    text: "正在加载后续作品",
+                    identifier:
+                        "\(queuePlaybackAccessibilityPrefix).player.loading-more"
                 )
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(2)
@@ -324,15 +330,15 @@ struct TVFeedScreen: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(playbackLoadingAccessibilityLabel)
             .accessibilityHint(
-                presentationMode == .libraryPlayback
-                    ? "使用菜单键返回我的"
+                presentationMode == .queuePlayback
+                    ? "使用菜单键返回来源页面"
                     : (presentationMode == .authorPlayback
                         ? "使用菜单键返回关系列表"
                         : "使用菜单键打开导航")
             )
             .accessibilityIdentifier(
-                presentationMode == .libraryPlayback
-                    ? "doutv.library.player.loading"
+                presentationMode == .queuePlayback
+                    ? "\(queuePlaybackAccessibilityPrefix).player.loading"
                     : (presentationMode == .authorPlayback
                         ? "doutv.author.player.loading"
                         : "doutv.playback.loading")
@@ -404,29 +410,29 @@ struct TVFeedScreen: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
-                presentationMode == .libraryPlayback
-                    ? "返回我的"
+                presentationMode == .queuePlayback
+                    ? "返回来源页面"
                     : (presentationMode == .authorPlayback
                         ? "返回作者详情"
                         : "导航菜单")
             )
             .accessibilityValue(
-                presentationMode == .libraryPlayback
-                    ? "内容库独立播放页"
+                presentationMode == .queuePlayback
+                    ? "独立作品队列播放页"
                     : (presentationMode == .authorPlayback
                         ? "独立作者作品播放页"
                         : "使用遥控器菜单键打开")
             )
             .accessibilityHint(
-                presentationMode == .libraryPlayback
+                presentationMode == .queuePlayback
                     ? "使用菜单键关闭当前播放页"
                     : (presentationMode == .authorPlayback
                         ? "使用菜单键关闭当前播放页"
                         : "使用菜单键打开或关闭导航")
             )
             .accessibilityIdentifier(
-                presentationMode == .libraryPlayback
-                    ? "doutv.library.player.back"
+                presentationMode == .queuePlayback
+                    ? "\(queuePlaybackAccessibilityPrefix).player.back"
                     : (presentationMode == .authorPlayback
                         ? "doutv.author.player.back"
                         : "doutv.navigation.indicator")
@@ -484,9 +490,14 @@ struct TVFeedScreen: View {
             "短视频播放加载状态"
         case .authorPlayback:
             "作者作品播放加载状态"
-        case .libraryPlayback:
-            "内容库播放加载状态"
+        case .queuePlayback:
+            "作品队列播放加载状态"
         }
+    }
+
+    private var queuePlaybackAccessibilityPrefix: String {
+        model.queuePlaybackContext?.source.accessibilityPrefix
+            ?? "doutv.queue"
     }
 
     private var sidePanelLayer: some View {
@@ -578,6 +589,8 @@ struct TVFeedScreen: View {
                     model: model,
                     item: item,
                     onClose: closeAuthorPanel,
+                    onDismissed: onAuthorPanelDismissed,
+                    handlesMenuCommands: false,
                     cache: cache,
                     activationToken: authorPanelActivation,
                     isPresented: authorPanelInputActive,
@@ -609,8 +622,16 @@ struct TVFeedScreen: View {
         )
         .ignoresSafeArea()
         .offset(x: authorPanelOffset)
-        .allowsHitTesting(showAuthor && authorPanelInputActive)
-        .accessibilityHidden(!showAuthor || !authorPanelInputActive)
+        .allowsHitTesting(
+            showAuthor
+                && authorPanelInputActive
+                && model.detachedAuthorPlaybackPresentationID == nil
+        )
+        .accessibilityHidden(
+            !showAuthor
+                || !authorPanelInputActive
+                || model.detachedAuthorPlaybackPresentationID != nil
+        )
         .opacity(showAuthor ? 1 : 0)
         .transition(.identity)
         .zIndex(1)
@@ -703,6 +724,29 @@ struct TVFeedScreen: View {
                 handleMenuExit()
             }
         }
+        .task {
+            guard
+                presentationMode == .feed,
+                prefersDefaultFocus
+            else {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(650))
+            guard
+                !Task.isCancelled,
+                !hasUserNavigatedPlaybackFocus,
+                model.isFeedContentVisible,
+                !showsStartupPage,
+                !sidePanelVisible,
+                !navigationVisible,
+                !showLogin,
+                routeAllowsPlaybackFocus
+            else {
+                return
+            }
+            focused = .playback
+            resetFocus(in: preferredFocusNamespace)
+        }
         .task(id: showsStartupPage) {
             guard showsStartupPage else { return }
             try? await Task.sleep(for: .milliseconds(250))
@@ -736,7 +780,22 @@ struct TVFeedScreen: View {
             guard wasVisible, !isVisible else { return }
             cancelScrubInteraction()
             model.hidePlayerProgress()
+            focused = nil
+            playbackFocusSurfaceGeneration &+= 1
+            actionRailGeneration &+= 1
             requestFeedFocus(preferProgressWhenVisible: false)
+        }
+        .onChange(of: routeIsActiveOverride) { wasActive, isActive in
+            guard wasActive != isActive else { return }
+            if isActive == true {
+                blockNavigationReopen()
+                focused = nil
+                playbackFocusSurfaceGeneration &+= 1
+                requestFeedFocus(preferProgressWhenVisible: false)
+            } else {
+                focused = nil
+                playbackFocusSurfaceGeneration &+= 1
+            }
         }
         .onChange(of: model.progressVisible) { _, visible in
             if !visible, !showComments, !showAuthor, !showMore {
@@ -852,6 +911,7 @@ struct TVFeedScreen: View {
                 set: { showLogin = $0 }
             ),
             onDismiss: {
+                blockNavigationReopen()
                 model.endCover()
                 Task {
                     await model.reloadAfterLoginIfNeeded()
@@ -859,7 +919,7 @@ struct TVFeedScreen: View {
                 }
             }
         ) {
-            TVLoginView(model: model, login: model.login)
+            TVLoginDialog(model: model, login: model.login)
         }
         #if DEBUG
         .task {
@@ -989,6 +1049,7 @@ struct TVFeedScreen: View {
                     }
 
                     actionRail(item)
+                        .id(actionRailGeneration)
                         .frame(width: TVDesign.actionRailWidth)
                         .padding(.trailing, TVDesign.videoOverlayInset)
                         .padding(.bottom, 178)
@@ -1766,8 +1827,8 @@ struct TVFeedScreen: View {
         if presentationMode == .authorPlayback {
             return "上下只切换该作者的作品，左键打开作者页，右键进入右侧操作按钮；按选择键打开进度条。进度条左右立即定位、长按连续加速，上下键保持在进度条。菜单键先返回视频，再次按下返回作者详情"
         }
-        if presentationMode == .libraryPlayback {
-            return "上下只切换当前内容库分类中的作品，左键打开作者页，右键进入右侧操作按钮；按选择键打开进度条。菜单键先返回视频，再次按下返回我的"
+        if presentationMode == .queuePlayback {
+            return "上下只切换当前来源队列中的作品，左键打开作者页，右键进入右侧操作按钮；按选择键打开进度条。菜单键先返回视频，再次按下返回来源页面"
         }
         return "上下切换视频，左键或向左滑动打开作者页，右键进入右侧操作按钮；按选择键打开进度条。进度条左右立即定位、长按连续加速，上下键保持在进度条。点按播放暂停键切换播放，快速双击刷新当前视频流，菜单键先返回视频"
     }
@@ -1859,8 +1920,11 @@ struct TVFeedScreen: View {
                 return false
             }
             return model.isFocusRouteInstanceActive(token.instanceID)
-        case .libraryPlayback:
-            guard let token = model.libraryPlaybackContext?.routeToken else {
+        case .queuePlayback:
+            if let routeIsActiveOverride {
+                return routeIsActiveOverride
+            }
+            guard let token = model.queuePlaybackContext?.routeToken else {
                 return false
             }
             return model.isFocusRouteInstanceActive(token.instanceID)
@@ -1890,9 +1954,9 @@ struct TVFeedScreen: View {
                     ? "video"
                     : String(describing: target)
             )
-        case .libraryPlayback:
+        case .queuePlayback:
             guard let contextToken =
-                    model.libraryPlaybackContext?.routeToken,
+                    model.queuePlaybackContext?.routeToken,
                   let token = model.activeRouteToken(
                     for: contextToken.instanceID
                   )
@@ -2386,7 +2450,12 @@ struct TVFeedScreen: View {
             return
         }
         if presentationMode == .authorPlayback
-            || presentationMode == .libraryPlayback {
+            || presentationMode == .queuePlayback {
+            guard ProcessInfo.processInfo.systemUptime
+                >= navigationReopenBlockedUntil
+            else {
+                return
+            }
             onExitRoot?()
             return
         }
@@ -2400,8 +2469,11 @@ struct TVFeedScreen: View {
         onShowNavigation()
     }
 
-    private func blockNavigationReopen() {
-        navigationReopenBlockedUntil = ProcessInfo.processInfo.systemUptime + 0.35
+    private func blockNavigationReopen(
+        for duration: TimeInterval = TVDesign.menuCloseGuardDuration
+    ) {
+        navigationReopenBlockedUntil =
+            ProcessInfo.processInfo.systemUptime + duration
     }
 
     private func openAuthorPanel(_ item: FeedItem) {
@@ -2547,7 +2619,10 @@ struct TVFeedScreen: View {
     }
 
     private func closeAuthorPanel() {
-        blockNavigationReopen()
+        blockNavigationReopen(
+            for: TVDesign.authorPanelMenuGuardDuration
+        )
+        onAuthorPanelDismissed?()
         if presentationMode == .feed {
             model.endAuthorPlayback()
         }
@@ -2675,6 +2750,7 @@ struct TVFeedScreen: View {
         from source: TVFocusTarget,
         direction: MoveCommandDirection
     ) {
+        hasUserNavigatedPlaybackFocus = true
         let routeDirection: TVMoveDirection
         switch direction {
         case .up:
@@ -2702,7 +2778,7 @@ struct TVFeedScreen: View {
         if target == .playback {
             returnToVideo(showHint: false)
         } else {
-            applyExplicitFocus(target)
+            focused = target
         }
     }
 
@@ -2721,6 +2797,7 @@ struct TVFeedScreen: View {
                 lastActionRailTarget = target
             }
             focused = target
+            resetFocus(in: preferredFocusNamespace)
         }
     }
 
@@ -2813,6 +2890,7 @@ struct TVFeedScreen: View {
     private func handlePlaybackSurfaceMove(
         _ direction: MoveCommandDirection
     ) {
+        hasUserNavigatedPlaybackFocus = true
         guard !model.progressVisible else { return }
         switch direction {
         case .up:
@@ -2846,7 +2924,7 @@ struct TVFeedScreen: View {
                 if isActionRailTarget(target) {
                     lastActionRailTarget = target
                 }
-                focused = target
+                applyExplicitFocus(target)
             }
         @unknown default:
             focused = .playback
@@ -3111,21 +3189,25 @@ private struct TVStartupLoadingPage: View {
                     endRadius: 540
                 )
 
-            VStack(spacing: 38) {
-                Group {
-                    if let logo = UIImage(named: "DouTVLogo") {
-                        Image(uiImage: logo)
-                            .resizable()
-                            .interpolation(.high)
-                            .aspectRatio(contentMode: .fit)
-                    } else {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 72, weight: .bold))
-                            .foregroundStyle(.white)
+                VStack(spacing: 38) {
+                    Group {
+                        if let logo = UIImage(named: "DouTVLogo") {
+                            Image(uiImage: logo)
+                                .resizable()
+                                .interpolation(.high)
+                                .aspectRatio(contentMode: .fit)
+                        } else {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 72, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
                     }
-                    }
-                .frame(width: 420, height: 229)
-                .shadow(color: .black.opacity(0.42), radius: 22, y: 10)
+                    .frame(width: 420, height: 229)
+                    .shadow(
+                        color: .black.opacity(0.42),
+                        radius: 22,
+                        y: 10
+                    )
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("DouTV")
                     .accessibilityIdentifier("doutv.startup.icon")
@@ -3137,9 +3219,9 @@ private struct TVStartupLoadingPage: View {
                         .accessibilityIdentifier("doutv.loading")
                 }
                 .padding(.bottom, 18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
         }
         .buttonStyle(TVPlaybackFocusButtonStyle())
         .focused($focus, equals: .playback)

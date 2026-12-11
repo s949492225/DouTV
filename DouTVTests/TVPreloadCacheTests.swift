@@ -48,7 +48,7 @@ final class TVPreloadCacheTests: XCTestCase {
             hasRead: false
         )
 
-        TVNoticeMemory.shared.store(
+        TVMessagesMemory.shared.store(
             scope: scope,
             group: .all,
             items: [item],
@@ -56,7 +56,7 @@ final class TVPreloadCacheTests: XCTestCase {
             hasMore: true
         )
 
-        let cached = TVNoticeMemory.shared.entry(
+        let cached = TVMessagesMemory.shared.entry(
             scope: scope,
             group: .all
         )
@@ -64,7 +64,7 @@ final class TVPreloadCacheTests: XCTestCase {
         XCTAssertEqual(cached?.maxTime, cutoff)
         XCTAssertEqual(cached?.hasMore, true)
         XCTAssertNil(
-            TVNoticeMemory.shared.entry(
+            TVMessagesMemory.shared.entry(
                 scope: scope + "-other",
                 group: .all
             )

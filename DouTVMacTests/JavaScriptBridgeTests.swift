@@ -418,7 +418,7 @@ final class JavaScriptBridgeTests: XCTestCase {
 
         let data = try await engine.run(
             prelude: DouyinScripts.prelude,
-            body: DouyinScripts.relations,
+            body: DouyinScripts.followList,
             arguments: [
                 "kind": FeedRelationKind.following.rawValue,
                 "uid": "self-uid",
@@ -483,7 +483,7 @@ final class JavaScriptBridgeTests: XCTestCase {
 
         let data = try await engine.run(
             prelude: DouyinScripts.prelude,
-            body: DouyinScripts.relations,
+            body: DouyinScripts.followList,
             arguments: [
                 "kind": FeedRelationKind.followers.rawValue,
                 "uid": "self-uid",

@@ -15,7 +15,7 @@ enum TVDesign {
     static let pageContentInset: CGFloat = 32
     static let pageSectionSpacing: CGFloat = 40
     static let moduleSpacing: CGFloat = 28
-    static let inputAdjacentContentSpacing: CGFloat = 44
+    static let inputAdjacentContentSpacing: CGFloat = 45
     static let shelfSpacing: CGFloat = 36
     static let accent = Color(red: 1.0, green: 0.24, blue: 0.57)
     static let live = Color(red: 0.94, green: 0.08, blue: 0.16)
@@ -44,6 +44,8 @@ enum TVDesign {
     static let panelSectionSpacing: CGFloat = 20
     static let dialogContentInset: CGFloat = 32
     static let controlSpacing: CGFloat = 16
+    static let menuCloseGuardDuration: TimeInterval = 0.65
+    static let authorPanelMenuGuardDuration: TimeInterval = 0.65
     static let inputHeight: CGFloat = 72
     static let inputCornerRadius: CGFloat = 20
     static let inputHorizontalInset: CGFloat = 20
@@ -67,13 +69,10 @@ enum TVDesign {
     static var authorProfileCoverHeight: CGFloat {
         authorPanelContentWidth / authorProfileCoverAspectRatio
     }
+    static var authorPanelRestorationTailInset: CGFloat {
+        authorPanelContentWidth / 2 / 0.90 + panelContentInset
+    }
     static let authorProfileAvatarSize: CGFloat = 128
-    static let noticesPageWidth: CGFloat = 960
-    static let noticesPageHeight: CGFloat = 680
-    static let collectionsPageWidth: CGFloat = 1_120
-    static let collectionsPageHeight: CGFloat = 720
-    static let relationsPageWidth: CGFloat = 1_800
-    static let relationsPageHeight: CGFloat = 960
     static let sidebarWidth: CGFloat = 320
     static let sidebarRowHeight: CGFloat = 64
     static let sidebarProfileHeight: CGFloat = 80
@@ -721,23 +720,15 @@ struct TVFrostedPanelModifier: ViewModifier {
     }
 }
 
-enum TVPageScaffoldStyle: Equatable {
-    case glass
-    case plain
-}
-
-struct TVPageGlassScaffold<Content: View>: View {
+struct TVPageScaffold<Content: View>: View {
     let accessibilityIdentifier: String
-    let style: TVPageScaffoldStyle
     let content: () -> Content
 
     init(
         accessibilityIdentifier: String,
-        style: TVPageScaffoldStyle = .glass,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.accessibilityIdentifier = accessibilityIdentifier
-        self.style = style
         self.content = content
     }
 
@@ -748,30 +739,18 @@ struct TVPageGlassScaffold<Content: View>: View {
             let surfaceHeight = max(0, proxy.size.height - pageInset * 2)
 
             let page = content()
-                .padding(
-                    style == .glass ? TVDesign.pageContentInset : 0
-                )
                 .frame(
                     width: surfaceWidth,
                     height: surfaceHeight,
                     alignment: .topLeading
                 )
 
-            Group {
-                if style == .glass {
-                    page.tvFrostedPanel(
-                        shape: TVDesign.floatingPageShape,
-                        elevated: true
-                    )
-                } else {
-                    page
-                }
-            }
+            page
                 .overlay {
                     Color.clear
                         .allowsHitTesting(false)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("磨砂玻璃页面")
+                        .accessibilityLabel("全屏页面")
                         .accessibilityIdentifier(accessibilityIdentifier)
                 }
                 .frame(
@@ -906,7 +885,7 @@ struct TVModuleSurfaceModifier: ViewModifier {
     }
 }
 
-struct TVModalScaffold<Content: View>: View {
+struct TVDialogScaffold<Content: View>: View {
     let width: CGFloat
     let content: () -> Content
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -1085,7 +1064,7 @@ enum TVQRCodeRenderer {
     }
 }
 
-struct TVPhoneContinuationSheet: View {
+struct TVPhoneContinuationDialog: View {
     let title: String
     let url: URL
     let accessibilityPrefix: String
@@ -1106,7 +1085,7 @@ struct TVPhoneContinuationSheet: View {
     }
 
     var body: some View {
-        TVModalScaffold(width: 920) {
+        TVDialogScaffold(width: 920) {
             VStack(spacing: 24) {
                 VStack(spacing: 10) {
                     Label("在手机上继续", systemImage: "qrcode")
@@ -1151,7 +1130,7 @@ struct TVPhoneContinuationSheet: View {
 
             }
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("\(accessibilityPrefix).sheet")
+            .accessibilityIdentifier("\(accessibilityPrefix).dialog")
         }
         .task(id: url.absoluteString) {
             qrImage = TVQRCodeRenderer.image(for: url.absoluteString)

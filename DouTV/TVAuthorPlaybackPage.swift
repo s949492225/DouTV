@@ -1,7 +1,7 @@
 import DouTVCore
 import SwiftUI
 
-struct TVAuthorPlaybackScreen: View {
+struct TVAuthorPlaybackPage: View {
     @ObservedObject var model: FeedViewModel
     @ObservedObject var uiState: TVFeedUIState
     let focusScope: Namespace.ID
@@ -10,6 +10,7 @@ struct TVAuthorPlaybackScreen: View {
     let routeIsActive: (() -> Bool)?
     let onRouteFocusChanged: ((TVFocusTarget) -> Void)?
     let onAuthorPanelRouteFocusChanged: ((String) -> Void)?
+    let onAuthorPanelDismissed: (() -> Void)?
     let onClose: () -> Void
 
     init(
@@ -21,6 +22,7 @@ struct TVAuthorPlaybackScreen: View {
         routeIsActive: (() -> Bool)? = nil,
         onRouteFocusChanged: ((TVFocusTarget) -> Void)? = nil,
         onAuthorPanelRouteFocusChanged: ((String) -> Void)? = nil,
+        onAuthorPanelDismissed: (() -> Void)? = nil,
         onClose: @escaping () -> Void
     ) {
         self.model = model
@@ -32,11 +34,12 @@ struct TVAuthorPlaybackScreen: View {
         self.onRouteFocusChanged = onRouteFocusChanged
         self.onAuthorPanelRouteFocusChanged =
             onAuthorPanelRouteFocusChanged
+        self.onAuthorPanelDismissed = onAuthorPanelDismissed
         self.onClose = onClose
     }
 
     var body: some View {
-        TVFeedScreen(
+        TVFeedPage(
             model: model,
             presentationMode: .authorPlayback,
             preferredFocusNamespace: focusScope,
@@ -51,7 +54,8 @@ struct TVAuthorPlaybackScreen: View {
             routeIsActiveOverride: routeIsActive?(),
             onRouteFocusChanged: onRouteFocusChanged,
             onAuthorPanelRouteFocusChanged:
-                onAuthorPanelRouteFocusChanged
+                onAuthorPanelRouteFocusChanged,
+            onAuthorPanelDismissed: onAuthorPanelDismissed
         )
         .ignoresSafeArea(.container, edges: .horizontal)
         .focusScope(focusScope)
