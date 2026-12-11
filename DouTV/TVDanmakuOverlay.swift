@@ -35,9 +35,9 @@ private struct TVFeedDanmakuClock {
 }
 
 enum TVFeedDanmakuLayout {
-    static let laneHeight: CGFloat = 32
-    static let fontSize: CGFloat = 17
-    static let gap: CGFloat = 24
+    static let laneHeight: CGFloat = 48
+    static let fontSize: CGFloat = 26
+    static let gap: CGFloat = 34
     static let topSpacing: CGFloat = 28
     static let maxDelay: Double = 2.5
 
@@ -198,8 +198,8 @@ enum TVFeedDanmakuLayout {
     }
 
     private static func estimatedWidth(_ text: String) -> CGFloat {
-        text.unicodeScalars.reduce(CGFloat(6)) { width, scalar in
-            width + (scalar.value < 0x2E80 ? 10 : 18)
+        text.unicodeScalars.reduce(CGFloat(8)) { width, scalar in
+            width + (scalar.value < 0x2E80 ? 15 : 28)
         }
     }
 }
@@ -257,7 +257,7 @@ struct TVDanmakuOverlay: View {
                                 )
                                     + CGFloat(placement.lane)
                                         * TVFeedDanmakuLayout.laneHeight
-                                    + 10
+                                    + TVFeedDanmakuLayout.laneHeight / 2
                             )
                     }
                 }

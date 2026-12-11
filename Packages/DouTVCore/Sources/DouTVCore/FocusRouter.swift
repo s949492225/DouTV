@@ -136,6 +136,7 @@ public struct FocusRouter: Sendable {
 public enum ShortsFeedCommand: Equatable, Sendable {
     case previousShort
     case nextShort
+    case openAuthor
     case focusTrailing
 }
 
@@ -144,7 +145,7 @@ public enum ShortsRemoteRouter {
         switch direction {
         case .up: return .previousShort
         case .down: return .nextShort
-        case .left: return nil
+        case .left: return .openAuthor
         case .right: return .focusTrailing
         }
     }
@@ -156,19 +157,24 @@ public enum ShortsPlaybackScope: Equatable, Sendable {
 }
 
 public enum ShortsVideoFocusRouter {
+    public enum Destination: Equatable, Sendable {
+        case openAuthor
+        case focus(TVFocusTarget)
+    }
+
     public static func destination(
         for direction: TVMoveDirection,
         scope: ShortsPlaybackScope,
         lastActionRailTarget: TVFocusTarget?
-    ) -> TVFocusTarget? {
+    ) -> Destination? {
         let actionTarget = actionRailTarget(lastActionRailTarget)
         switch direction {
         case .up, .down:
             return nil
         case .left:
-            return scope == .standard ? nil : actionTarget
+            return .openAuthor
         case .right:
-            return actionTarget
+            return .focus(actionTarget)
         }
     }
 

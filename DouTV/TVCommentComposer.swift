@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TVCommentComposer: View {
     @ObservedObject var model: FeedViewModel
+    @ObservedObject private var emojiStore = TVCommentEmojiStore.shared
     @Binding var isPresented: Bool
     let replyTarget: CommentItem?
     let threadRoot: CommentItem?
@@ -53,7 +54,9 @@ struct TVCommentComposer: View {
                     prompt: "写点什么…",
                     accessibilityIdentifier: "doutv.comment.input",
                     height: TVDesign.inputHeight,
-                    multiline: true
+                    multiline: true,
+                    emojiImages: emojiStore.images,
+                    emojiTokens: emojiStore.knownDisplayNames
                 )
                     .overlay {
                         Color.clear
@@ -144,6 +147,10 @@ struct TVCommentComposer: View {
         }
         .task {
             await model.loadCommentEmojis()
+            await emojiStore.load(catalog: model.commentEmojis)
+        }
+        .onChange(of: model.commentEmojis) { _, emojis in
+            Task { await emojiStore.load(catalog: emojis) }
         }
         .fullScreenCover(isPresented: $showLogin, onDismiss: {
             Task { await model.reloadAfterLoginIfNeeded() }
@@ -177,31 +184,26 @@ struct TVCommentComposer: View {
     }
 
     private var emojiStrip: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: 12) {
-                if model.commentEmojisLoading, model.commentEmojis.isEmpty {
-                    ProgressView().controlSize(.small)
-                }
-                ForEach(model.commentEmojis.prefix(40)) { emoji in
-                    Button {
-                        draft += emoji.displayName
-                    } label: {
-                        Text(emoji.displayName)
-                            .font(.system(size: TVDesign.bodySize, weight: .semibold))
-                            .padding(.horizontal, 20)
-                            .frame(minHeight: 68)
-                    }
-                    .buttonStyle(TVComposerCapsuleStyle())
-                    .focused($focused, equals: .emoji(emoji.displayName))
-                    .accessibilityLabel("插入表情 \(emoji.displayName)")
-                    .accessibilityIdentifier("doutv.comment.emoji")
-                }
+        TVCommentEmojiStrip(
+            emojis: model.commentEmojis,
+            isLoading: model.commentEmojisLoading,
+            isDisabled: false,
+            focusedEmoji: focusedEmojiName,
+            onInsert: { emoji in
+                draft += emoji.displayName
+                focused = .emoji(emoji.displayName)
+            },
+            onFocus: { displayName in
+                focused = .emoji(displayName)
             }
-            .padding(.vertical, 4)
+        )
+    }
+
+    private var focusedEmojiName: String? {
+        if case .emoji(let displayName) = focused {
+            return displayName
         }
-        .scrollIndicators(.hidden)
-        .frame(height: 84)
-        .focusSection()
+        return nil
     }
 }
 

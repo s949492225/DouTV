@@ -133,6 +133,8 @@ struct TVSearchScreen: View {
                     height: 1_000
                 )
                 .padding(40)
+                .tvTrailingPanelEntrance()
+                .transition(.identity)
             }
             .preferredColorScheme(.dark)
         }

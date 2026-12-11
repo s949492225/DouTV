@@ -145,13 +145,14 @@ case "$scope" in
         ;;
     tv-feed-ui)
         run_tv_tests \
+            "DouTVTests/DanmakuLayoutTests" \
             "DouTVUITests/DouTVUITests/testDefaultFeedExposesSidebarContentAndActions" \
             "DouTVUITests/DouTVUITests/testActiveFeedIsImmersiveFullScreen" \
             "DouTVUITests/DouTVUITests/testVerticalDirectionsSwitchVideos" \
             "DouTVUITests/DouTVUITests/testVerticalPagingStillWorksWhenControlsAreHidden" \
             "DouTVUITests/DouTVUITests/testRemotePlayTogglesPlaybackAndShowsState" \
             "DouTVUITests/DouTVUITests/testRemotePlayDoublePressRefreshesCurrentFeed" \
-            "DouTVUITests/DouTVUITests/testVideoLeftDoesNotFocusTopLeadingIndicatorOrSeek" \
+            "DouTVUITests/DouTVUITests/testVideoLeftOpensAuthorAndRightRestoresActionRail" \
             "DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback" \
             "DouTVUITests/DouTVUITests/testProgressAutoHidesAfterFiveSecondsAndRestoresVideoFocus" \
             "DouTVUITests/DouTVUITests/testProgressAndActionRailOwnDirectionsWithoutPaging" \
@@ -177,6 +178,7 @@ case "$scope" in
         ;;
     tv-shared-panel-ui)
         run_tv_tests \
+            "DouTVTests/CommentEmojiStoreTests" \
             "DouTVUITests/DouTVUITests/testCommentsUseFocusableTVPanel" \
             "DouTVUITests/DouTVUITests/testLiveBrowserPlayerAndContentFooterUseSeparateFocus"
         ;;

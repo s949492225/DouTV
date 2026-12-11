@@ -1784,16 +1784,21 @@ final class FeedViewModel: ObservableObject {
     func loadCommentEmojis() async {
         guard !commentEmojisLoaded, !commentEmojisLoading else { return }
         commentEmojisLoading = true
-        defer {
-            commentEmojisLoading = false
-            commentEmojisLoaded = true
-        }
+        defer { commentEmojisLoading = false }
         if usesFixture {
             commentEmojis = ["[微笑]", "[笑哭]", "[赞]", "[玫瑰]", "[比心]", "[鼓掌]"]
                 .map { DouyinCommentEmoji(displayName: $0, url: nil) }
+            commentEmojisLoaded = true
             return
         }
-        commentEmojis = (try? await client.fetchCommentEmojis()) ?? []
+        guard
+            let fetched = try? await client.fetchCommentEmojis(),
+            !fetched.isEmpty
+        else {
+            return
+        }
+        commentEmojis = fetched
+        commentEmojisLoaded = true
     }
 
     func loadDanmaku(force: Bool = false) async {

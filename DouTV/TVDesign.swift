@@ -1,5 +1,6 @@
 import CoreImage.CIFilterBuiltins
 import CryptoKit
+import DouTVCore
 import ImageIO
 import SwiftUI
 import UIKit
@@ -81,6 +82,39 @@ enum TVDesign {
 
     static func trailingPanelHeight(for screenHeight: CGFloat) -> CGFloat {
         max(0, screenHeight - trailingPanelScreenInset * 2)
+    }
+}
+
+private struct TVTrailingPanelEntranceModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let distance: CGFloat
+    @State private var isVisible = false
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: isVisible || reduceMotion ? 0 : distance)
+            .transition(.identity)
+            .onAppear {
+                guard !isVisible else { return }
+                if reduceMotion {
+                    isVisible = true
+                } else {
+                    DispatchQueue.main.async {
+                        withAnimation(.easeOut(duration: 0.24)) {
+                            isVisible = true
+                        }
+                    }
+                }
+            }
+    }
+}
+
+extension View {
+    func tvTrailingPanelEntrance(
+        distance: CGFloat = TVDesign.trailingPanelWidth
+            + TVDesign.trailingPanelScreenInset
+    ) -> some View {
+        modifier(TVTrailingPanelEntranceModifier(distance: distance))
     }
 }
 
@@ -183,17 +217,36 @@ struct TVShadowTextInput: View {
     let multiline: Bool
     var focusRequest: Int = 0
     var keyboardType: UIKeyboardType = .default
+    var emojiImages: [String: UIImage] = [:]
+    var emojiTokens: Set<String> = []
     var onSubmit: () -> Void = {}
     @FocusState private var editing: Bool
+
+    private var inputBinding: Binding<String> {
+        Binding(
+            get: { text },
+            set: { proposed in
+                if let trimmed = CommentEmojiParser.deletingTrailingEmojiToken(
+                    previous: text,
+                    proposed: proposed,
+                    knownDisplayNames: emojiTokens
+                ) {
+                    text = trimmed
+                } else {
+                    text = proposed
+                }
+            }
+        )
+    }
 
     var body: some View {
         ZStack {
             Group {
                 if multiline {
-                    TextField("", text: $text, axis: .vertical)
+                    TextField("", text: inputBinding, axis: .vertical)
                         .lineLimit(1...3)
                 } else {
-                    TextField("", text: $text)
+                    TextField("", text: inputBinding)
                 }
             }
             .textFieldStyle(.plain)
@@ -233,27 +286,40 @@ struct TVShadowTextInput: View {
             .accessibilityHidden(true)
 
             HStack(spacing: 14) {
-                Text(text.isEmpty ? prompt : text)
+                if text.isEmpty {
+                    Text(prompt)
+                        .font(
+                            .system(
+                                size: TVDesign.bodySize,
+                                weight: .medium
+                            )
+                        )
+                        .foregroundStyle(TVDesign.secondaryText)
+                        .frame(
+                            maxWidth: .infinity,
+                            maxHeight: .infinity,
+                            alignment: .leading
+                        )
+                } else {
+                    TVCommentEmojiStore.shared.inlineText(
+                        text,
+                        images: emojiImages
+                    )
                     .font(
                         .system(
                             size: TVDesign.bodySize,
-                            weight: text.isEmpty ? .medium : .regular
+                            weight: .regular
                         )
                     )
-                    .foregroundStyle(
-                        text.isEmpty
-                            ? TVDesign.secondaryText
-                            : Color.white
-                    )
+                    .foregroundStyle(Color.white)
                     .lineLimit(multiline ? 2 : 1)
                     .multilineTextAlignment(.leading)
                     .frame(
                         maxWidth: .infinity,
                         maxHeight: .infinity,
-                        alignment: text.isEmpty
-                            ? .leading
-                            : .topLeading
+                        alignment: .topLeading
                     )
+                }
                 Image(systemName: "keyboard")
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundStyle(TVDesign.secondaryText)

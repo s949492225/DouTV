@@ -283,3 +283,56 @@ backward. A Debug-only AVKit screen preserves the system-player benchmark;
 production playback remains `AVPlayer + AVPlayerLayer`. Physical Siri Remote
 touch-surface drag is intentionally left for user acceptance because simulator
 XCUITest cannot synthesize it.
+
+### v0.2.50 comment emoji, danmaku readability, and trailing-panel motion
+
+**Summary: Good.** The new work resolves the previous readability and
+navigation trade-offs without adding another visual system. Comment emoji use
+official artwork inline with the existing type hierarchy, danmaku remain a
+non-focusable editorial overlay rather than a glass surface, and author/comments/
+More/live-chat panels all share one trailing entrance and direct dismissal.
+
+`typography.md › Ensuring legibility` calls for sizes and weights that remain
+readable at viewing distance. Danmaku now use 26 pt semibold text on 48 pt lanes,
+with light/standard/high density capped at 2/4/5 lanes inside the hard upper-third
+region. The larger type and lane geometry are calculated from one set of tokens,
+so estimated width, speed, safe spacing, spawn rate, and lane count change
+together rather than only enlarging the glyphs.
+
+`accessibility.md › Vision` asks for legibility over arbitrary media and more
+than one way to perceive state. Danmaku keep a high-opacity white face with a
+restrained dark shadow and no block background; they remain hidden from the
+accessibility tree, non-hit-testable, and outside the focus chain. The complete
+interactive representation remains in the comments/danmaku panel.
+
+Comment text now parses exact official `display_name` tokens into official
+session-cached images with a maximum side of 28 pt and proportional scaling.
+Unknown, unclosed, overlength, whitespace, punctuation, and system Unicode Emoji
+remain unchanged when an image is unavailable. `voiceover.md › Descriptions`
+requires useful alternative text and decorative images to be excluded; each
+rich comment exposes the complete semantic text and recognized tokens speak as
+“微笑表情”/“笑哭表情”, never as a URL or file name. Backspace treats a recognized
+token as one editable unit while unknown brackets remain ordinary characters.
+
+`motion.md › Best practices` recommends purposeful, brief, cancellable motion.
+All trailing panels enter by horizontal translation only over 0.24 seconds;
+there is no page scale, fade, or video resizing. A valid video-focus Left swipe
+tracks its horizontal displacement before settling, while vertical-dominant
+motion remains reserved for video paging. Reduce Motion shows final positions
+immediately. Menu and internal close actions remove the panel directly, revoke
+the input gate, and restore the underlying video, action rail, or source panel
+focus without waiting for an exit animation.
+
+`focus-and-selection.md › Best practices` requires predictable focus and custom
+movement only where the system path is ambiguous. The home and author playback
+players now both map video Left to the current author page and Right to the
+last-used rail item. Progress Left/Right remains Seek-only, rail Left still
+returns to video, and covered content exits directional and accessibility focus
+for the lifetime of a panel.
+
+The final visual review found no critical or high design issue. The comment
+composer fixture intentionally showed bracketed token labels because its catalog
+URLs are nil; production image loading and fallback behavior are separately
+covered by parser, scaling, and catalog tests. Physical Siri Remote follow-finger
+feel remains the only unautomated interaction check because XCUITest exposes no
+touch-surface coordinate drag.

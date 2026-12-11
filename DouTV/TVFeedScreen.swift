@@ -68,6 +68,15 @@ struct TVFeedScreen: View {
     @State private var progressHint: String?
     @State private var progressHintTask: Task<Void, Never>?
     @State private var progressFocusTask: Task<Void, Never>?
+    @State private var authorPanelInputActive = false
+    @State private var authorPanelSwiping = false
+    @State private var authorPanelOffset: CGFloat =
+        TVDesign.trailingPanelWidth + TVDesign.trailingPanelScreenInset
+    @State private var authorSwipeX: CGFloat = 0
+    @State private var authorSwipeY: CGFloat = 0
+    @State private var authorPanInFlight = false
+    @State private var authorSwipeItemID: String?
+    @State private var leftSwipeAbsorbUntil: TimeInterval = 0
     @FocusState private var playbackRecoveryFocused: PlaybackRecoveryFocus?
     private let trailingPanelWidth = TVDesign.trailingPanelWidth
     private let focusRouter = FocusRouter()
@@ -377,17 +386,17 @@ struct TVFeedScreen: View {
                 )
             }
             .ignoresSafeArea()
-            .transition(.move(edge: .trailing).combined(with: .opacity))
+            .tvTrailingPanelEntrance()
+            .transition(.identity)
             .zIndex(3)
         } else if showComments {
             GeometryReader { proxy in
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    TVCommentsPanel(model: model, onClose: {
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            showComments = false
-                        }
-                    })
+                    TVCommentsPanel(
+                        model: model,
+                        onClose: closeCommentsPanel
+                    )
                     .frame(
                         width: trailingPanelWidth,
                         height: TVDesign.trailingPanelHeight(
@@ -416,7 +425,8 @@ struct TVFeedScreen: View {
                 )
             }
             .ignoresSafeArea()
-            .transition(.move(edge: .trailing).combined(with: .opacity))
+            .tvTrailingPanelEntrance()
+            .transition(.identity)
             .zIndex(2)
         } else if showAuthor,
                   let item = authorPanelItem,
@@ -439,7 +449,7 @@ struct TVFeedScreen: View {
                     focusesCurrentWorkOnOpen: presentationMode
                         == .authorPlayback,
                     activationToken: authorPanelActivation,
-                    isPresented: showAuthor
+                    isPresented: authorPanelInputActive
                 )
                 .frame(
                     width: TVDesign.trailingPanelWidth,
@@ -461,7 +471,10 @@ struct TVFeedScreen: View {
             alignment: .trailing
         )
         .ignoresSafeArea()
-        .transition(.move(edge: .trailing).combined(with: .opacity))
+        .offset(x: authorPanelOffset)
+        .allowsHitTesting(authorPanelInputActive)
+        .accessibilityHidden(!authorPanelInputActive)
+        .transition(.identity)
         .zIndex(2)
     }
 
@@ -523,17 +536,19 @@ struct TVFeedScreen: View {
                 onHoldBegan: handleDirectionalHoldBegan,
                 onDirectionEnded: handleDirectionalPressEnded,
                 captureHorizontalPans: {
-                    model.progressVisible
-                        && focused == .progress
-                        && !showComments
-                        && !showAuthor
-                        && !showMore
-                        && !showLogin
-                        && model.playback.playbackError == nil
+                    (
+                        model.progressVisible
+                            && focused == .progress
+                            && !showComments
+                            && !showAuthor
+                            && !showMore
+                            && !showLogin
+                            && model.playback.playbackError == nil
+                    ) || canStartAuthorSwipe
                 },
-                onHorizontalPanBegan: handleProgressPanBegan,
-                onHorizontalPanChanged: handleProgressPanChanged,
-                onHorizontalPanEnded: handleProgressPanEnded
+                onHorizontalPanBegan: handleWindowPanBegan,
+                onHorizontalPanChanged: handleWindowPanChanged,
+                onHorizontalPanEnded: handleWindowPanEnded
             )
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
@@ -924,7 +939,7 @@ struct TVFeedScreen: View {
                 focusTarget: .comments,
                 accessibilityLabel: "评论，\(FeedFormatting.compactCount(item.stats.comment)) 条"
             ) {
-                showComments = true
+                presentCommentsPanel()
                 Task { await model.loadComments() }
             }
 
@@ -936,7 +951,7 @@ struct TVFeedScreen: View {
                 focusTarget: .more,
                 accessibilityLabel: "更多播放操作"
             ) {
-                showMore = true
+                presentMorePanel()
             }
         }
         .padding(.vertical, 8)
@@ -1504,21 +1519,41 @@ struct TVFeedScreen: View {
     }
 
     private var sidePanelVisible: Bool {
-        showComments || showAuthor || showMore
+        showComments || showMore || (showAuthor && authorPanelInputActive)
+    }
+
+    private var canStartAuthorSwipe: Bool {
+        !model.progressVisible
+            && focused == .playback
+            && !showComments
+            && !showAuthor
+            && !showMore
+            && !showLogin
+            && !navigationVisible
+            && !isInitialLoading
+            && model.current != nil
+            && model.playback.playbackError == nil
+    }
+
+    private var hiddenAuthorPanelOffset: CGFloat {
+        TVDesign.trailingPanelWidth
+            + TVDesign.trailingPanelScreenInset
     }
 
     private var playbackAccessibilityHint: String {
         if presentationMode == .authorPlayback {
-            return "上下只切换该作者的作品，左右移动到右侧操作按钮；按选择键打开进度条。进度条左右立即定位、长按连续加速，上下键保持在进度条。菜单键先返回视频，再次按下返回作者详情"
+            return "上下只切换该作者的作品，左键打开作者页，右键进入右侧操作按钮；按选择键打开进度条。进度条左右立即定位、长按连续加速，上下键保持在进度条。菜单键先返回视频，再次按下返回作者详情"
         }
-        return "上下切换视频，右键进入右侧操作按钮；按选择键打开进度条。进度条左右立即定位、长按连续加速，上下键保持在进度条。点按播放暂停键切换播放，快速双击刷新当前视频流，菜单键先返回视频"
+        return "上下切换视频，左键或向左滑动打开作者页，右键进入右侧操作按钮；按选择键打开进度条。进度条左右立即定位、长按连续加速，上下键保持在进度条。点按播放暂停键切换播放，快速双击刷新当前视频流，菜单键先返回视频"
     }
 
     private func restorePlaybackFocus() {
         if model.playback.playbackError != nil {
             requestPlaybackRecoveryFocus()
         } else {
+            focused = nil
             model.hidePlayerProgress()
+            playbackFocusSurfaceGeneration &+= 1
             requestFeedFocus(preferProgressWhenVisible: false)
         }
     }
@@ -1797,6 +1832,139 @@ struct TVFeedScreen: View {
         }
     }
 
+    private func handleWindowPanBegan() {
+        if model.progressVisible,
+           focused == .progress,
+           !progressTouchActive,
+           !showComments,
+           !showAuthor,
+           !showMore,
+           !showLogin,
+           model.playback.playbackError == nil {
+            handleProgressPanBegan()
+        } else if canStartAuthorSwipe {
+            authorPanInFlight = true
+            authorSwipeX = 0
+            authorSwipeY = 0
+        }
+    }
+
+    private func handleWindowPanChanged(_ translation: CGPoint) {
+        if progressTouchActive {
+            handleProgressPanChanged(translation.x)
+            return
+        }
+        guard authorPanInFlight else { return }
+        authorSwipeChanged(to: translation)
+    }
+
+    private func handleWindowPanEnded(
+        _ commit: Bool,
+        _ translation: CGPoint,
+        _ velocity: CGPoint
+    ) {
+        if progressTouchActive {
+            handleProgressPanEnded(commit: commit)
+            return
+        }
+        guard authorPanInFlight else { return }
+        authorPanInFlight = false
+        authorSwipeX = translation.x
+        authorSwipeY = translation.y
+
+        guard authorPanelSwiping else { return }
+        let decision = commit
+            ? TVAuthorSwipePolicy.end(
+                translationX: Double(translation.x),
+                translationY: Double(translation.y),
+                velocityX: Double(velocity.x),
+                velocityY: Double(velocity.y)
+            )
+            : .cancel
+        if decision == .commit {
+            finishAuthorSwipe()
+        } else {
+            cancelAuthorSwipe()
+        }
+    }
+
+    private func authorSwipeChanged(to translation: CGPoint) {
+        authorSwipeX = translation.x
+        authorSwipeY = translation.y
+        let decision = TVAuthorSwipePolicy.update(
+            isTracking: authorPanelSwiping,
+            translationX: Double(translation.x),
+            translationY: Double(translation.y)
+        )
+        switch decision {
+        case .ignore:
+            return
+        case .preview:
+            if !authorPanelSwiping {
+                guard let item = model.current else { return }
+                model.hidePlayerProgress()
+                prepareAuthorPanel(item)
+                authorSwipeItemID = item.id
+                authorPanelInputActive = false
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    showAuthor = true
+                }
+                authorPanelSwiping = true
+            }
+            authorPanelOffset = max(
+                0,
+                hiddenAuthorPanelOffset + min(0, translation.x)
+            )
+        case .cancel:
+            authorPanelOffset = hiddenAuthorPanelOffset
+        case .commit:
+            break
+        }
+    }
+
+    private func finishAuthorSwipe() {
+        leftSwipeAbsorbUntil = ProcessInfo.processInfo.systemUptime + 0.45
+        authorPanelSwiping = false
+        authorPanelInputActive = true
+        if reduceMotion {
+            authorPanelOffset = 0
+        } else {
+            withAnimation(.easeOut(duration: 0.24)) {
+                authorPanelOffset = 0
+            }
+        }
+    }
+
+    private func cancelAuthorSwipe() {
+        authorPanelSwiping = false
+        authorPanelInputActive = false
+        let generationID = authorSwipeItemID
+        if reduceMotion {
+            authorPanelOffset = hiddenAuthorPanelOffset
+            showAuthor = false
+            authorSwipeItemID = nil
+            return
+        }
+        withAnimation(.easeOut(duration: 0.18)) {
+            authorPanelOffset = hiddenAuthorPanelOffset
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(190))
+            guard
+                !authorPanelInputActive,
+                !authorPanelSwiping,
+                authorSwipeItemID == generationID
+            else {
+                return
+            }
+            showAuthor = false
+            authorSwipeItemID = nil
+            focused = .playback
+        }
+    }
+
     private func handleProgressPanBegan() {
         guard model.progressVisible, focused == .progress else { return }
         // Match QvPlayer's web transport: dragging previews the value and
@@ -1875,9 +2043,7 @@ struct TVFeedScreen: View {
         }
         if showComments {
             blockNavigationReopen()
-            withAnimation(.easeInOut(duration: 0.22)) {
-                showComments = false
-            }
+            closeCommentsPanel()
             return
         }
         if showAuthor {
@@ -1918,6 +2084,26 @@ struct TVFeedScreen: View {
 
     private func openAuthorPanel(_ item: FeedItem) {
         model.hidePlayerProgress()
+        prepareAuthorPanel(item)
+        leftSwipeAbsorbUntil = ProcessInfo.processInfo.systemUptime + 0.45
+        authorSwipeItemID = item.id
+        authorPanelSwiping = false
+        authorPanInFlight = false
+        authorPanelOffset = hiddenAuthorPanelOffset
+        authorPanelInputActive = true
+        showAuthor = true
+        if reduceMotion {
+            authorPanelOffset = 0
+        } else {
+            DispatchQueue.main.async {
+                withAnimation(.easeOut(duration: 0.24)) {
+                    authorPanelOffset = 0
+                }
+            }
+        }
+    }
+
+    private func prepareAuthorPanel(_ item: FeedItem) {
         prefetchAuthorPanelData(for: item)
         if uiState.authorPanelCache?.matches(item) != true {
             let seed = presentationMode == .authorPlayback
@@ -1935,10 +2121,6 @@ struct TVFeedScreen: View {
         }
         authorPanelItem = item
         authorPanelActivation &+= 1
-        focused = .playback
-        withAnimation(.easeInOut(duration: 0.22)) {
-            showAuthor = true
-        }
     }
 
     private func prefetchAuthorPanelData(for item: FeedItem) {
@@ -2007,11 +2189,14 @@ struct TVFeedScreen: View {
             model.endAuthorPlayback()
         }
         focused = nil
-        withAnimation(.easeInOut(duration: 0.22)) {
-            showAuthor = false
-        }
+        authorPanelInputActive = false
+        authorPanelSwiping = false
+        authorPanInFlight = false
+        showAuthor = false
+        authorPanelOffset = hiddenAuthorPanelOffset
+        authorSwipeItemID = nil
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(440))
+            await Task.yield()
             guard
                 !showAuthor,
                 !sidePanelVisible,
@@ -2021,13 +2206,8 @@ struct TVFeedScreen: View {
                 return
             }
             model.hidePlayerProgress()
-            // Returning from the scoped author player can leave the covered
-            // root's FocusState logically on .playback while tvOS no longer
-            // considers that pre-cover focus node active. Recreate only the
-            // transparent full-screen focus surface so the final focus
-            // handoff has a fresh target.
             playbackFocusSurfaceGeneration &+= 1
-            try? await Task.sleep(for: .milliseconds(80))
+            try? await Task.sleep(for: .milliseconds(60))
             guard
                 !showAuthor,
                 !sidePanelVisible,
@@ -2043,11 +2223,12 @@ struct TVFeedScreen: View {
 
     private func closeMorePanel() {
         blockNavigationReopen()
-        withAnimation(.easeInOut(duration: 0.22)) {
-            showMore = false
-        }
+        focused = nil
+        model.hidePlayerProgress()
+        playbackFocusSurfaceGeneration &+= 1
+        showMore = false
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(280))
+            await Task.yield()
             guard
                 !showMore,
                 !showComments,
@@ -2061,6 +2242,26 @@ struct TVFeedScreen: View {
             focused = .playback
             resetFocus(in: preferredFocusNamespace)
         }
+    }
+
+    private func presentCommentsPanel() {
+        cancelScrubInteraction()
+        model.hidePlayerProgress()
+        showComments = true
+    }
+
+    private func closeCommentsPanel() {
+        blockNavigationReopen()
+        focused = nil
+        model.hidePlayerProgress()
+        playbackFocusSurfaceGeneration &+= 1
+        showComments = false
+    }
+
+    private func presentMorePanel() {
+        cancelScrubInteraction()
+        model.hidePlayerProgress()
+        showMore = true
     }
 
     private func handleDirectionalPressBegan(_ type: UIPress.PressType) {
@@ -2255,10 +2456,16 @@ struct TVFeedScreen: View {
         case .down:
             advanceShort(.next)
         case .left, .right:
+            if direction == .left,
+               authorPanInFlight
+                || ProcessInfo.processInfo.systemUptime
+                    < leftSwipeAbsorbUntil {
+                return
+            }
             let routeDirection: TVMoveDirection = direction == .left
                 ? .left
                 : .right
-            guard let target = ShortsVideoFocusRouter.destination(
+            guard let destination = ShortsVideoFocusRouter.destination(
                 for: routeDirection,
                 scope: presentationMode == .authorPlayback
                     ? .authorOnly
@@ -2267,10 +2474,16 @@ struct TVFeedScreen: View {
             ) else {
                 return
             }
-            if isActionRailTarget(target) {
-                lastActionRailTarget = target
+            switch destination {
+            case .openAuthor:
+                guard let item = model.current else { return }
+                openAuthorPanel(item)
+            case .focus(let target):
+                if isActionRailTarget(target) {
+                    lastActionRailTarget = target
+                }
+                focused = target
             }
-            focused = target
         @unknown default:
             focused = .playback
         }

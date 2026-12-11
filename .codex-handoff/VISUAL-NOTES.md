@@ -1776,3 +1776,161 @@ TEST_RUNNER_DOUTV_UI_SYSTEM_REFERENCE=1 xcodebuild \
   test
 ```
 
+## 2026-12-11 - v0.2.50 official comment emoji and trailing-panel verification
+
+### Task goal and completion state
+
+- Goal: verify the visible comment composer/emoji entry, the author page opened
+  from author playback Left, and the live-chat trailing panel after adding
+  official comment emoji rendering and unified right-panel motion.
+- Completion state: the affected focused UI journeys and unit tests pass. The
+  screenshots confirm the author and live-chat panels remain 560 pt trailing
+  surfaces with 40 pt physical-screen clearance and the underlying full-screen
+  media remains the same size. Follow-finger motion itself cannot be inferred
+  from static screenshots and remains a physical Siri Remote acceptance check.
+
+### OCR confirmed from the screenshots
+
+Comment composer:
+
+```text
+发表评论
+在城市的夜色里慢下来，看看晚风经过的地方。
+写点什么…
+[微笑]    [笑哭]    [赞]    [玫瑰]    [比心]    [鼓掌]
+登录后发表    在手机上继续    发表
+```
+
+The bracketed emoji labels are UI-fixture placeholders with `url: nil`; they are
+not evidence that production catalog image downloads used text. Production uses
+the official catalog URLs and the 28 pt image renderer.
+
+Author panel opened inside the independent author playback route:
+
+```text
+城市漫游
+上海
+关注
+128 万 获赞    128 关注    18.6 万 粉丝
+记录城市、海岸与日常光影。
+作品    相关
+在城市的夜色里慢下来，看看晚风经过...
+12.8 万 赞
+沿着海岸线开一整天，每一帧都值得...
+8.6 万 赞
+播放中
+深夜食堂：一碗热气腾腾的番茄牛腩面。
+3.3 万 赞
+用最简单的节奏，记录今天的工作室。
+1.3 万 赞
+```
+
+Live chat:
+
+```text
+LIVE
+夜间城市漫步
+城市漫游    8,600    4.2 万
+直播聊天
+夜间城市漫步
+山海之间
+今天的晚霞刚刚好。
+晚风收藏家
+在 Apple TV 上看细节很清楚。
+客厅观影派
+直播也能切换到别的频道吗？
+快捷互动
+哈哈哈哈    好看
+写直播评论
+```
+
+### Facts confirmed from the images and UI tests
+
+- All three inspected captures are `1920×1080` PNG, top-left origin, 72 DPI,
+  scale factor 1, with no crop or resize.
+- The author page is a trailing glass surface at approximately
+  `x=1320...1880`, `y=40...1040`: 560 pt wide with 40 pt outer clearance. The
+  independent player remains full-screen behind it.
+- The author playback back glyph remains a passive 60×60 pt circle at the
+  physical leading inset; no navigation-menu button appears in that route.
+- The live-chat panel uses the same trailing geometry while the LIVE video
+  remains edge-to-edge under the panel. Chat content, quick reactions, and the
+  input trigger stay inside the panel.
+- The comment composer uses the shared 900 pt task surface. Its focused input
+  outline, 25 pt body type, 21 pt secondary copy, and content-sized emoji
+  controls remain legible at 1080p.
+- Focused UI evidence verifies that Menu removes the author/comments/live-chat
+  layer without exposing a system exit and restores the underlying focus owner.
+- Core tests verify left-swipe horizontal dominance, minimum start distance,
+  commit distance, cancellation, and that vertical-dominant motion is ignored.
+  The full author playback UI regression verifies video-focus Left opens the
+  author page and Right still reaches the action rail.
+
+### Local screenshots and result bundles
+
+- Comment composer:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-comment-visuals/840DC3EA-735B-44F7-9F87-677264EB94F0.png`
+- Author panel in the scoped player:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-author-visuals/263B9FF6-9377-48C7-94D9-3CDA7B5E4D03.png`
+- Live-chat trailing panel:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-live-panel-visuals/FDA879B8-90CA-452C-A7A0-DB428F53F1EB.png`
+- Comment UI result:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-interaction-2.xcresult`
+- Passing author playback result:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-author-interaction-4.xcresult`
+- Live panel/unit result:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-live-panel-final.xcresult`
+- Attachment manifests:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-comment-visuals/manifest.json`
+  and
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-author-visuals/manifest.json`
+  and
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-live-panel-visuals/manifest.json`
+
+### Decisions, uncertainty, and follow-up
+
+- Right panels now animate only by horizontal translation from beyond the
+  trailing edge and close by direct removal. No whole-page scale or opacity
+  transition is part of the new panel entrance.
+- Static screenshots cannot prove the intermediate follow-finger trajectory or
+  the absence of a single offscreen flash. The fixed entrance and direct removal
+  are code-reviewed and asserted through panel existence/focus behavior; the
+  physical Siri Remote horizontal drag remains the required final acceptance.
+- Production official emoji images were not present in the UI fixture because
+  fixture catalog entries intentionally have no URLs. Catalog mapping, parsing,
+  28 pt proportional scaling, backspace-token deletion, and VoiceOver text have
+  dedicated automated coverage; a real account/network composer can be reopened
+  when a live image download sample is required.
+- Reduce Motion immediately places panels at the final position in code. The
+  tvOS simulator can expose Reduce Motion, but an additional visual pass was not
+  required after the focused tests because this path removes animation rather
+  than changing final geometry or focus ownership.
+
+### Relocation and regeneration
+
+- Reopen the three absolute PNG paths above directly; this note is sufficient
+  for continued implementation and the raw images are no longer a dependency.
+- Regenerate focused evidence with:
+
+```sh
+xcodebuild \
+  -project DouTV.xcodeproj -scheme DouTV \
+  -destination 'platform=tvOS Simulator,id=14771020-0E6A-4277-AF5E-BC6AB0E154B6' \
+  -only-testing:DouTVTests/DanmakuLayoutTests \
+  -only-testing:DouTVTests/CommentEmojiStoreTests \
+  -only-testing:DouTVUITests/DouTVUITests/testVideoLeftOpensAuthorAndRightRestoresActionRail \
+  -only-testing:DouTVUITests/DouTVUITests/testCommentsUseFocusableTVPanel \
+  -only-testing:DouTVUITests/DouTVUITests/testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage \
+  -only-testing:DouTVUITests/DouTVUITests/testLiveBrowserPlayerAndContentFooterUseSeparateFocus \
+  test
+```
+
+- Export retained screenshots from a result bundle with:
+
+```sh
+xcrun xcresulttool export attachments \
+  --path <result.xcresult> \
+  --output-path <attachments-directory> \
+  --filter '*.png'
+```
+

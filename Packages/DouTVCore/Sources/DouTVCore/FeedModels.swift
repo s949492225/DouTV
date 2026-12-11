@@ -256,7 +256,7 @@ public enum FeedDanmakuDensity: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .light: 2
         case .standard: 4
-        case .high: 6
+        case .high: 5
         }
     }
 
