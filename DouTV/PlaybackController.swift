@@ -66,6 +66,7 @@ final class PlaybackController: ObservableObject {
     private var loadedFeedItem: FeedItem?
     private var loadedPlaybackURL: URL?
     private var loadedLiveRoom: DouyinLiveRoom?
+    private var loadedLiveQualityKey: String?
     private var liveFallbackURLs: [URL] = []
     private var liveStartupTask: Task<Void, Never>?
     private var videoFallbackURLs: [URL] = []
@@ -633,7 +634,11 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    func loadLive(_ room: DouyinLiveRoom, autoplay: Bool = true) {
+    func loadLive(
+        _ room: DouyinLiveRoom,
+        autoplay: Bool = true,
+        preferredQualityKey: String? = nil
+    ) {
         liveStartupTask?.cancel()
         liveStartupTask = nil
         videoStartupTask?.cancel()
@@ -649,6 +654,7 @@ final class PlaybackController: ObservableObject {
         loadedFeedItem = nil
         loadedPlaybackURL = nil
         loadedLiveRoom = room
+        loadedLiveQualityKey = preferredQualityKey
         isBehindLive = false
         supportsTimeshift = false
         usedLivePreload = false
@@ -662,7 +668,9 @@ final class PlaybackController: ObservableObject {
         duration = 0
         bufferedTime = 0
         loadStartedAt = nil
-        let urls = room.orderedHLSURLs
+        let urls = room.orderedQualityOptions(
+            preferredKey: preferredQualityKey
+        ).map(\.url)
         guard let url = urls.first else {
             replaceActivePlayer(with: AVPlayer())
             isPlaying = false
@@ -916,7 +924,10 @@ final class PlaybackController: ObservableObject {
                 fallbackPlaybackURLs: Array(urls.dropFirst())
             )
         } else if let loadedLiveRoom {
-            loadLive(loadedLiveRoom)
+            loadLive(
+                loadedLiveRoom,
+                preferredQualityKey: loadedLiveQualityKey
+            )
         }
     }
 

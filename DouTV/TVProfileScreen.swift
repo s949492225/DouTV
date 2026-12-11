@@ -796,7 +796,7 @@ struct TVProfileScreen: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, TVDesign.focusClearance)
+        .padding(.horizontal, TVDesign.focusClearance * 2)
         .padding(.vertical, TVDesign.focusClearance + 4)
         .zIndex(2)
         .focusSection()
@@ -917,7 +917,10 @@ struct TVProfileScreen: View {
                             .accessibilityIdentifier("profile.library.more.\(kind.rawValue)")
                         }
                     }
-                .padding(.horizontal, 20)
+                .padding(
+                    .horizontal,
+                    20 + TVDesign.focusClearance
+                )
                 .padding(.vertical, 20)
                 .focusSection()
 
@@ -1215,6 +1218,7 @@ private struct TVProfileLogoutBody: View {
                 radius: 14,
                 y: 6
             )
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.2, radius: 12)
             .focusEffectDisabled()
             .animation(.easeOut(duration: 0.15), value: isFocused)
             .opacity(configuration.isPressed ? 0.82 : 1)
@@ -1247,6 +1251,7 @@ private struct TVProfileActionBody: View {
                 )
             }
             .scaleEffect(isFocused ? 1.06 : 1)
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.2, radius: 12)
             .focusEffectDisabled()
             .animation(.easeInOut(duration: 0.15), value: isFocused)
     }

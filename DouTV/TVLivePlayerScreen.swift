@@ -7,11 +7,15 @@ struct TVLivePlayerScreen: View {
     @ObservedObject private var playback: PlaybackController
     @ObservedObject private var liveWarm = TVLiveWarmController.shared
     let room: DouyinLiveRoom
+    let onFocusChanged: ((String) -> Void)?
     let onReturn: () -> Void
 
     @FocusState private var focused: LivePlayerFocus?
+    @Environment(\.resetFocus) private var resetFocus
     @State private var footerVisible = false
     @State private var chatVisible = false
+    @State private var qualityPanelVisible = false
+    @State private var pendingQualityControlFocus = false
     @State private var activeModal: LivePlayerModal?
     @State private var loginModalWasPresented = false
     @State private var focusTask: Task<Void, Never>?
@@ -22,17 +26,20 @@ struct TVLivePlayerScreen: View {
     init(
         model: FeedViewModel,
         room: DouyinLiveRoom,
+        onFocusChanged: ((String) -> Void)? = nil,
         onReturn: @escaping () -> Void
     ) {
         _model = ObservedObject(wrappedValue: model)
         _playback = ObservedObject(wrappedValue: model.playback)
         self.room = room
+        self.onFocusChanged = onFocusChanged
         self.onReturn = onReturn
     }
 
     private enum LivePlayerFocus: Hashable {
         case player
         case control(LivePlaybackControl)
+        case qualityOption(String)
         case retry
         case footer(String)
     }
@@ -58,8 +65,16 @@ struct TVLivePlayerScreen: View {
                                 ? max(420, geometry.size.height * 0.64)
                                 : geometry.size.height
                         )
-                        .disabled(chatVisible || footerVisible)
-                        .accessibilityHidden(chatVisible || footerVisible)
+                        .disabled(
+                            chatVisible
+                                || footerVisible
+                                || qualityPanelVisible
+                        )
+                        .accessibilityHidden(
+                            chatVisible
+                                || footerVisible
+                                || qualityPanelVisible
+                        )
 
                     if footerVisible {
                         contentFooter
@@ -113,10 +128,31 @@ struct TVLivePlayerScreen: View {
                     .zIndex(3)
                 }
 
+                if qualityPanelVisible {
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        qualityPanel
+                            .frame(
+                                width: TVDesign.trailingPanelWidth,
+                                height: TVDesign.trailingPanelHeight(
+                                    for: geometry.size.height
+                                )
+                            )
+                            .padding(TVDesign.trailingPanelScreenInset)
+                    }
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .trailing
+                    )
+                    .tvTrailingPanelEntrance()
+                    .transition(.identity)
+                    .zIndex(4)
+                }
+
             }
         }
         .ignoresSafeArea()
-        .tvPageMenuOverlay()
         .background(Color.black.ignoresSafeArea())
         .focusScope(liveFocusScope)
         .animation(.easeInOut(duration: 0.22), value: footerVisible)
@@ -128,6 +164,7 @@ struct TVLivePlayerScreen: View {
                         && !model.controlsVisible
                         && !footerVisible
                         && !chatVisible
+                        && !qualityPanelVisible
                         && model.playback.playbackError == nil
                 },
                 onDirectionBegan: handlePlayerDirectionBegan,
@@ -147,14 +184,28 @@ struct TVLivePlayerScreen: View {
         }
         .onExitCommand(perform: handleExit)
         .onChange(of: model.controlsVisible) { _, visible in
-            guard !footerVisible, !chatVisible else { return }
+            guard
+                !footerVisible,
+                !chatVisible,
+                !qualityPanelVisible
+            else {
+                return
+            }
             if visible, model.playback.playbackError == nil {
+                if pendingQualityControlFocus {
+                    requestFocus(.control(.quality), after: 80) {
+                        model.controlsVisible
+                            && activeRoom.qualityOptions.count > 1
+                    }
+                    return
+                }
                 requestFocus(.control(.playPause), after: 40)
             } else if !visible {
                 requestFocus(.player, after: 40)
             }
         }
         .onChange(of: model.currentLiveRoom?.id) { _, _ in
+            pendingQualityControlFocus = false
             model.prepareLiveChat(for: activeRoom)
             if footerVisible {
                 requestFocus(.footer(footerTargetID), after: 80) {
@@ -166,6 +217,7 @@ struct TVLivePlayerScreen: View {
             if error != nil {
                 chatVisible = false
                 footerVisible = false
+                qualityPanelVisible = false
                 model.dismissControls()
                 requestFocus(.retry, after: 100) {
                     model.playback.playbackError != nil
@@ -185,6 +237,15 @@ struct TVLivePlayerScreen: View {
             cancelFocusRequest()
             model.stopLiveChat()
         }
+        .onChange(of: focused) { _, target in
+            if target == .control(.quality) {
+                pendingQualityControlFocus = false
+            }
+            onFocusChanged?(liveFocusControlID(target))
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("直播播放页")
+        .accessibilityIdentifier("doutv.live.player.page")
         .fullScreenCover(
             item: $activeModal,
             onDismiss: {
@@ -330,24 +391,35 @@ struct TVLivePlayerScreen: View {
 
     private var persistentLiveHeader: some View {
         VStack {
-            HStack(alignment: .top, spacing: 18) {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(.white)
-                        .frame(width: 9, height: 9)
-                    Text("LIVE")
-                        .font(.system(size: 25, weight: .heavy))
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 9)
-                .background(TVDesign.live, in: Capsule())
-                .accessibilityLabel("正在直播")
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(activeRoom.title.isEmpty ? "\(activeRoom.owner) 正在直播" : activeRoom.title)
-                        .font(.system(size: TVDesign.itemTitleSize, weight: .semibold))
-                        .lineLimit(2)
+            HStack(alignment: .center, spacing: 24) {
+                liveBackIndicator
+                HStack(spacing: 16) {
+                    hostAvatar
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(activeRoom.owner)
+                            .font(
+                                .system(
+                                    size: TVDesign.itemTitleSize,
+                                    weight: .semibold
+                                )
+                            )
+                            .lineLimit(1)
+                            .accessibilityIdentifier(
+                                "doutv.live.player.host"
+                            )
+                        Text(
+                            activeRoom.title.isEmpty
+                                ? "\(activeRoom.owner) 正在直播"
+                                : activeRoom.title
+                        )
+                        .font(
+                            .system(
+                                size: TVDesign.bodySize,
+                                weight: .medium
+                            )
+                        )
+                        .foregroundStyle(.white.opacity(0.88))
+                        .lineLimit(1)
                         .accessibilityValue(
                             model.playback.usedLivePreload
                                 ? (
@@ -358,25 +430,78 @@ struct TVLivePlayerScreen: View {
                                 : "现场连接"
                         )
                         .accessibilityIdentifier("doutv.live.player.title")
-                    HStack(spacing: 12) {
-                        Text(activeRoom.owner)
-                        Label(activeRoom.viewers, systemImage: "person.2.fill")
-                        if let likes = activeRoom.likes, !likes.isEmpty {
-                            Label(likes, systemImage: "heart.fill")
+                        HStack(spacing: 12) {
+                            Label(
+                                activeRoom.viewers,
+                                systemImage: "person.2.fill"
+                            )
+                            if let likes = activeRoom.likes, !likes.isEmpty {
+                                Label(likes, systemImage: "heart.fill")
+                            }
                         }
+                        .font(
+                            .system(
+                                size: TVDesign.secondarySize,
+                                weight: .medium
+                            )
+                        )
+                        .foregroundStyle(TVDesign.secondaryText)
                     }
-                    .font(.system(size: 25, weight: .medium))
-                    .foregroundStyle(TVDesign.secondaryText)
                 }
                 .shadow(color: .black.opacity(0.8), radius: 8, y: 3)
-
                 Spacer()
             }
             .padding(.horizontal, TVDesign.contentInset)
-            .padding(.top, 60)
+            // tvOS adds a 20 pt container inset around the full-screen
+            // GeometryReader; apply only the remaining overscan distance so
+            // the passive back glyph lands on the physical 60 pt origin.
+            .padding(.top, TVDesign.topInset - 20)
             Spacer()
         }
         .allowsHitTesting(false)
+    }
+
+    private var liveBackIndicator: some View {
+        ZStack {
+            TVAdaptiveGlassFill(shape: Circle())
+            Circle().stroke(
+                Color.white.opacity(TVDesign.glassBorderOpacity),
+                lineWidth: 1
+            )
+            Image(systemName: "chevron.backward")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+            .frame(
+                width: TVDesign.passiveMenuIndicatorSize,
+                height: TVDesign.passiveMenuIndicatorSize
+            )
+            .contentShape(Circle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("返回直播浏览")
+            .accessibilityHint("使用菜单键关闭当前直播播放页")
+            .accessibilityIdentifier("doutv.live.player.back")
+    }
+
+    private var hostAvatar: some View {
+        TVRemoteImage(
+            url: activeRoom.avatar.flatMap(URL.init(string:)),
+            loadedAccessibilityIdentifier: "doutv.live.player.host.avatar"
+        ) {
+            Circle()
+                .fill(.white.opacity(0.16))
+                .overlay {
+                    Text(String(activeRoom.owner.prefix(1)))
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+        }
+        .frame(width: 64, height: 64)
+        .clipShape(Circle())
+        .overlay {
+            Circle().stroke(Color.white.opacity(0.74), lineWidth: 2)
+        }
+        .accessibilityHidden(true)
     }
 
     private var playerControls: some View {
@@ -391,7 +516,9 @@ struct TVLivePlayerScreen: View {
                             Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
                                 .font(.system(size: 30, weight: .bold))
                                 .frame(width: 76, height: 76)
-                                .background(.ultraThinMaterial, in: Circle())
+                                .background {
+                                    TVAdaptiveGlassFill(shape: Circle())
+                                }
                                 .overlay {
                                     Circle().tvStrokeInside(
                                         Color.white.opacity(0.5),
@@ -420,10 +547,9 @@ struct TVLivePlayerScreen: View {
                                 .foregroundStyle(.white.opacity(0.86))
                                 .padding(.horizontal, 16)
                                 .frame(minHeight: 48)
-                                .background(
-                                    .ultraThinMaterial,
-                                    in: Capsule()
-                                )
+                                .background {
+                                    TVAdaptiveGlassFill(shape: Capsule())
+                                }
                                 .overlay {
                                     Capsule().tvStrokeInside(
                                         Color.white.opacity(0.12),
@@ -451,6 +577,18 @@ struct TVLivePlayerScreen: View {
                             identifier: "doutv.live.host.follow"
                         ) {
                             Task { await model.toggleLiveHostFollow() }
+                        }
+                    }
+
+                    if activeRoom.qualityOptions.count > 1 {
+                        liveActionButton(
+                            "清晰度",
+                            symbol: "sparkles.tv",
+                            control: .quality,
+                            identifier: "doutv.live.quality.open",
+                            detail: model.liveQualityTitle(for: activeRoom)
+                        ) {
+                            openQualityPanel()
                         }
                     }
 
@@ -490,24 +628,53 @@ struct TVLivePlayerScreen: View {
         symbol: String,
         control: LivePlaybackControl,
         identifier: String,
+        detail: String? = nil,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.system(size: TVDesign.bodySize, weight: .semibold))
-                .padding(.horizontal, 24)
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.system(size: 24, weight: .semibold))
+                    .frame(width: 28)
+                Text(title)
+                    .font(
+                        .system(
+                            size: TVDesign.bodySize,
+                            weight: .semibold
+                        )
+                    )
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let detail {
+                    Text(detail)
+                        .font(
+                            .system(
+                                size: TVDesign.secondarySize,
+                                weight: .semibold
+                            )
+                        )
+                        .foregroundStyle(TVDesign.secondaryText)
+                        .lineLimit(1)
+                }
+            }
+                .padding(.horizontal, 20)
                 .frame(
                     width: 220,
                     height: 64,
                     alignment: .leading
                 )
-                .background(.ultraThinMaterial, in: Capsule())
+                .background {
+                    TVAdaptiveGlassFill(shape: Capsule())
+                }
         }
         .buttonStyle(TVLiveControlButtonStyle())
         .focused($focused, equals: .control(control))
         .onMoveCommand {
             handleLiveControlMove($0, from: control)
         }
+        .accessibilityLabel(
+            detail.map { "\(title)，\($0)" } ?? title
+        )
         .accessibilityIdentifier(identifier)
     }
 
@@ -543,6 +710,140 @@ struct TVLivePlayerScreen: View {
             ),
             elevated: true
         )
+    }
+
+    private var qualityPanel: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("直播清晰度")
+                    .font(.system(size: TVDesign.titleSize, weight: .bold))
+                Text("当前：\(model.liveQualityTitle(for: activeRoom))")
+                    .font(
+                        .system(
+                            size: TVDesign.secondarySize,
+                            weight: .medium
+                        )
+                    )
+                    .foregroundStyle(TVDesign.secondaryText)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(
+                .horizontal,
+                TVDesign.panelHeaderInset + TVDesign.focusClearance
+            )
+            .padding(.top, TVDesign.panelTopInset)
+            .padding(.bottom, TVDesign.panelSectionSpacing)
+
+            Divider()
+                .overlay(Color.white.opacity(0.12))
+
+            ScrollView {
+                VStack(spacing: TVDesign.controlSpacing) {
+                    qualityOptionButton(
+                        key: "auto",
+                        title: "自动",
+                        detail: "优先使用抖音当前提供的最佳线路"
+                    )
+                    ForEach(activeRoom.qualityOptions) { option in
+                        qualityOptionButton(
+                            key: option.key,
+                            title: option.title,
+                            detail: option.key
+                        )
+                    }
+                }
+                .padding(
+                    .horizontal,
+                    TVDesign.panelContentInset + TVDesign.focusClearance
+                )
+                .padding(.vertical, TVDesign.panelContentInset)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .tvFrostedPanel(
+            shape: TVDesign.floatingPageShape,
+            elevated: true
+        )
+        .overlay {
+            TVDesign.floatingPageShape
+                .stroke(Color.clear, lineWidth: 0)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("直播清晰度面板")
+                .accessibilityIdentifier("doutv.live.quality.panel")
+        }
+        .focusSection()
+        .defaultFocus(
+            $focused,
+            .qualityOption(qualityPanelFocusKey)
+        )
+        .onExitCommand(perform: closeQualityPanel)
+        .onAppear {
+            requestFocus(
+                .qualityOption(qualityPanelFocusKey),
+                after: 80
+            ) {
+                qualityPanelVisible
+            }
+        }
+    }
+
+    private var qualityPanelFocusKey: String {
+        guard
+            let key = model.liveQualityKey,
+            activeRoom.qualityOptions.contains(where: { $0.key == key })
+        else {
+            return "auto"
+        }
+        return key
+    }
+
+    private func qualityOptionButton(
+        key: String,
+        title: String,
+        detail: String
+    ) -> some View {
+        let selected = qualityPanelFocusKey == key
+        return Button {
+            applyQuality(key)
+        } label: {
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title)
+                        .font(
+                            .system(
+                                size: TVDesign.bodySize,
+                                weight: .semibold
+                            )
+                        )
+                    Text(detail)
+                        .font(
+                            .system(
+                                size: TVDesign.secondarySize,
+                                weight: .medium
+                            )
+                        )
+                        .foregroundStyle(TVDesign.secondaryText)
+                }
+                Spacer(minLength: 0)
+                if selected {
+                    Label("当前", systemImage: "checkmark.circle.fill")
+                        .font(
+                            .system(
+                                size: TVDesign.secondarySize,
+                                weight: .semibold
+                            )
+                        )
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 72)
+        }
+        .buttonStyle(TVLiveQualityButtonStyle(isSelected: selected))
+        .focused($focused, equals: .qualityOption(key))
+        .accessibilityLabel(
+            "直播清晰度 \(title)，\(detail)"
+        )
+        .accessibilityValue(selected ? "已选择" : "未选择")
+        .accessibilityIdentifier("doutv.live.quality.\(key.lowercased())")
     }
 
     private var contentFooter: some View {
@@ -628,7 +929,9 @@ struct TVLivePlayerScreen: View {
                 }
             }
         }
-        .background(.ultraThinMaterial)
+        .background {
+            TVAdaptiveGlassFill(shape: Rectangle())
+        }
         .background(.black.opacity(0.22))
         .overlay(alignment: .top) {
             Rectangle()
@@ -654,6 +957,9 @@ struct TVLivePlayerScreen: View {
         var controls: [LivePlaybackControl] = [.playPause]
         if canFollowHost {
             controls.append(.followHost)
+        }
+        if activeRoom.qualityOptions.count > 1 {
+            controls.append(.quality)
         }
         controls.append(contentsOf: [.chat, .browse])
         return controls
@@ -743,6 +1049,52 @@ struct TVLivePlayerScreen: View {
         }
     }
 
+    private func openQualityPanel() {
+        guard
+            activeRoom.qualityOptions.count > 1,
+            model.playback.playbackError == nil
+        else {
+            return
+        }
+        footerVisible = false
+        chatVisible = false
+        model.hideControls()
+        cancelFocusRequest()
+        qualityPanelVisible = true
+        requestFocus(
+            .qualityOption(qualityPanelFocusKey),
+            after: 100
+        ) {
+            qualityPanelVisible
+        }
+    }
+
+    private func closeQualityPanel() {
+        cancelFocusRequest()
+        qualityPanelVisible = false
+        resetFocus(in: liveFocusScope)
+        requestFocus(.player, after: 160) {
+            !qualityPanelVisible
+                && !chatVisible
+                && !footerVisible
+        }
+    }
+
+    private func applyQuality(_ key: String) {
+        cancelFocusRequest()
+        qualityPanelVisible = false
+        pendingQualityControlFocus = true
+        model.setLiveQuality(key == "auto" ? nil : key)
+        model.revealControls()
+        requestFocus(.control(.quality), after: 180) {
+            !qualityPanelVisible
+                && !chatVisible
+                && !footerVisible
+                && model.controlsVisible
+                && activeRoom.qualityOptions.count > 1
+        }
+    }
+
     private func closeFooter() {
         cancelFocusRequest()
         withAnimation(.easeInOut(duration: 0.22)) {
@@ -787,7 +1139,9 @@ struct TVLivePlayerScreen: View {
 
     private func handleExit() {
         guard consumeMenuDismiss() else { return }
-        if chatVisible {
+        if qualityPanelVisible {
+            closeQualityPanel()
+        } else if chatVisible {
             closeChat()
         } else if footerVisible {
             closeFooter()
@@ -795,8 +1149,39 @@ struct TVLivePlayerScreen: View {
             model.dismissControls()
             requestFocus(.player, after: 60)
         } else {
-            model.stopLiveForBrowser()
             onReturn()
+        }
+    }
+
+    private func liveFocusControlID(_ target: LivePlayerFocus?) -> String {
+        switch target {
+        case .player:
+            "player"
+        case .control(let control):
+            "control.\(liveControlIdentifier(control))"
+        case .qualityOption(let key):
+            "quality.\(key)"
+        case .retry:
+            "retry"
+        case .footer(let id):
+            "footer.\(id)"
+        case nil:
+            "none"
+        }
+    }
+
+    private func liveControlIdentifier(_ control: LivePlaybackControl) -> String {
+        switch control {
+        case .playPause:
+            "play-pause"
+        case .followHost:
+            "follow-host"
+        case .quality:
+            "quality"
+        case .chat:
+            "chat"
+        case .browse:
+            "browse"
         }
     }
 
@@ -998,7 +1383,10 @@ struct TVLiveChatPanel: View {
             }
             Spacer()
         }
-        .padding(.horizontal, TVDesign.panelHeaderInset)
+        .padding(
+            .horizontal,
+            TVDesign.panelHeaderInset + TVDesign.focusClearance
+        )
         .padding(.top, TVDesign.panelTopInset)
         .padding(.bottom, TVDesign.panelSectionSpacing)
     }
@@ -1058,7 +1446,11 @@ struct TVLiveChatPanel: View {
                                 .id(message.id)
                             }
                         }
-                        .padding(.horizontal, TVDesign.panelContentInset)
+                        .padding(
+                            .horizontal,
+                            TVDesign.panelContentInset
+                                + TVDesign.focusClearance
+                        )
                         .padding(.vertical, 18)
                     }
                     .focusSection()
@@ -1113,6 +1505,7 @@ struct TVLiveChatPanel: View {
                 )
         }
         .scaleEffect(isFocused ? 1.015 : 1)
+        .tvFocusGlow(isFocused: isFocused, opacity: 0.2, radius: 12)
         .animation(.easeOut(duration: 0.14), value: isFocused)
     }
 
@@ -1140,7 +1533,10 @@ struct TVLiveChatPanel: View {
                     .accessibilityIdentifier("doutv.live.chat.reaction")
                 }
             }
-            .padding(.horizontal, TVDesign.panelContentInset)
+            .padding(
+                .horizontal,
+                TVDesign.panelContentInset + TVDesign.focusClearance
+            )
         }
         .padding(.vertical, 14)
         .focusSection()
@@ -1178,7 +1574,10 @@ struct TVLiveChatPanel: View {
             .focused($focused, equals: .input)
             .accessibilityIdentifier("doutv.live.chat.compose")
         }
-        .padding(.horizontal, TVDesign.panelContentInset)
+        .padding(
+            .horizontal,
+            TVDesign.panelContentInset + TVDesign.focusClearance
+        )
         .padding(.vertical, 20)
         .focusSection()
     }
@@ -1196,6 +1595,7 @@ struct TVLiveChatPanel: View {
 
 private struct TVLiveChatComposer: View {
     @ObservedObject var model: FeedViewModel
+    @ObservedObject private var emojiStore = TVCommentEmojiStore.shared
     let room: DouyinLiveRoom
     @Binding var isPresented: Bool
     @Environment(\.dismiss) private var dismiss
@@ -1210,7 +1610,7 @@ private struct TVLiveChatComposer: View {
 
     var body: some View {
         TVModalScaffold(width: 900) {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("发送直播评论")
@@ -1221,13 +1621,17 @@ private struct TVLiveChatComposer: View {
                     }
                     Spacer()
                 }
+                .padding(.bottom, TVDesign.moduleSpacing)
 
                 TVShadowTextInput(
                     text: $draft,
                     prompt: "写点什么…",
                     accessibilityIdentifier: "doutv.live.chat.input",
                     height: TVDesign.inputHeight,
-                    multiline: true
+                    multiline: true,
+                    isExternallyFocused: focused == nil,
+                    emojiImages: emojiStore.images,
+                    emojiTokens: emojiStore.knownDisplayNames
                 )
                 .overlay {
                     Color.clear
@@ -1242,6 +1646,10 @@ private struct TVLiveChatComposer: View {
                     Text(error)
                         .font(.system(size: TVDesign.secondarySize, weight: .medium))
                         .foregroundStyle(.orange)
+                        .padding(
+                            .top,
+                            TVDesign.inputAdjacentContentSpacing
+                        )
                 }
 
                 HStack(spacing: 16) {
@@ -1283,6 +1691,12 @@ private struct TVLiveChatComposer: View {
                     )
                     .accessibilityIdentifier("doutv.live.chat.send")
                 }
+                .padding(
+                    .top,
+                    model.liveChatError?.isEmpty == false
+                        ? TVDesign.moduleSpacing
+                        : TVDesign.inputAdjacentContentSpacing
+                )
             }
             .frame(
                 maxWidth: .infinity,
@@ -1301,6 +1715,13 @@ private struct TVLiveChatComposer: View {
                     accessibilityPrefix: "doutv.live.chat.phone"
                 )
             }
+        }
+        .task {
+            await model.loadCommentEmojis()
+            await emojiStore.load(catalog: model.commentEmojis)
+        }
+        .onChange(of: model.commentEmojis) { _, emojis in
+            Task { await emojiStore.load(catalog: emojis) }
         }
     }
 
@@ -1327,6 +1748,59 @@ private struct TVLiveControlButtonBody: View {
             .focusEffectDisabled()
             .animation(.easeInOut(duration: 0.15), value: isFocused)
             .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+private struct TVLiveQualityButtonStyle: ButtonStyle {
+    let isSelected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        TVLiveQualityButtonBody(
+            configuration: configuration,
+            isSelected: isSelected
+        )
+    }
+}
+
+private struct TVLiveQualityButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let isSelected: Bool
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .padding(.horizontal, 18)
+            .background(
+                Color.white.opacity(
+                    isFocused ? 0.2 : (isSelected ? 0.12 : 0.055)
+                ),
+                in: RoundedRectangle(
+                    cornerRadius: 20,
+                    style: .continuous
+                )
+            )
+            .overlay {
+                RoundedRectangle(
+                    cornerRadius: 20,
+                    style: .continuous
+                )
+                .tvStrokeInside(
+                    isFocused
+                        ? Color.white
+                        : (isSelected
+                            ? Color.white.opacity(0.34)
+                            : Color.white.opacity(0.08)),
+                    lineWidth: isFocused ? 3 : 1
+                )
+            }
+            .scaleEffect(isFocused ? 1.025 : 1)
+            .shadow(
+                color: isFocused ? .white.opacity(0.2) : .clear,
+                radius: 12
+            )
+            .focusEffectDisabled()
+            .animation(.easeOut(duration: 0.15), value: isFocused)
+            .opacity(configuration.isPressed ? 0.82 : 1)
     }
 }
 
@@ -1382,6 +1856,7 @@ private struct TVLiveChatReactionBody: View {
                     )
             }
             .scaleEffect(isFocused ? 1.04 : 1)
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.2, radius: 12)
             .focusEffectDisabled()
             .animation(.easeInOut(duration: 0.15), value: isFocused)
     }

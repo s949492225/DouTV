@@ -86,7 +86,7 @@ The security-verification behavior follows the replicated app rather than bypass
 
 Messages is a top-level destination. Its leading content follows the reference message page with a friend-avatar strip before the notification categories; each friend card opens the existing author page, and an empty following list hides the strip. The “Collections” library tab exposes the music/mix/series secondary page, while watch later is its own tab. Comments use a floating right panel with 40 pt screen clearance on every side. Relations, messages, and music/mix/series use dedicated pages rather than nested glass on top of glass.
 
-The author page follows the iPad reference's hierarchy without taking over half the display. It uses the same 560 pt trailing-panel width as comments and live chat, with 40 pt screen clearance on every side, full 34 pt corners, the navigation panel's `ultraThinMaterial`, border, highlight, and shadow, a compact identity header, a single-row text metrics band, a two-line left-aligned bio, and a two-column work grid small enough to show both rows completely. Avatar, metrics, bio, mode switch, and grid are separated by explicit module boundaries. Following and followers are activated from their own statistics, so no duplicate relation button repeats the same counts.
+The author page follows the iPad reference's hierarchy without taking over half the display. It uses the same 560 pt trailing-panel width as every other right-side panel, with 40 pt screen clearance, full 34 pt corners, the navigation panel's `ultraThinMaterial`, border, highlight, and shadow, a compact identity header, a single-row text metrics band, a multiline left-aligned bio, and a two-column work grid. A short profile fits both rows; a multiline bio is allowed to push the grid down and scroll. Focused cards remain fully visible without overlapping adjacent cards, tabs, or boundaries. Avatar, metrics, bio, mode switch, and grid are separated by explicit module boundaries. Following and followers are activated from their own statistics, so no duplicate relation button repeats the same counts.
 
 Opening a work follows the replicated app's standalone list-player behavior: the author panel remains as the source return context, while a separate full-screen SwiftUI page owns the video. It reuses the home player's persistent metadata/actions, Select-only progress, auto-hide, and Menu layering, replaces the navigation Menu control with a persistent non-focusable leading back indicator, filters navigation to the source author, prefetches the next author page four items from the tail, and deduplicates merged works. Author playback horizontal directions both enter the persistent action rail; only progress owns Seek. Author, Comments, and More panels open within this new page rather than navigating back to the home layer. The page owns a fresh author-panel cache: the first grid presentation is seeded from the active author queue, and repeated presentations switch to Works, scroll to the current item, and reuse profile and pagination state instead of reloading. On dismissal, the last watched work is merged back into the source grid, scrolled into focus, and marked “刚刚看过.” This keeps the viewing session and the profile's browsing state distinct instead of silently replacing the home feed.
 
@@ -100,7 +100,7 @@ Library data is a network product with an account-scoped stale-while-revalidate 
 
 `layout.md > Visual hierarchy` says related items should be grouped and separated with deliberate negative space. The leading navigation previously stacked the profile, section labels, and four content rows with only 6 pt between controls, making the TV app reference read as one compressed block.
 
-**Applied:** a runtime comparison against Apple's current TV app artwork removed the redundant “观看” heading and restored the TV app's direct profile-to-navigation flow. The official 2416×1360 marketing capture maps to a 1920×1080 logical canvas at 1.258×; its sidebar edge is about 49–50 pixels inside the screen, which rounds to 40 pt. The navigation panel therefore uses 320 pt width with 40 pt outer spacing on every side; its internal horizontal, top, and bottom insets are 18/28/24 pt. The 80 pt profile entry is followed by a 24 pt break; the four 64 pt rows use 10 pt spacing. Navigation symbols sit in 34 pt dark circular badges, and the focus surface is a complete capsule rather than a small-radius rounded rectangle. Content and utility groups are separated by 24 pt, a divider, and another 18 pt gap. The panel samples the video directly through `ultraThinMaterial`; the previous independent black fill was removed because it suppressed the blur and made the panel read as opaque. A weak diagonal highlight and a 6% outside scrim preserve legibility without flattening the glass. Focus capsules grow inward at a smaller 1.02 scale so the added spacing remains stable.
+**Applied:** a runtime comparison against Apple's current TV app artwork removed the redundant “观看” heading and restored the TV app's direct profile-to-navigation flow. The official 2416×1360 marketing capture maps to a 1920×1080 logical canvas at 1.258×; its sidebar edge is about 49–50 pixels inside the screen, which rounds to 40 pt. The navigation panel therefore uses 320 pt width with 40 pt outer spacing on every side; its internal horizontal, top, and bottom insets are 30/28/24 pt. The 80 pt profile entry is followed by a 24 pt break; the four 64 pt rows use 10 pt spacing. Navigation symbols sit in 34 pt dark circular badges, and the focus surface is a complete capsule rather than a small-radius rounded rectangle. Content and utility groups are separated by 24 pt, a divider, and another 18 pt gap. The panel samples the video directly through `ultraThinMaterial`; the previous independent black fill was removed because it suppressed the blur and made the panel read as opaque. A weak diagonal highlight and a 6% outside scrim preserve legibility without flattening the glass. Focus capsules grow inward at a smaller 1.02 scale so the added spacing remains stable.
 
 ### Medium: spacing and type scale were normalized
 
@@ -110,7 +110,7 @@ The leading playback navigation control is now a persistent 60×60 pt passive ic
 
 The full-screen playback routes now lay out in physical-screen coordinates and apply the 60 pt overscan margin once. Previously, inherited tvOS container safe-area insets and explicit 60 pt paddings could stack for top overlays while the bottom metadata relied only on the inherited inset. This was an inconsistent application of layout guidance rather than a need for less edge clearance: critical playback content still stays inside one 60 pt boundary, but the boundary is no longer counted twice.
 
-The author page now follows the Douyin web profile hierarchy in a narrower and shorter layout: a floating `ultraThinMaterial` glass panel with avatar, name and IP location, bio, three text metrics, monochrome follow action, and a two-column work grid. Its container directly reuses the leading navigation panel's corners, border, diagonal highlight, shadow, and Reduce Transparency fallback. The player no longer shrinks when author detail opens; the live video remains full-screen with aspect-fill behind the glass. The playback scrim, metadata band, transport row, and action rail are hidden. Author detail adds no cover image, avatar atmosphere, top black scrim, or second material layer, so the container remains the single functional glass surface. Local statistic, button, mode, and work-card surfaces remain readable without extra page-wide text shadows. The metrics use equal-width columns instead of icons so the numbers remain scannable at television distance; the works statistic and grid-header count are removed. The bio receives explicit top and bottom clearance rather than touching the metric card. Selecting a work presents a separate full-screen player over the author page; its content composition matches the home player, with a leading back indicator in place of the absent navigation Menu button. Up/down stay inside the author-only queue, pagination continues near the tail, and the in-player author panel is page-specific and cached. Menu ultimately closes the author page and restores the prior feed item and playback state. It deliberately has no top-right close control.
+The author page now follows the Douyin web profile hierarchy in a 560 pt floating `ultraThinMaterial` glass panel with a full-width profile cover, a 128 pt foreground avatar, name, Douyin ID, multiline bio, IP below the intro, three text metrics, follow action, and a two-column work grid. The cover uses only the author profile's `cover_url / white_cover_url` and fills the panel edge-to-edge horizontally at a fixed 3:1 display ratio. The replicated app uses a 720×240 pt profile backdrop, so the 560 pt panel computes to 186.67 pt high. The cover has rounded top corners and square bottom corners, establishing a continuous heading surface above the content. The real 1125×633 artwork is fill-cropped and never allowed to set the page height. The cover is a real background layer so it cannot cover the avatar or text. The player remains full-screen with aspect-fill behind the glass. Author detail adds no avatar atmosphere, page-wide scrim, or second material layer. Local statistic, button, mode, and work-card surfaces remain readable without extra text shadows. The metrics use equal-width columns and the works count is removed. A multiline bio may reduce visible grid height; scrolling is allowed, while the focused card remains fully visible with its scale, stroke, and glow. Selecting a work presents the separate full-screen author player and restores the prior feed item and playback state when closed. No top-right close control is added.
 
 Full-screen destinations use `TVPageGlassScaffold` in its plain style with 60 pt outer clearance; trailing panels use one 560 pt `ultraThinMaterial` treatment with 34 pt continuous corners, border, highlight, elevation, and a Reduce Transparency fallback. Author detail, comments, playback More, and live chat share the trailing geometry. `TVModalScaffold` is reserved for scoped tasks such as login and text input. Content cards stay in the content layer and do not stack additional material. Control groups use 16 pt spacing, independent modules use at least 28 pt, and focused controls retain at least 12 pt clearance from neighbors and borders. Menu is the single dismissal path.
 
@@ -124,9 +124,9 @@ The presentation hierarchy is now explicit and testable: global modal, highest s
 
 Shorts playback now exposes both initial item loading and playback stalls through `AVPlayerItem.status` and `AVPlayer.timeControlStatus`. A compact buffering badge appears only after 350 ms. Playback failure presents a focus-isolated recovery page with Retry and Next; the video surface is removed from directional focus until recovery.
 
-Startup status now has one owner. The former initial navigation callback and startup task could both start a feed refresh, producing a central “正在连接抖音” state and a separate top “正在刷新视频” badge at the same time. The navigation callback no longer runs an extra refresh on its initial recommendation value, and the feed view defensively gives startup connection, video buffering, and explicit refresh a strict single-prompt priority. A fixture-backed UI test holds the startup state long enough to assert that no duplicate refresh or buffering indicator is present.
+Startup now follows DouDuo's cache-first behavior while retaining one visible status owner. The account-scoped ten-minute recommendation snapshot is restored before network work begins, supplying the queue, current item, playback surface, and focus without a blocking cover; the signed request then refreshes and replaces that data in the background. If no usable snapshot exists, the app presents a separate edge-to-edge startup page rather than decorating an empty player: the complete transparent project lockup is extracted directly from the App Icon, preserving its original graphic-to-`tv` proportions, with a system progress indicator over a dark neutral spotlight. The lockup has no card background and is intentionally sized for TV viewing distance. The page intentionally omits menu and navigation surfaces; its focusable page consumes remote input and absorbs Menu so the loading page cannot accidentally open navigation or leak to the system. Video buffering and explicit refresh remain suppressed until their own valid states, preventing stacked prompts. This applies `loading.md > Best practices`, which favors immediate context and reserved, non-decorative waiting feedback.
 
-The author page's `作品 / 相关` switch is one full-capsule focus target rather than two competing custom buttons. On tvOS, the work grid's remembered geometric focus could otherwise skip those buttons entirely; making the mode switch a single target keeps the vertical path from the profile metrics into content predictable and gives the control a stable 280×60 pt focus surface.
+The author page's `作品 / 相关` switch now follows the search scope-tab language instead of using a visible two-segment container. The two modes are independent buttons with no shared background or capsule, 26 pt apart, and a centered selected underline. Explicit move handlers keep the vertical path from the profile metrics into the tabs and then the work grid deterministic despite the grid's retained focus.
 
 Progress and the persistent action rail are Menu-owning surfaces. One Menu returns focus to video, hides progress if present, and shows the navigation hint from progress/action focus; a short guard absorbs duplicate Menu events. Only a subsequent Menu from video opens the leading navigation panel, or exits the author playback route. The passive leading glyphs never become Menu layers because they never receive focus.
 
@@ -174,7 +174,15 @@ Focused progress accepts horizontal Siri Remote touch-surface panning through a 
 
 **Applied:** page titles, descriptions, settings groups, Profile metrics/tabs, and Search panels are leading-aligned. A 16 pt control rhythm and 28 pt module rhythm separate controls and blocks; the larger 36 pt rhythm separates content groups. Settings and About use left-aligned grouped rows. Search occupies the full safe-area content width.
 
-All task inputs use one `TVShadowTextInput` surface: 72 pt height, 20 pt continuous corners, 20 pt horizontal inset, and a single 3 pt white focus outline. Empty prompts are vertically centered; typed text aligns to the upper leading edge. The underlying TextField remains the keyboard owner but is visually hidden, so tvOS does not draw a second white focus pill.
+All task inputs use one `TVShadowTextInput` surface: full available width when the layout is fluid, 72 pt height, 20 pt continuous corners, 20 pt horizontal inset, and one inset 3 pt white focus outline. The outline and background are applied to the complete input shell rather than the hidden TextField's content width, so prompts, typed text, trailing keyboard glyph, and all four rounded edges share one exact boundary. Empty prompts are vertically centered; typed text aligns to the upper leading edge. The underlying TextField remains the keyboard owner but is visually hidden, so tvOS does not draw a second white focus pill.
+
+Comment, danmaku, and live-chat previews now share one emoji source. The official image is shown when available, while common official tokens use local Unicode fallbacks during loading or after a failed download; non-chat fields such as search and numeric verification remain literal. Every input keeps 44 pt from adjacent emoji, suggestions, errors, and actions because the focused input halo requires visual separation. The input shell only shows that halo while it remains the owning focus target; moving to an emoji or action clears it immediately.
+
+### v0.3.2 Liquid Glass control audit
+
+`liquid-glass.md > Review checklist` distinguishes the floating functional layer from content cards and discourages applying glass to every custom control. The tvOS build contains no manual `glassEffect`, `GlassEffectContainer`, or system `.glass` button style. Navigation, trailing panels, task inputs, media controls, transient badges, and passive indicators remain the only material surfaces. Direct single-control `ultraThinMaterial` fills now use `TVAdaptiveGlassFill`, so Reduce Transparency produces a near-opaque fallback instead of leaving translucent HUDs unchanged.
+
+Content-layer interactions deliberately remain non-glass. Settings choices, profile-library tabs, search scope tabs, cards, rows, and utility actions use monochrome white capsules/fills, underline or inset outlines, scale, shadow, foreground inversion, and press opacity. Focus effects are disabled only where those complete custom surfaces replace the system focus effect; this is the repository's explicit Apple TV visual contract rather than an attempt to imitate Liquid Glass on content. The audit found no focus style that communicates state by color alone.
 
 ### Medium: Settings, About, and Profile were not using the reference app's applicable structure
 
@@ -251,7 +259,7 @@ The overlay container now explicitly fills the physical screen and ignores the t
 
 `layout.md > Visual guides` treats content clipping as a layout failure rather than an acceptable overflow state, while `focus-and-selection.md > Best practices` requires focus to move deterministically from removed or covered content. The author grid could reach the rounded panel boundary, and the scoped player inherited an extra horizontal safe-area inset after the author-player route became a separate full-screen surface.
 
-**Applied:** the author panel now explicitly clips its grid to the shared 560×1000 pt floating surface. The focused second row, including the fourth card in the second column, is verified above a 12 pt panel-bottom boundary. The standalone author player ignores only the inherited horizontal container safe area, so its left return mark and right action rail sit on the physical-screen 60 pt margins instead of approximately 120 pt.
+**Applied:** the author panel remains on the shared 560×1000 pt floating surface. A short profile shows both rows, while a multiline bio may scroll the grid. First-row and second-row focused captures verify that the complete focused card, scale, stroke, and glow stay above the panel-bottom clearance and do not overlap the other row or profile modules. The standalone author player ignores only the inherited horizontal container safe area, so its left return mark and right action rail sit on the physical-screen 60 pt margins instead of approximately 120 pt.
 
 The secondary player's information architecture now follows DouDuo's list-player behavior while retaining the tvOS focus contract: opening uses the selected author-work queue; Up/Down stay inside that queue; preloading covers the next three works; the next author page begins four items from the tail and is author-filtered, cursor-guarded, and ID-deduplicated. Returning merges the final queue/cursor into the source panel, focuses the last watched card as “刚刚看过,” restores the source feed item and play state, and gives the revealed full-screen playback surface a fresh focus node after the covered author route closes.
 
@@ -475,3 +483,59 @@ the stroke around only an inner artwork layer.
 The final review found no critical or high issue. Startup loading, guest Profile
 navigation, real video playback, sidebar navigation, and the adaptive library
 row were visually checked in the current tvOS 27.2 simulator.
+
+### v0.3.2 adjustable danmaku, quality controls, and focus geometry
+
+**Summary: Good.** Danmaku style now scales around a fixed viewing region,
+quality controls are reachable without leaving playback, and author-card focus
+feedback uses the same geometry as the artwork it surrounds.
+
+`typography.md › Ensuring legibility` supports user-adjustable text while
+retaining a readable floor: danmaku size is 22/26/30/34 pt, weight spans
+regular through bold, and lane height grows with type size so larger text does
+not overlap. The top margin options remain inside the hard upper-third region.
+The default is still the established 26 pt semibold, 48 pt lane, and 28 pt
+top spacing, so existing viewing behavior is unchanged until a person chooses
+otherwise.
+
+`layout.md › Visual hierarchy` calls for related controls to share structure.
+The Live quality entry is a single-line horizontal control containing its
+symbol, label, and current value; the full choice set remains in the existing
+trailing panel. Long videos expose Auto/1080p/720p/540p in `更多`, with Auto as
+the default and no jump in playback position when the gear changes.
+
+`focus-and-selection.md › Best practices` asks focus to remain predictable
+after an element is removed. Choosing a Live quality closes the panel and
+returns focus to the still-visible quality entry. The entry is also the last
+focus owner after the stream reconnects, so controls do not disappear into a
+temporary nil-focus state.
+
+The author-card outline no longer scales separately from its cover. Artwork,
+clip shape, selected stroke, and focus stroke now share one geometry pass, so
+the white border fully encloses the card at 1.04 focus scale.
+
+`layout.md › Visual hierarchy` calls for grouping related elements while keeping
+distinct actions visually separate. The live-chat composer therefore keeps its
+header and input at the established 28 pt module rhythm but reserves 44 pt from
+the input shell to adjacent content. This larger gap accounts for the input's
+focused halo rather than measuring only the unscaled layout frames.
+
+The final tab and focus pass removed the author page's two-segment container.
+`作品` and `相关` now use the same independent text-and-centered-underline
+language as Search, with explicit directional routing and no shared capsule.
+The `获赞 / 关注 / 粉丝` row also lost its enclosing dark surface; its first
+text baseline starts on the same inset as the mode tabs and works grid.
+Following and follower counts in the author panel are now static text rather
+than focus targets, so ordinary viewers cannot open relationship lists from
+that contextual surface.
+The pass also added edge gutters anywhere scale, stroke, or glow could meet a
+scroll viewport or rounded panel boundary. All custom focus styles now include
+a white glow except the intentionally invisible full-screen video surface.
+Input shells combine editing with panel focus, so an emoji, suggestion, or
+action taking focus immediately clears the old input ring.
+
+The existing QR login already supports Douyin's SMS post-scan verification.
+The separate official write-challenge SDK is feasible only as a private-WebKit
+sideload experiment; Siri Remote slider interaction and unstable page module
+identifiers remain material risks. It is documented rather than silently
+approximated.

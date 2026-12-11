@@ -7,6 +7,33 @@ final class TVCommentEmojiStore: ObservableObject {
     static let shared = TVCommentEmojiStore()
 
     nonisolated static let maximumImageSide: CGFloat = 28
+    private nonisolated static let unicodeFallbacks: [String: String] = [
+        "[微笑]": "🙂",
+        "[笑哭]": "😂",
+        "[大笑]": "😆",
+        "[呲牙]": "😁",
+        "[捂脸]": "🤦",
+        "[流泪]": "😢",
+        "[大哭]": "😭",
+        "[害羞]": "😊",
+        "[得意]": "😎",
+        "[调皮]": "😜",
+        "[思考]": "🤔",
+        "[疑问]": "❓",
+        "[赞]": "👍",
+        "[点赞]": "👍",
+        "[强]": "👍",
+        "[弱]": "👎",
+        "[鼓掌]": "👏",
+        "[比心]": "🫰",
+        "[爱心]": "❤️",
+        "[玫瑰]": "🌹",
+        "[握手]": "🤝",
+        "[加油]": "💪",
+        "[ok]": "👌",
+        "[OK]": "👌",
+        "[再见]": "👋"
+    ]
 
     @Published private(set) var catalog: [DouyinCommentEmoji] = []
     @Published private(set) var images: [String: UIImage] = [:]
@@ -64,7 +91,10 @@ final class TVCommentEmojiStore: ObservableObject {
                 return output + Text(value)
             case .emoji(let displayName):
                 guard let image = images[displayName] else {
-                    return output + Text(displayName)
+                    return output + Text(
+                        Self.unicodeFallback(for: displayName)
+                            ?? displayName
+                    )
                 }
                 return output
                     + Text(Image(uiImage: image))
@@ -87,7 +117,10 @@ final class TVCommentEmojiStore: ObservableObject {
                 return output + Text(value)
             case .emoji(let displayName):
                 guard let image = images[displayName] else {
-                    return output + Text(displayName)
+                    return output + Text(
+                        Self.unicodeFallback(for: displayName)
+                            ?? displayName
+                    )
                 }
                 return output
                     + Text(Image(uiImage: image))
@@ -108,6 +141,10 @@ final class TVCommentEmojiStore: ObservableObject {
             displayName,
             knownDisplayNames: knownDisplayNames
         )
+    }
+
+    nonisolated static func unicodeFallback(for displayName: String) -> String? {
+        unicodeFallbacks[displayName]
     }
 
     private func imageTask(for url: URL) -> Task<UIImage?, Never> {
@@ -208,6 +245,7 @@ struct TVCommentEmojiStrip: View {
                     )
                 }
             }
+            .padding(.horizontal, TVDesign.moduleSpacing)
             .padding(.vertical, 4)
         }
         .scrollIndicators(.hidden)
@@ -259,6 +297,16 @@ private struct TVCommentEmojiButton: View {
                     maxWidth: TVCommentEmojiStore.maximumImageSide,
                     maxHeight: TVCommentEmojiStore.maximumImageSide
                 )
+        } else if let fallback = TVCommentEmojiStore.unicodeFallback(
+            for: emoji.displayName
+        ) {
+            Text(fallback)
+                .font(
+                    .system(
+                        size: TVCommentEmojiStore.maximumImageSide,
+                        weight: .regular
+                    )
+                )
         } else {
             Text(emoji.displayName)
                 .font(
@@ -287,6 +335,7 @@ private struct TVComposerEmojiButtonStyle: ButtonStyle {
                 )
             }
             .scaleEffect(isFocused ? 1.05 : 1)
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.2, radius: 12)
             .focusEffectDisabled()
             .opacity(configuration.isPressed ? 0.84 : 1)
     }

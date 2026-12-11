@@ -185,20 +185,40 @@ struct TVFeedScreen: View {
 
     private var feedRoot: some View {
         ZStack {
-            ambientBackdrop
-            feedContentLayer
-            playbackLeadingIndicatorLayer
-            playbackStatusLayer
-            sidePanelLayer
-            toastLayer
-            progressHintLayer
-            seekFeedbackLayer
-            playbackFeedbackLayer
+            if showsStartupPage {
+                TVStartupLoadingPage(
+                    focus: $focused,
+                    prefersDefaultFocus: prefersDefaultFocus && !showAuthor,
+                    focusNamespace: preferredFocusNamespace
+                )
+                    .focusSection()
+                    .transition(.opacity)
+            } else {
+                ambientBackdrop
+                feedContentLayer
+                playbackStatusLayer
+                sidePanelLayer
+                toastLayer
+                progressHintLayer
+                seekFeedbackLayer
+                playbackFeedbackLayer
+            }
+            if !showsStartupPage {
+                playbackLeadingIndicatorLayer
+            }
         }
         // Playback overlays live in physical-screen coordinates. Applying the
         // 60 pt overscan margin explicitly here prevents SwiftUI's inherited
         // tvOS safe area from doubling top and bottom offsets.
         .ignoresSafeArea()
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.18),
+            value: showsStartupPage
+        )
+    }
+
+    private var showsStartupPage: Bool {
+        presentationMode == .feed && model.isWaitingForInitialFeed
     }
 
     private var ambientBackdrop: some View {
@@ -283,35 +303,39 @@ struct TVFeedScreen: View {
 
                 playbackFocusSurface
             } else if isInitialLoading || presentationMode != .feed {
-                Button(action: {}) {
-                    Color.clear
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(TVPlaybackFocusButtonStyle())
-                .focused($focused, equals: .playback)
-                .prefersDefaultFocus(
-                    prefersDefaultFocus && !showAuthor,
-                    in: preferredFocusNamespace
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea()
-                .accessibilityLabel(playbackLoadingAccessibilityLabel)
-                .accessibilityHint(
-                    presentationMode == .libraryPlayback
-                        ? "使用菜单键返回我的"
-                        : (presentationMode == .authorPlayback
-                            ? "使用菜单键返回关系列表"
-                            : "使用菜单键打开导航")
-                )
-                .accessibilityIdentifier(
-                    presentationMode == .libraryPlayback
-                        ? "doutv.library.player.loading"
-                        : (presentationMode == .authorPlayback
-                            ? "doutv.author.player.loading"
-                            : "doutv.playback.loading")
-                )
+                startupFocusSurface
             }
         }
+    }
+
+    private var startupFocusSurface: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .focusable(interactions: .activate)
+            .focusEffectDisabled()
+            .focused($focused, equals: .playback)
+            .prefersDefaultFocus(
+                prefersDefaultFocus && !showAuthor,
+                in: preferredFocusNamespace
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(playbackLoadingAccessibilityLabel)
+            .accessibilityHint(
+                presentationMode == .libraryPlayback
+                    ? "使用菜单键返回我的"
+                    : (presentationMode == .authorPlayback
+                        ? "使用菜单键返回关系列表"
+                        : "使用菜单键打开导航")
+            )
+            .accessibilityIdentifier(
+                presentationMode == .libraryPlayback
+                    ? "doutv.library.player.loading"
+                    : (presentationMode == .authorPlayback
+                        ? "doutv.author.player.loading"
+                        : "doutv.playback.loading")
+            )
     }
 
     private var playbackScrim: some View {
@@ -331,13 +355,14 @@ struct TVFeedScreen: View {
 
     @ViewBuilder
     private var danmakuOverlay: some View {
-        if model.danmakuEnabled,
-           model.current?.playbackURL != nil,
-           model.playback.playbackError == nil {
+        if model.shouldRenderDanmakuOverlay {
             TVDanmakuOverlay(
                 items: model.danmakuItems,
                 playback: model.playback,
                 density: model.danmakuDensity,
+                fontSize: model.danmakuFontSize,
+                fontWeight: model.danmakuWeight,
+                topMargin: model.danmakuTopMargin,
                 playbackRate: Double(model.playbackRate),
                 topInset: TVDesign.topInset
             )
@@ -367,7 +392,9 @@ struct TVFeedScreen: View {
                 width: TVDesign.passiveMenuIndicatorSize,
                 height: TVDesign.passiveMenuIndicatorSize
             )
-            .background(.ultraThinMaterial, in: Circle())
+            .background {
+                TVAdaptiveGlassFill(shape: Circle())
+            }
             .overlay {
                 Circle().stroke(
                     Color.white.opacity(TVDesign.glassBorderOpacity),
@@ -441,9 +468,13 @@ struct TVFeedScreen: View {
     }
 
     private var isInitialLoading: Bool {
-        model.authorPlaybackInitialLoading
-            || !model.initialLoadFinished
-            || (model.current == nil && model.loading)
+        if model.authorPlaybackInitialLoading {
+            return true
+        }
+        if presentationMode == .feed {
+            return model.isWaitingForInitialFeed
+        }
+        return model.current == nil
     }
 
     private var playbackLoadingAccessibilityLabel: String {
@@ -661,6 +692,21 @@ struct TVFeedScreen: View {
                 lastHandledExternalMenuCommand = externalMenuCommand
                 handleMenuExit()
             }
+        }
+        .task(id: showsStartupPage) {
+            guard showsStartupPage else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard
+                !Task.isCancelled,
+                showsStartupPage,
+                !sidePanelVisible,
+                !navigationVisible
+            else {
+                return
+            }
+            channelActionFocused = false
+            focused = .playback
+            resetFocus(in: preferredFocusNamespace)
         }
         .onPlayPauseCommand {
             handlePlayPauseCommand()
@@ -1351,15 +1397,11 @@ struct TVFeedScreen: View {
     }
 
     private var loadingView: some View {
-        VStack(spacing: 24) {
-            ProgressView()
-                .controlSize(.large)
-                .tint(.white)
-            Text("正在连接抖音")
-                .font(.system(size: TVDesign.bodySize, weight: .medium))
-                .foregroundStyle(TVDesign.secondaryText)
-        }
-        .accessibilityIdentifier("doutv.loading")
+        ProgressView()
+            .controlSize(.large)
+            .tint(.white)
+            .accessibilityLabel("正在加载推荐")
+            .accessibilityIdentifier("doutv.loading")
     }
 
     private var bufferingBadge: some View {
@@ -1510,7 +1552,9 @@ struct TVFeedScreen: View {
                 .font(.system(size: TVDesign.secondarySize, weight: .semibold))
                 .padding(.horizontal, 24)
                 .padding(.vertical, 14)
-                .background(.ultraThinMaterial, in: Capsule())
+                .background {
+                    TVAdaptiveGlassFill(shape: Capsule())
+                }
                 .padding(.bottom, TVDesign.safeAreaInset)
         }
         .allowsHitTesting(false)
@@ -1529,7 +1573,9 @@ struct TVFeedScreen: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 14)
-                .background(.ultraThinMaterial, in: Capsule())
+                .background {
+                    TVAdaptiveGlassFill(shape: Capsule())
+                }
                 .padding(.top, TVDesign.topInset)
                 .accessibilityLabel(text)
                 .accessibilityIdentifier("doutv.progress.hint")
@@ -1576,7 +1622,9 @@ struct TVFeedScreen: View {
             .font(.system(size: TVDesign.secondarySize, weight: .semibold))
             .padding(.horizontal, 22)
             .padding(.vertical, 12)
-            .background(.ultraThinMaterial, in: Capsule())
+            .background {
+                TVAdaptiveGlassFill(shape: Capsule())
+            }
             .padding(.top, 122)
             Spacer()
         }
@@ -1735,6 +1783,12 @@ struct TVFeedScreen: View {
                 !navigationVisible,
                 model.playback.playbackError == nil
             else {
+                return
+            }
+            if showsStartupPage {
+                channelActionFocused = false
+                focused = .playback
+                resetFocus(in: preferredFocusNamespace)
                 return
             }
             if let focused, isActionRailTarget(focused) {
@@ -2257,6 +2311,11 @@ struct TVFeedScreen: View {
     }
 
     private func handleMenuExit() {
+        if showsStartupPage {
+            focused = .playback
+            blockNavigationReopen()
+            return
+        }
         if showMore {
             closeMorePanel()
             return
@@ -2850,7 +2909,7 @@ struct TVFeedScreen: View {
 
 private enum TVPlaybackChromeMetrics {
     static let metadataTopPadding: CGFloat = 26
-    static let metadataProgressLift: CGFloat = 93
+    static let metadataProgressLift: CGFloat = 95
 }
 
 private enum TVProgressChromeMetrics {
@@ -2961,5 +3020,93 @@ private struct TVFocusableCapsuleBody: View {
             .shadow(color: isFocused ? .white.opacity(0.28) : .clear, radius: 14)
             .focusEffectDisabled()
             .animation(.easeOut(duration: 0.15), value: isFocused)
+    }
+}
+
+private struct TVStartupLoadingPage: View {
+    @FocusState.Binding var focus: TVFocusTarget?
+    let prefersDefaultFocus: Bool
+    let focusNamespace: Namespace.ID
+
+    init(
+        focus: FocusState<TVFocusTarget?>.Binding,
+        prefersDefaultFocus: Bool,
+        focusNamespace: Namespace.ID
+    ) {
+        _focus = focus
+        self.prefersDefaultFocus = prefersDefaultFocus
+        self.focusNamespace = focusNamespace
+    }
+
+    var body: some View {
+        Button(action: {}) {
+            ZStack {
+                Color.black
+                LinearGradient(
+                    stops: [
+                        .init(
+                            color: Color(
+                                red: 0.07,
+                                green: 0.09,
+                                blue: 0.12
+                            ),
+                            location: 0
+                        ),
+                        .init(color: Color.black.opacity(0.92), location: 0.62),
+                        .init(color: .black, location: 1)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [
+                        Color.white.opacity(0.10),
+                        Color.white.opacity(0.025),
+                        Color.clear
+                    ],
+                    center: .center,
+                    startRadius: 0,
+                    endRadius: 540
+                )
+
+            VStack(spacing: 38) {
+                Group {
+                    if let logo = UIImage(named: "DouTVLogo") {
+                        Image(uiImage: logo)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fit)
+                    } else {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 72, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    }
+                .frame(width: 420, height: 229)
+                .shadow(color: .black.opacity(0.42), radius: 22, y: 10)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("DouTV")
+                    .accessibilityIdentifier("doutv.startup.icon")
+
+                    ProgressView()
+                        .controlSize(.regular)
+                        .tint(.white.opacity(0.86))
+                        .accessibilityLabel("正在加载推荐")
+                        .accessibilityIdentifier("doutv.loading")
+                }
+                .padding(.bottom, 18)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TVPlaybackFocusButtonStyle())
+        .focused($focus, equals: .playback)
+        .prefersDefaultFocus(
+            prefersDefaultFocus,
+            in: focusNamespace
+        )
+        .ignoresSafeArea()
+        .accessibilityLabel("启动加载页")
+        .accessibilityIdentifier("doutv.startup.page")
     }
 }

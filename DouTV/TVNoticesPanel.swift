@@ -35,7 +35,7 @@ struct TVMessagesScreen: View {
                     )
                     .frame(
                         width: min(
-                            TVDesign.authorPageWidth,
+                            TVDesign.trailingPanelWidth,
                             max(0, proxy.size.width - TVDesign.floatingPageInset * 2)
                         ),
                         height: min(
@@ -217,7 +217,10 @@ struct TVNoticesPanel: View {
                 }
             }
         }
-        .padding(.trailing, TVDesign.panelHeaderInset)
+        .padding(
+            .trailing,
+            TVDesign.panelHeaderInset + TVDesign.focusClearance
+        )
         .padding(.bottom, TVDesign.panelSectionSpacing)
     }
 
@@ -276,7 +279,10 @@ struct TVNoticesPanel: View {
                     .accessibilityIdentifier("doutv.notices.friend")
                 }
             }
-            .padding(.horizontal, TVDesign.panelContentInset)
+            .padding(
+                .horizontal,
+                TVDesign.panelContentInset + TVDesign.focusClearance
+            )
             .padding(.vertical, 12)
         }
         .scrollIndicators(.hidden)
@@ -315,7 +321,10 @@ struct TVNoticesPanel: View {
                 .accessibilityIdentifier("doutv.notices.group.\(group.id)")
             }
         }
-        .padding(.horizontal, TVDesign.panelContentInset)
+        .padding(
+            .horizontal,
+            TVDesign.panelContentInset + TVDesign.focusClearance
+        )
         .padding(.vertical, TVDesign.panelSectionSpacing)
         .focusSection()
     }
@@ -386,7 +395,10 @@ struct TVNoticesPanel: View {
                             .padding(.vertical, 20)
                     }
                 }
-                .padding(.horizontal, TVDesign.panelContentInset)
+                .padding(
+                    .horizontal,
+                    TVDesign.panelContentInset + TVDesign.focusClearance
+                )
                 .padding(.vertical, TVDesign.panelSectionSpacing)
             }
             .scrollIndicators(.hidden)

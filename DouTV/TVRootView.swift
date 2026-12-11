@@ -258,7 +258,10 @@ struct TVRootView: View {
 
                     Spacer(minLength: 44)
                 }
-                .padding(.horizontal, 18)
+                .padding(
+                    .horizontal,
+                    18 + TVDesign.focusClearance
+                )
                 .padding(.top, 28)
                 .padding(.bottom, 24)
                 .frame(width: TVDesign.sidebarWidth)
@@ -510,6 +513,13 @@ struct TVRootView: View {
     private func select(_ section: TVRootSection) {
         let shouldRefreshRecommendation =
             selection == .recommended && section == .recommended
+        if section == .live {
+            // Update the playback owner before SwiftUI swaps the root branch.
+            // This makes the leaving feed hide danmaku in the same transaction
+            // instead of retaining the previous overlay for one frame.
+            model.setFeedPresentationActive(false)
+            model.selectChannel(.live)
+        }
         selection = section
         closeNavigation()
         if shouldRefreshRecommendation {

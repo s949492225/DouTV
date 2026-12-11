@@ -32,6 +32,11 @@ struct LibraryPlaybackContext: Equatable {
     let routeToken: TVRouteFocusToken
 }
 
+struct LivePlaybackContext: Equatable {
+    let initialRoom: DouyinLiveRoom
+    let routeToken: TVRouteFocusToken
+}
+
 private struct AuthorWorksFillResult {
     let pager: AuthorWorksPager
     let pagesFetched: Int
@@ -123,6 +128,7 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var authorPlaybackExitSnapshot: AuthorPlaybackExitSnapshot?
     @Published private(set) var libraryPlaybackContext: LibraryPlaybackContext?
     @Published private(set) var libraryPlaybackLoadingMore = false
+    @Published private(set) var livePlaybackContext: LivePlaybackContext?
     @Published private(set) var routeFocusStack = TVRouteFocusStack()
     @Published var selectedChannel: FeedChannel = .recommended
     @Published var channelMessage: String?
@@ -135,6 +141,10 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var ambientEnabled = true
     @Published private(set) var danmakuEnabled = true
     @Published private(set) var danmakuDensity: FeedDanmakuDensity = .standard
+    @Published private(set) var danmakuFontSize: FeedDanmakuFontSize = .standard
+    @Published private(set) var danmakuWeight: FeedDanmakuWeight = .semibold
+    @Published private(set) var danmakuTopMargin: FeedDanmakuTopMargin = .standard
+    @Published private(set) var liveQualityKey: String?
     @Published private(set) var blockedKeywords: [String] = []
     @Published private(set) var showsAds = true
     @Published private(set) var cacheBytes: Int64 = 0
@@ -146,6 +156,7 @@ final class FeedViewModel: ObservableObject {
 
     private let usesFixture: Bool
     private let recommendationSeenHistory: RecommendationSeenHistory
+    private let startupCache: FeedStartupCache
     private let progressAutoHideDelay: Duration
     private var mediaPrefetchTask: Task<Void, Never>?
     private var liveMetadataPrewarmTask: Task<Void, Never>?
@@ -230,6 +241,7 @@ final class FeedViewModel: ObservableObject {
     init(
         usesFixture: Bool? = nil,
         recommendationSeenHistory: RecommendationSeenHistory? = nil,
+        startupCache: FeedStartupCache? = nil,
         progressAutoHideDelay: Duration = .seconds(5)
     ) {
         let environment = ProcessInfo.processInfo.environment
@@ -238,6 +250,7 @@ final class FeedViewModel: ObservableObject {
         self.usesFixture = resolvedUsesFixture
         self.recommendationSeenHistory =
             recommendationSeenHistory ?? RecommendationSeenHistory()
+        self.startupCache = startupCache ?? FeedStartupCache()
         self.progressAutoHideDelay = environment[
             "DOUTV_UI_PROGRESS_AUTO_HIDE_MS"
         ]
@@ -287,6 +300,20 @@ final class FeedViewModel: ObservableObject {
         self.danmakuDensity = defaults.string(
             forKey: "doutv.danmaku_density"
         ).flatMap(FeedDanmakuDensity.init(rawValue:)) ?? .standard
+        self.danmakuFontSize = defaults.string(
+            forKey: "doutv.danmaku_font_size"
+        ).flatMap(FeedDanmakuFontSize.init(rawValue:)) ?? .standard
+        self.danmakuWeight = defaults.string(
+            forKey: "doutv.danmaku_weight"
+        ).flatMap(FeedDanmakuWeight.init(rawValue:)) ?? .semibold
+        self.danmakuTopMargin = defaults.string(
+            forKey: "doutv.danmaku_top_margin"
+        ).flatMap(FeedDanmakuTopMargin.init(rawValue:)) ?? .standard
+        self.liveQualityKey = resolvedUsesFixture
+            ? nil
+            : defaults.string(
+                forKey: "doutv.live_quality_key"
+            ).flatMap { $0.isEmpty ? nil : $0 }
         self.blockedKeywords = defaults.stringArray(
             forKey: "doutv.blocked_keywords"
         ) ?? []
@@ -495,6 +522,16 @@ final class FeedViewModel: ObservableObject {
         guard selectedChannel == .following else { return true }
         return !channelLoading && channelMessage == nil
     }
+    var isWaitingForInitialFeed: Bool {
+        current == nil && (!initialLoadFinished || loading)
+    }
+    var shouldRenderDanmakuOverlay: Bool {
+        danmakuEnabled
+            && (selectedChannel == .recommended
+                || selectedChannel == .following)
+            && current?.playbackURL != nil
+            && playback.playbackError == nil
+    }
     var requiresFollowingLogin: Bool {
         selectedChannel == .following
             && channelMessage != nil
@@ -531,10 +568,12 @@ final class FeedViewModel: ObservableObject {
         }
 
         if client.isLoggedIn {
+            restoreStartupSnapshotIfAvailable()
             async let feed: Void = loadRemoteFeed(isRefresh: false)
             async let profile: Void = loadAccountProfile()
             _ = await (feed, profile)
         } else {
+            restoreStartupSnapshotIfAvailable()
             await loadRemoteFeed(isRefresh: false)
         }
         scheduleLiveMetadataPrewarm()
@@ -688,6 +727,7 @@ final class FeedViewModel: ObservableObject {
             channelMessage = nil
             playback.pause()
             playerState.playingDidChange(false)
+            clearLoadedDanmaku()
         }
     }
 
@@ -1761,6 +1801,9 @@ final class FeedViewModel: ObservableObject {
         ambientEnabled = true
         danmakuEnabled = true
         danmakuDensity = .standard
+        danmakuFontSize = .standard
+        danmakuWeight = .semibold
+        danmakuTopMargin = .standard
         showsAds = true
         let defaults = UserDefaults.standard
         defaults.set(playbackRate, forKey: "doutv.playback_rate")
@@ -1771,6 +1814,15 @@ final class FeedViewModel: ObservableObject {
         defaults.set(ambientEnabled, forKey: "doutv.ambient_enabled")
         defaults.set(danmakuEnabled, forKey: "doutv.danmaku_enabled")
         defaults.set(danmakuDensity.rawValue, forKey: "doutv.danmaku_density")
+        defaults.set(
+            danmakuFontSize.rawValue,
+            forKey: "doutv.danmaku_font_size"
+        )
+        defaults.set(danmakuWeight.rawValue, forKey: "doutv.danmaku_weight")
+        defaults.set(
+            danmakuTopMargin.rawValue,
+            forKey: "doutv.danmaku_top_margin"
+        )
         defaults.set(showsAds, forKey: "doutv.shows_ads")
         playback.setRate(playbackRate)
         playback.setMuted(isMuted)
@@ -1825,6 +1877,36 @@ final class FeedViewModel: ObservableObject {
         showToast("弹幕显示已设为\(density.title)")
     }
 
+    func setDanmakuFontSize(_ fontSize: FeedDanmakuFontSize) {
+        guard danmakuFontSize != fontSize else { return }
+        danmakuFontSize = fontSize
+        UserDefaults.standard.set(
+            fontSize.rawValue,
+            forKey: "doutv.danmaku_font_size"
+        )
+        showToast("弹幕字号已设为\(fontSize.title)")
+    }
+
+    func setDanmakuWeight(_ weight: FeedDanmakuWeight) {
+        guard danmakuWeight != weight else { return }
+        danmakuWeight = weight
+        UserDefaults.standard.set(
+            weight.rawValue,
+            forKey: "doutv.danmaku_weight"
+        )
+        showToast("弹幕字重已设为\(weight.title)")
+    }
+
+    func setDanmakuTopMargin(_ topMargin: FeedDanmakuTopMargin) {
+        guard danmakuTopMargin != topMargin else { return }
+        danmakuTopMargin = topMargin
+        UserDefaults.standard.set(
+            topMargin.rawValue,
+            forKey: "doutv.danmaku_top_margin"
+        )
+        showToast("弹幕顶部距离已设为\(topMargin.title)")
+    }
+
     func toggleDanmaku() {
         danmakuEnabled.toggle()
         UserDefaults.standard.set(
@@ -1838,6 +1920,44 @@ final class FeedViewModel: ObservableObject {
             danmakuWindowTask = nil
         }
         showToast(danmakuEnabled ? "弹幕已开启" : "弹幕已关闭")
+    }
+
+    func liveQualityTitle(for room: DouyinLiveRoom) -> String {
+        guard let liveQualityKey else { return "自动" }
+        guard room.qualityOptions.contains(where: {
+            $0.key == liveQualityKey
+        }) else {
+            return "自动"
+        }
+        return DouyinLiveQualityOption.title(for: liveQualityKey)
+    }
+
+    func setLiveQuality(_ key: String?) {
+        let normalized = key?.isEmpty == true ? nil : key
+        liveQualityKey = normalized
+        UserDefaults.standard.set(
+            normalized ?? "",
+            forKey: "doutv.live_quality_key"
+        )
+        guard let room = currentLiveRoom else {
+            showToast("直播清晰度已设为\(normalized.map(DouyinLiveQualityOption.title(for:)) ?? "自动")")
+            return
+        }
+        let wasPlaying = playback.isPlaying
+        playback.loadLive(
+            room,
+            autoplay: wasPlaying,
+            preferredQualityKey: normalized
+        )
+        playback.setMuted(isMuted)
+        playback.setRate(1)
+        playerState.playingDidChange(
+            wasPlaying,
+            revealingControls: false
+        )
+        playerState.apply(.hideControls)
+        scheduleLiveNeighborPrefetch(after: room)
+        showToast("直播清晰度已设为\(liveQualityTitle(for: room))")
     }
 
     func toggleShowsAds() {
@@ -2492,6 +2612,17 @@ final class FeedViewModel: ObservableObject {
             contentsOf: batch.filter { seen.insert($0.id).inserted }
         )
         danmakuItems.sort { $0.offset < $1.offset }
+    }
+
+    private func clearLoadedDanmaku() {
+        danmakuLoadGeneration &+= 1
+        danmakuWindowTask?.cancel()
+        danmakuWindowTask = nil
+        danmakuItems = []
+        danmakuError = nil
+        danmakuLoading = false
+        danmakuLoadingItemID = nil
+        loadedDanmakuItemID = nil
     }
 
     private func nextDanmakuWindowStart(
@@ -3680,10 +3811,24 @@ final class FeedViewModel: ObservableObject {
 
     func playLive(_ room: DouyinLiveRoom) {
         guard room.bestHLS != nil else { return }
+        if livePlaybackContext == nil {
+            let routeToken = pushFocusRoute(
+                routeID: "route.live.playback",
+                focusScopeID: "live.playback.focus",
+                initialFocusControlID: "player"
+            )
+            livePlaybackContext = LivePlaybackContext(
+                initialRoom: room,
+                routeToken: routeToken
+            )
+        }
         selectedChannel = .live
         currentLiveRoom = room
         prepareLiveChat(for: room)
-        playback.loadLive(room)
+        playback.loadLive(
+            room,
+            preferredQualityKey: liveQualityKey
+        )
         playback.setMuted(isMuted)
         playback.setRate(1)
         playerState.playingDidChange(true, revealingControls: false)
@@ -3727,7 +3872,11 @@ final class FeedViewModel: ObservableObject {
                 return
             }
             let shouldPlay = self.playback.isPlaying
-            self.playback.loadLive(upgraded, autoplay: shouldPlay)
+            self.playback.loadLive(
+                upgraded,
+                autoplay: shouldPlay,
+                preferredQualityKey: self.liveQualityKey
+            )
             self.playback.setMuted(self.isMuted)
             self.playback.setRate(1)
             self.playerState.playingDidChange(
@@ -3735,6 +3884,13 @@ final class FeedViewModel: ObservableObject {
                 revealingControls: false
             )
         }
+    }
+
+    func endLivePlayback() {
+        guard let context = livePlaybackContext else { return }
+        stopLiveForBrowser()
+        livePlaybackContext = nil
+        popFocusRoute(context.routeToken)
     }
 
     func stopLiveForBrowser() {
@@ -3816,7 +3972,8 @@ final class FeedViewModel: ObservableObject {
         }
         TVLiveWarmController.shared.update(
             current: current,
-            next: next
+            next: next,
+            preferredQualityKey: liveQualityKey
         )
     }
 
@@ -4168,6 +4325,7 @@ final class FeedViewModel: ObservableObject {
                 next.append(items)
                 sequence = next
             }
+            persistStartupSnapshot()
             if isRefresh { showToast("推荐已刷新") }
         } catch is CancellationError {
             return
@@ -4339,6 +4497,47 @@ final class FeedViewModel: ObservableObject {
         }
         loadPlayback(item)
         hidePlayerProgress()
+    }
+
+    func restoreStartupSnapshotIfAvailable() {
+        guard
+            sequence.current == nil,
+            let snapshot = startupCache.load(scope: cacheScope),
+            let restored = snapshot.sequence
+        else {
+            return
+        }
+        let filteredItems = preferredFeedItems(restored.items)
+        let survivingIDs = Set(filteredItems.map(\.id))
+        var next = FeedSequencer(items: filteredItems)
+        if survivingIDs.contains(snapshot.currentID) {
+            next.select(id: snapshot.currentID)
+        }
+        guard let item = next.current else { return }
+        sequence = next
+        liked = Set(filteredItems.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
+        collected = Set(filteredItems.filter { ($0.isCollect ?? 0) == 1 }.map(\.id))
+        loadPlayback(item)
+        hidePlayerProgress()
+    }
+
+    private func persistStartupSnapshot() {
+        guard !usesFixture, let item = current else { return }
+        var snapshotItems = Array(sequence.items.prefix(18))
+        if !snapshotItems.contains(where: { $0.id == item.id }) {
+            snapshotItems.insert(item, at: 0)
+            if snapshotItems.count > 18 {
+                snapshotItems.removeLast()
+            }
+        }
+        startupCache.saveInBackground(
+            FeedStartupSnapshot(
+                items: snapshotItems,
+                currentID: item.id,
+                cachedAt: Date()
+            ),
+            scope: cacheScope
+        )
     }
 
     private func persistLikeState() {
@@ -4718,7 +4917,12 @@ final class FeedViewModel: ObservableObject {
                 cover: nil,
                 viewers: "2.4万",
                 likes: "18.6万",
-                hls: ["HD1": "https://example.invalid/live-1.m3u8"],
+                hls: [
+                    "ORIGION": "https://example.invalid/live-1-origin.m3u8",
+                    "FULL_HD1": "https://example.invalid/live-1-blu-ray.m3u8",
+                    "HD1": "https://example.invalid/live-1.m3u8",
+                    "SD1": "https://example.invalid/live-1-sd.m3u8"
+                ],
                 ownerSec: "fixture-sec-1",
                 ownerUID: "fixture-owner-1",
                 isFollowing: true
@@ -4732,7 +4936,11 @@ final class FeedViewModel: ObservableObject {
                 cover: nil,
                 viewers: "8,600",
                 likes: "4.2万",
-                hls: ["HD1": "https://example.invalid/live-2.m3u8"],
+                hls: [
+                    "FULL_HD1": "https://example.invalid/live-2-blu-ray.m3u8",
+                    "HD1": "https://example.invalid/live-2.m3u8",
+                    "SD1": "https://example.invalid/live-2-sd.m3u8"
+                ],
                 ownerSec: "fixture-sec-2",
                 ownerUID: "fixture-owner-2"
             )

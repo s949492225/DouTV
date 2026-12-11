@@ -4000,6 +4000,9 @@ private struct RawLegacyAuthor: Decodable {
     let name: String?
     let signature: String?
     let secUid: String?
+    let uid: FlexID?
+    let uniqueID: FlexID?
+    let shortID: FlexID?
     let avatarLarge: RawURLList?
     let avatarMedium: RawURLList?
     let avatarThumb: RawURLList?
@@ -4018,6 +4021,9 @@ private struct RawLegacyAuthor: Decodable {
         case name = "nickname"
         case signature
         case secUid = "sec_uid"
+        case uid
+        case uniqueID = "unique_id"
+        case shortID = "short_id"
         case avatarLarge = "avatar_larger"
         case avatarMedium = "avatar_medium"
         case avatarThumb = "avatar_thumb"
@@ -4041,7 +4047,8 @@ private struct RawLegacyAuthor: Decodable {
                 ?? avatarThumb?.firstURL,
             signature: signature ?? "",
             secUid: secUid?.isEmpty == false ? secUid! : fallbackSecUid,
-            uid: "",
+            uid: uid?.value ?? "",
+            douyinID: uniqueID?.value ?? shortID?.value ?? uid?.value,
             followers: followers ?? mobileFollowers ?? 0,
             following: following ?? 0,
             likes: likes?.value.flatMap(Int.init) ?? 0,
@@ -4052,6 +4059,26 @@ private struct RawLegacyAuthor: Decodable {
             blocked: blocked ?? false
         )
     }
+}
+
+struct DouyinLiveQualityOption: Identifiable, Hashable, Sendable {
+    let key: String
+    let url: URL
+
+    var id: String { key }
+
+    static func title(for key: String) -> String {
+        switch key {
+        case "ORIGION": "原画"
+        case "FULL_HD1": "蓝光"
+        case "HD1": "超清"
+        case "SD1": "高清"
+        case "SD2": "标清"
+        default: key
+        }
+    }
+
+    var title: String { Self.title(for: key) }
 }
 
 struct DouyinLiveRoom: Identifiable, Decodable, Hashable {
@@ -4127,7 +4154,7 @@ struct DouyinLiveRoom: Identifiable, Decodable, Hashable {
         isFollowing = (try values.decodeIfPresent(Int.self, forKey: .ownerFollow) ?? 0) > 0
     }
 
-    var orderedHLSURLs: [URL] {
+    var qualityOptions: [DouyinLiveQualityOption] {
         let preferred = [
             "ORIGION", "FULL_HD1", "HD1", "SD1", "SD2"
         ]
@@ -4140,16 +4167,37 @@ struct DouyinLiveRoom: Identifiable, Decodable, Hashable {
             guard
                 let raw = hls[key],
                 let url = URL(string: raw),
+                ["http", "https"].contains(
+                    url.scheme?.lowercased() ?? ""
+                ),
                 seen.insert(url.absoluteString).inserted
             else {
                 return nil
             }
-            return url
+            return DouyinLiveQualityOption(key: key, url: url)
         }
     }
 
+    func orderedQualityOptions(
+        preferredKey: String? = nil
+    ) -> [DouyinLiveQualityOption] {
+        let options = qualityOptions
+        guard
+            let preferredKey,
+            options.contains(where: { $0.key == preferredKey })
+        else {
+            return options
+        }
+        return options.filter { $0.key == preferredKey }
+            + options.filter { $0.key != preferredKey }
+    }
+
+    var orderedHLSURLs: [URL] {
+        qualityOptions.map(\.url)
+    }
+
     var bestHLS: URL? {
-        orderedHLSURLs.first
+        qualityOptions.first?.url
     }
 
     func replacingHLS(_ streams: [String: String]) -> DouyinLiveRoom {
@@ -4207,6 +4255,23 @@ enum DouyinLivePlaybackHeaders {
 struct DouyinLiveEnterStreams: Equatable {
     let hls: [String: String]
 
+    nonisolated static func normalizeQualityKey(_ raw: String) -> String {
+        switch raw.lowercased() {
+        case "origin", "origin_main", "main", "origion":
+            "ORIGION"
+        case "full_hd1", "full_hd", "fullhd", "uhd", "blue_ray":
+            "FULL_HD1"
+        case "hd", "hd1", "high":
+            "HD1"
+        case "sd1", "standard":
+            "SD1"
+        case "sd2", "low":
+            "SD2"
+        default:
+            raw.uppercased()
+        }
+    }
+
     nonisolated static func parse(_ data: Data) -> DouyinLiveEnterStreams? {
         guard
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -4254,27 +4319,28 @@ struct DouyinLiveEnterStreams: Equatable {
                     ?? Double(params["vbitrate"] as? String ?? "")
                     ?? 0
                 if (codec == "h264" || codec == "avc"), bitrate > 0 {
-                    avcHLS[quality] = hlsURL
+                    avcHLS[normalizeQualityKey(quality)] = hlsURL
                 }
             }
-        }
-
-        if !avcHLS.isEmpty {
-            return DouyinLiveEnterStreams(hls: avcHLS)
         }
 
         var hls: [String: String] = [:]
         if let values = stream["hls_pull_url_map"] as? [String: String] {
-            hls = values
+            for (key, value) in values where !value.isEmpty {
+                hls[normalizeQualityKey(key)] = value
+            }
         } else if let values = stream["hls_pull_url_map"] as? [String: Any] {
             for (key, value) in values {
                 if let value = value as? String, !value.isEmpty {
-                    hls[key] = value
+                    hls[normalizeQualityKey(key)] = value
                 }
             }
         }
+        hls.merge(avcHLS) { _, avc in avc }
         if hls.isEmpty, let value = stream["hls_pull_url"] as? String, !value.isEmpty {
-            let key = stream["default_resolution"] as? String ?? "HD1"
+            let key = normalizeQualityKey(
+                stream["default_resolution"] as? String ?? "HD1"
+            )
             hls[key] = value
         }
         return hls.isEmpty ? nil : DouyinLiveEnterStreams(hls: hls)
@@ -4477,6 +4543,9 @@ private struct RawAweme: Decodable {
                 avatar: author?.avatar?.firstURL,
                 secUid: author?.secUid,
                 uid: author?.uid?.value,
+                douyinID: author?.uniqueID?.value
+                    ?? author?.shortID?.value
+                    ?? author?.uid?.value,
                 signature: author?.signature ?? "",
                 cover: author?.cover?.firstURL,
                 followers: author?.followers ?? 0,
@@ -4589,6 +4658,8 @@ private struct RawAuthor: Decodable {
     let avatar: RawURLList?
     let secUid: String?
     let uid: FlexID?
+    let uniqueID: FlexID?
+    let shortID: FlexID?
     let signature: String?
     let cover: RawURLList?
     let followers: Int?
@@ -4602,6 +4673,8 @@ private struct RawAuthor: Decodable {
         case avatar = "avatar_thumb"
         case secUid = "sec_uid"
         case uid
+        case uniqueID = "unique_id"
+        case shortID = "short_id"
         case signature
         case cover = "cover_url"
         case followers = "follower_count"

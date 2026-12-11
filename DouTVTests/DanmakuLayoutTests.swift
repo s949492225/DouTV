@@ -94,4 +94,52 @@ final class DanmakuLayoutTests: XCTestCase {
         XCTAssertTrue(placements.allSatisfy { (0..<2).contains($0.lane) })
         XCTAssertLessThanOrEqual(placements.map(\.lane).max() ?? 0, 1)
     }
+
+    func testTypographySettingsScaleLanesAndRespectUpperThird() {
+        let items = (0..<80).map {
+            DouyinDanmakuItem(
+                id: "custom-\($0)",
+                text: "可调弹幕样式\($0)",
+                offset: Double($0) / 12
+            )
+        }
+        let placements = TVFeedDanmakuLayout.make(
+            items: items,
+            density: .high,
+            size: CGSize(width: 1_920, height: 1_080),
+            topInset: 60,
+            fontSize: .extraLarge,
+            weight: .bold,
+            topMargin: .lower
+        )
+        let region = TVFeedDanmakuLayout.region(
+            height: 1_080,
+            topInset: 60,
+            topMargin: FeedDanmakuTopMargin.lower.points
+        )
+        let laneHeight = TVFeedDanmakuLayout.laneHeight(
+            for: .extraLarge
+        )
+
+        XCTAssertFalse(placements.isEmpty)
+        XCTAssertEqual(region.top, 132, accuracy: 0.001)
+        XCTAssertEqual(region.bottom, 360, accuracy: 0.001)
+        XCTAssertEqual(laneHeight, 56, accuracy: 0.001)
+        XCTAssertEqual(FeedDanmakuFontSize.extraLarge.pointSize, 34)
+        XCTAssertEqual(FeedDanmakuWeight.bold.title, "粗体")
+        XCTAssertTrue(placements.allSatisfy { (0..<4).contains($0.lane) })
+        for placement in placements {
+            let centerY = region.top
+                + CGFloat(placement.lane) * laneHeight
+                + laneHeight / 2
+            XCTAssertGreaterThanOrEqual(
+                centerY - FeedDanmakuFontSize.extraLarge.pointSize / 2,
+                region.top
+            )
+            XCTAssertLessThanOrEqual(
+                centerY + FeedDanmakuFontSize.extraLarge.pointSize / 2,
+                region.bottom
+            )
+        }
+    }
 }

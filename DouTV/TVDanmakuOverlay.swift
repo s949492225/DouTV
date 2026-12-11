@@ -1,6 +1,17 @@
 import DouTVCore
 import SwiftUI
 
+extension FeedDanmakuWeight {
+    var swiftUIWeight: Font.Weight {
+        switch self {
+        case .regular: .regular
+        case .medium: .medium
+        case .semibold: .semibold
+        case .bold: .bold
+        }
+    }
+}
+
 struct TVFeedDanmakuPlacement: Identifiable, Sendable {
     let id: String
     let text: String
@@ -45,16 +56,25 @@ enum TVFeedDanmakuLayout {
         items: [DouyinDanmakuItem],
         density: FeedDanmakuDensity,
         size: CGSize,
-        topInset: CGFloat
+        topInset: CGFloat,
+        fontSize: FeedDanmakuFontSize = .standard,
+        weight: FeedDanmakuWeight = .semibold,
+        topMargin: FeedDanmakuTopMargin = .standard
     ) -> [TVFeedDanmakuPlacement] {
         guard size.width > 0, size.height > 0 else { return [] }
-        let bounds = region(height: size.height, topInset: topInset)
+        let bounds = region(
+            height: size.height,
+            topInset: topInset,
+            topMargin: topMargin.points
+        )
         let regionTop = bounds.top
         let regionBottom = bounds.bottom
         guard regionBottom > regionTop else { return [] }
+        let resolvedLaneHeight = laneHeight(for: fontSize)
+        let resolvedGap = gap(for: fontSize)
         let laneCount = min(
             density.maxLanes,
-            max(0, Int((regionBottom - regionTop) / laneHeight))
+            max(0, Int((regionBottom - regionTop) / resolvedLaneHeight))
         )
         guard laneCount > 0 else { return [] }
 
@@ -105,7 +125,11 @@ enum TVFeedDanmakuLayout {
                 rateLimitedStart = item.offset
             }
 
-            let width = estimatedWidth(item.text)
+            let width = estimatedWidth(
+                item.text,
+                fontSize: fontSize,
+                weight: weight
+            )
             let travel = travelSeconds(width: width, screen: size.width)
             let speed = (size.width + width) / CGFloat(travel)
             var lane = 0
@@ -122,6 +146,7 @@ enum TVFeedDanmakuLayout {
                        width: width,
                        speed: speed,
                        screen: size.width,
+                       gap: resolvedGap,
                        lastOnLane: lastOnLane
                    ) {
                     start = candidate
@@ -132,7 +157,7 @@ enum TVFeedDanmakuLayout {
                 continue
             }
 
-            freeAt[lane] = start + Double((width + gap) / speed)
+            freeAt[lane] = start + Double((width + resolvedGap) / speed)
             recentStarts.append(start)
             lastShownText[normalized] = item.offset
             let placement = TVFeedDanmakuPlacement(
@@ -152,12 +177,21 @@ enum TVFeedDanmakuLayout {
 
     static func region(
         height: CGFloat,
-        topInset: CGFloat
+        topInset: CGFloat,
+        topMargin: CGFloat = topSpacing
     ) -> (top: CGFloat, bottom: CGFloat) {
         (
-            top: max(0, topInset + topSpacing),
+            top: max(0, topInset + topMargin),
             bottom: max(0, height / 3)
         )
+    }
+
+    static func laneHeight(for fontSize: FeedDanmakuFontSize) -> CGFloat {
+        fontSize.pointSize + 22
+    }
+
+    static func gap(for fontSize: FeedDanmakuFontSize) -> CGFloat {
+        max(gap, fontSize.pointSize * 1.3)
     }
 
     static func travelSeconds(width: CGFloat, screen: CGFloat) -> Double {
@@ -173,6 +207,7 @@ enum TVFeedDanmakuLayout {
         width: CGFloat,
         speed: CGFloat,
         screen: CGFloat,
+        gap: CGFloat,
         lastOnLane: [TVFeedDanmakuPlacement?]
     ) -> Bool {
         guard let previous = lastOnLane[lane] else { return true }
@@ -197,9 +232,14 @@ enum TVFeedDanmakuLayout {
         .joined()
     }
 
-    private static func estimatedWidth(_ text: String) -> CGFloat {
-        text.unicodeScalars.reduce(CGFloat(8)) { width, scalar in
-            width + (scalar.value < 0x2E80 ? 15 : 28)
+    private static func estimatedWidth(
+        _ text: String,
+        fontSize: FeedDanmakuFontSize,
+        weight: FeedDanmakuWeight
+    ) -> CGFloat {
+        let scale = fontSize.pointSize / Self.fontSize * weight.widthScale
+        return text.unicodeScalars.reduce(CGFloat(8) * scale) { width, scalar in
+            width + (scalar.value < 0x2E80 ? 15 : 28) * scale
         }
     }
 }
@@ -208,6 +248,9 @@ struct TVDanmakuOverlay: View {
     let items: [DouyinDanmakuItem]
     @ObservedObject var playback: PlaybackController
     let density: FeedDanmakuDensity
+    let fontSize: FeedDanmakuFontSize
+    let fontWeight: FeedDanmakuWeight
+    let topMargin: FeedDanmakuTopMargin
     let playbackRate: Double
     let topInset: CGFloat
 
@@ -224,6 +267,8 @@ struct TVDanmakuOverlay: View {
             ) { timeline in
                 let now = clock.time(at: timeline.date)
                 let screen = proxy.size.width
+                let resolvedLaneHeight =
+                    TVFeedDanmakuLayout.laneHeight(for: fontSize)
                 ZStack(alignment: .topLeading) {
                     ForEach(
                         placements.filter {
@@ -235,8 +280,8 @@ struct TVDanmakuOverlay: View {
                         Text(placement.text)
                             .font(
                                 .system(
-                                    size: TVFeedDanmakuLayout.fontSize,
-                                    weight: .semibold
+                                    size: fontSize.pointSize,
+                                    weight: fontWeight.swiftUIWeight
                                 )
                             )
                             .lineLimit(1)
@@ -256,8 +301,8 @@ struct TVDanmakuOverlay: View {
                                     height: proxy.size.height
                                 )
                                     + CGFloat(placement.lane)
-                                        * TVFeedDanmakuLayout.laneHeight
-                                    + TVFeedDanmakuLayout.laneHeight / 2
+                                        * resolvedLaneHeight
+                                    + resolvedLaneHeight / 2
                             )
                     }
                 }
@@ -274,6 +319,15 @@ struct TVDanmakuOverlay: View {
                 rebuildLayout(size: proxy.size)
             }
             .onChange(of: density) { _, _ in
+                rebuildLayout(size: proxy.size)
+            }
+            .onChange(of: fontSize) { _, _ in
+                rebuildLayout(size: proxy.size)
+            }
+            .onChange(of: fontWeight) { _, _ in
+                rebuildLayout(size: proxy.size)
+            }
+            .onChange(of: topMargin) { _, _ in
                 rebuildLayout(size: proxy.size)
             }
             .onChange(of: proxy.size) { _, size in
@@ -298,7 +352,7 @@ struct TVDanmakuOverlay: View {
 
     private func regionTop(height: CGFloat) -> CGFloat {
         min(
-            max(0, topInset + TVFeedDanmakuLayout.topSpacing),
+            max(0, topInset + topMargin.points),
             height / 3
         )
     }
@@ -308,7 +362,10 @@ struct TVDanmakuOverlay: View {
             items: items,
             density: density,
             size: size,
-            topInset: topInset
+            topInset: topInset,
+            fontSize: fontSize,
+            weight: fontWeight,
+            topMargin: topMargin
         )
     }
 

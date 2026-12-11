@@ -34,7 +34,7 @@ struct TVCommentComposer: View {
 
     var body: some View {
         TVModalScaffold(width: 900) {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(composerTitle)
@@ -48,6 +48,7 @@ struct TVCommentComposer: View {
                     }
                     Spacer()
                 }
+                .padding(.bottom, TVDesign.moduleSpacing)
 
                 TVShadowTextInput(
                     text: $draft,
@@ -55,6 +56,7 @@ struct TVCommentComposer: View {
                     accessibilityIdentifier: "doutv.comment.input",
                     height: TVDesign.inputHeight,
                     multiline: true,
+                    isExternallyFocused: focused == nil,
                     emojiImages: emojiStore.images,
                     emojiTokens: emojiStore.knownDisplayNames
                 )
@@ -68,11 +70,13 @@ struct TVCommentComposer: View {
                     }
 
                 emojiStrip
+                    .padding(.top, TVDesign.inputAdjacentContentSpacing)
 
                 if let error = model.commentError, !error.isEmpty {
                     Text(error)
                         .font(.system(size: TVDesign.secondarySize, weight: .medium))
                         .foregroundStyle(TVDesign.accent)
+                        .padding(.top, TVDesign.moduleSpacing)
                 }
 
                 HStack(spacing: 16) {
@@ -135,6 +139,7 @@ struct TVCommentComposer: View {
                     )
                     .accessibilityIdentifier("doutv.comment.send")
                 }
+                .padding(.top, TVDesign.moduleSpacing)
             }
             .frame(
                 maxWidth: .infinity,
@@ -233,6 +238,7 @@ private struct TVComposerCapsuleBody: View {
                 )
             }
             .scaleEffect(isFocused ? 1.05 : 1)
+            .tvFocusGlow(isFocused: isFocused)
             .focusEffectDisabled()
     }
 }
@@ -264,6 +270,7 @@ private struct TVComposerPrimaryBody: View {
                 )
             }
             .scaleEffect(isFocused ? 1.05 : 1)
+            .tvFocusGlow(isFocused: isFocused)
             .focusEffectDisabled()
     }
 }

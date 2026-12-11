@@ -64,7 +64,10 @@ struct TVCollectionsPanel: View {
             }
             Spacer()
         }
-        .padding(.horizontal, TVDesign.panelHeaderInset)
+        .padding(
+            .horizontal,
+            TVDesign.panelHeaderInset + TVDesign.focusClearance
+        )
         .padding(.top, TVDesign.panelTopInset)
         .padding(.bottom, TVDesign.panelSectionSpacing)
     }
@@ -84,7 +87,10 @@ struct TVCollectionsPanel: View {
                 .accessibilityIdentifier("doutv.collections.tab.\(kind.rawValue)")
             }
         }
-        .padding(.horizontal, TVDesign.panelContentInset)
+        .padding(
+            .horizontal,
+            TVDesign.panelContentInset + TVDesign.focusClearance
+        )
         .padding(.vertical, TVDesign.panelSectionSpacing)
     }
 
@@ -147,7 +153,10 @@ struct TVCollectionsPanel: View {
                         }
                     }
                 }
-                .padding(.horizontal, TVDesign.panelContentInset)
+                .padding(
+                    .horizontal,
+                    TVDesign.panelContentInset + TVDesign.focusClearance
+                )
                 .padding(.vertical, TVDesign.panelSectionSpacing)
 
                 if loading || openingTopicID != nil {

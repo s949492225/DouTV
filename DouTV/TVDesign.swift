@@ -15,6 +15,7 @@ enum TVDesign {
     static let pageContentInset: CGFloat = 32
     static let pageSectionSpacing: CGFloat = 40
     static let moduleSpacing: CGFloat = 28
+    static let inputAdjacentContentSpacing: CGFloat = 44
     static let shelfSpacing: CGFloat = 36
     static let accent = Color(red: 1.0, green: 0.24, blue: 0.57)
     static let live = Color(red: 0.94, green: 0.08, blue: 0.16)
@@ -49,20 +50,25 @@ enum TVDesign {
     static let inputFocusedScale: CGFloat = 1
     static let focusedControlScale: CGFloat = 1.05
     static let focusClearance: CGFloat = 12
+    static let focusGlowOpacity: Double = 0.22
+    static let focusGlowRadius: CGFloat = 14
     static let floatingPageInset = safeAreaInset
     static let trailingPanelScreenInset: CGFloat = 40
     static let sidebarScreenInset = trailingPanelScreenInset
     static let trailingPanelWidth: CGFloat = 560
-    static let authorPageWidth = trailingPanelWidth
     static let authorPageHeight: CGFloat = 1_000
+    // Replicated app profile backdrop: 720 x 240 pt.
+    static let authorProfileCoverAspectRatio: CGFloat = 3
+    static var authorProfileCoverHeight: CGFloat {
+        trailingPanelWidth / authorProfileCoverAspectRatio
+    }
+    static let authorProfileAvatarSize: CGFloat = 128
     static let noticesPageWidth: CGFloat = 960
     static let noticesPageHeight: CGFloat = 680
     static let collectionsPageWidth: CGFloat = 1_120
     static let collectionsPageHeight: CGFloat = 720
     static let relationsPageWidth: CGFloat = 1_800
     static let relationsPageHeight: CGFloat = 960
-    static let sidePanelWidth = trailingPanelWidth
-    static let liveChatPanelWidth = trailingPanelWidth
     static let sidebarWidth: CGFloat = 320
     static let sidebarRowHeight: CGFloat = 64
     static let sidebarProfileHeight: CGFloat = 80
@@ -221,11 +227,16 @@ struct TVShadowTextInput: View {
     let height: CGFloat
     let multiline: Bool
     var focusRequest: Int = 0
+    var isExternallyFocused: Bool = true
     var keyboardType: UIKeyboardType = .default
     var emojiImages: [String: UIImage] = [:]
     var emojiTokens: Set<String> = []
     var onSubmit: () -> Void = {}
     @FocusState private var editing: Bool
+
+    private var showsFocus: Bool {
+        editing && isExternallyFocused
+    }
 
     private var inputBinding: Binding<String> {
         Binding(
@@ -282,15 +293,15 @@ struct TVShadowTextInput: View {
             )
             .fill(
                 Color(
-                    red: editing ? 0.16 : 0.12,
-                    green: editing ? 0.16 : 0.12,
-                    blue: editing ? 0.18 : 0.13
+                    red: showsFocus ? 0.16 : 0.12,
+                    green: showsFocus ? 0.16 : 0.12,
+                    blue: showsFocus ? 0.18 : 0.13
                 )
             )
             .allowsHitTesting(false)
             .accessibilityHidden(true)
 
-            HStack(spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
                 if text.isEmpty {
                     Text(prompt)
                         .font(
@@ -333,13 +344,24 @@ struct TVShadowTextInput: View {
                 .horizontal,
                 TVDesign.inputHorizontalInset
             )
-            .frame(height: height)
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity,
+                alignment: .leading
+            )
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+        .frame(maxWidth: .infinity)
         .frame(height: height)
+        .contentShape(
+            RoundedRectangle(
+                cornerRadius: TVDesign.inputCornerRadius,
+                style: .continuous
+            )
+        )
         .tvInputFocusSurface(
-            isFocused: editing,
+            isFocused: showsFocus,
             cornerRadius: TVDesign.inputCornerRadius
         )
         .task {
@@ -620,8 +642,25 @@ private struct TVImageRequest: Hashable, Sendable {
 
 struct TVGlassBackground: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: TVDesign.panelCornerRadius, style: .continuous)
-            .fill(.ultraThinMaterial)
+        TVAdaptiveGlassFill(
+            shape: RoundedRectangle(
+                cornerRadius: TVDesign.panelCornerRadius,
+                style: .continuous
+            )
+        )
+    }
+}
+
+struct TVAdaptiveGlassFill<S: Shape>: View {
+    let shape: S
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        shape.fill(
+            reduceTransparency
+                ? AnyShapeStyle(TVDesign.panel.opacity(0.98))
+                : AnyShapeStyle(.ultraThinMaterial)
+        )
     }
 }
 
@@ -750,7 +789,9 @@ struct TVPageMenuIndicator: View {
                 width: TVDesign.passiveMenuIndicatorSize,
                 height: TVDesign.passiveMenuIndicatorSize
             )
-            .background(.ultraThinMaterial, in: Circle())
+            .background {
+                TVAdaptiveGlassFill(shape: Circle())
+            }
             .overlay {
                 Circle().stroke(
                     Color.white.opacity(TVDesign.glassBorderOpacity),
@@ -981,6 +1022,17 @@ extension View {
                 isFocused: isFocused,
                 cornerRadius: cornerRadius
             )
+        )
+    }
+
+    func tvFocusGlow(
+        isFocused: Bool,
+        opacity: Double = TVDesign.focusGlowOpacity,
+        radius: CGFloat = TVDesign.focusGlowRadius
+    ) -> some View {
+        shadow(
+            color: isFocused ? .white.opacity(opacity) : .clear,
+            radius: radius
         )
     }
 }

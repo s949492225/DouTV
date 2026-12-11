@@ -23,4 +23,20 @@ final class CommentEmojiStoreTests: XCTestCase {
             accuracy: 0.001
         )
     }
+
+    func testCommonOfficialEmojiHaveLocalUnicodeFallbacks() {
+        XCTAssertEqual(
+            TVCommentEmojiStore.unicodeFallback(for: "[微笑]"),
+            "🙂"
+        )
+        XCTAssertEqual(
+            TVCommentEmojiStore.unicodeFallback(for: "[笑哭]"),
+            "😂"
+        )
+        XCTAssertEqual(
+            TVCommentEmojiStore.unicodeFallback(for: "[比心]"),
+            "🫰"
+        )
+        XCTAssertNil(TVCommentEmojiStore.unicodeFallback(for: "[未知]"))
+    }
 }

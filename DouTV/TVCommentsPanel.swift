@@ -185,7 +185,10 @@ struct TVCommentsPanel: View {
             }
             Spacer()
         }
-        .padding(.horizontal, TVDesign.panelHeaderInset)
+        .padding(
+            .horizontal,
+            TVDesign.panelHeaderInset + TVDesign.focusClearance
+        )
         .padding(.top, TVDesign.panelTopInset)
         .padding(.bottom, TVDesign.panelSectionSpacing)
     }
@@ -228,7 +231,10 @@ struct TVCommentsPanel: View {
                 .accessibilityIdentifier("doutv.comments.tab.\(tab.rawValue)")
             }
         }
-        .padding(.horizontal, TVDesign.panelContentInset)
+        .padding(
+            .horizontal,
+            TVDesign.panelContentInset + TVDesign.focusClearance
+        )
         .padding(.vertical, 14)
     }
 
@@ -280,7 +286,10 @@ struct TVCommentsPanel: View {
                 }
             }
         }
-        .padding(.horizontal, TVDesign.panelContentInset)
+        .padding(
+            .horizontal,
+            TVDesign.panelContentInset + TVDesign.focusClearance
+        )
         .padding(.vertical, 18)
     }
 
@@ -303,7 +312,10 @@ struct TVCommentsPanel: View {
         .buttonStyle(TVPanelWideButtonStyle())
         .focused($focused, equals: .danmakuCompose)
         .accessibilityIdentifier("doutv.danmaku.compose")
-        .padding(.horizontal, TVDesign.panelContentInset)
+        .padding(
+            .horizontal,
+            TVDesign.panelContentInset + TVDesign.focusClearance
+        )
         .padding(.vertical, 18)
     }
 
@@ -389,7 +401,10 @@ struct TVCommentsPanel: View {
                             .padding(.vertical, 18)
                     }
                 }
-                .padding(.horizontal, TVDesign.panelContentInset)
+                .padding(
+                    .horizontal,
+                    TVDesign.panelContentInset + TVDesign.focusClearance
+                )
                 .padding(.vertical, TVDesign.panelSectionSpacing)
             }
             .scrollIndicators(.hidden)
@@ -419,7 +434,10 @@ struct TVCommentsPanel: View {
             .buttonStyle(TVPanelWideButtonStyle())
             .focused($focused, equals: .replyRoot)
             .accessibilityIdentifier("doutv.comment.reply.root")
-            .padding(.horizontal, TVDesign.panelContentInset)
+            .padding(
+                .horizontal,
+                TVDesign.panelContentInset + TVDesign.focusClearance
+            )
             .padding(.vertical, 18)
         }
     }
@@ -530,7 +548,10 @@ struct TVCommentsPanel: View {
                             )
                     }
                 }
-                .padding(.horizontal, TVDesign.panelContentInset)
+                .padding(
+                    .horizontal,
+                    TVDesign.panelContentInset + TVDesign.focusClearance
+                )
                 .padding(.top, 18)
                 .padding(.bottom, TVDesign.panelBottomInset)
             }
@@ -599,6 +620,10 @@ struct TVCommentsPanel: View {
                         .accessibilityIdentifier("doutv.danmaku")
                     }
                 }
+                .padding(
+                    .horizontal,
+                    TVDesign.panelContentInset + TVDesign.focusClearance
+                )
                 .padding(.vertical, 18)
             }
             .clipped()
@@ -945,7 +970,7 @@ private struct TVDanmakuComposer: View {
 
     var body: some View {
         TVModalScaffold(width: 900) {
-            VStack(alignment: .leading, spacing: 26) {
+            VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("发送弹幕")
                         .font(.system(size: TVDesign.titleSize, weight: .bold))
@@ -953,6 +978,7 @@ private struct TVDanmakuComposer: View {
                         .font(.system(size: TVDesign.bodySize, weight: .medium))
                         .foregroundStyle(TVDesign.secondaryText)
                 }
+                .padding(.bottom, TVDesign.moduleSpacing)
 
                 TVShadowTextInput(
                     text: $draft,
@@ -960,6 +986,7 @@ private struct TVDanmakuComposer: View {
                     accessibilityIdentifier: "doutv.danmaku.input",
                     height: TVDesign.inputHeight,
                     multiline: false,
+                    isExternallyFocused: focused == nil,
                     emojiImages: emojiStore.images,
                     emojiTokens: emojiStore.knownDisplayNames,
                     onSubmit: submit
@@ -978,11 +1005,13 @@ private struct TVDanmakuComposer: View {
                         focused = .emoji(displayName)
                     }
                 )
+                .padding(.top, TVDesign.inputAdjacentContentSpacing)
 
                 if let error = model.danmakuError, !error.isEmpty {
                     Text(error)
                         .font(.system(size: TVDesign.secondarySize, weight: .medium))
                         .foregroundStyle(.orange)
+                        .padding(.top, TVDesign.moduleSpacing)
                 }
 
                 HStack(spacing: 16) {
@@ -1008,6 +1037,7 @@ private struct TVDanmakuComposer: View {
                     )
                     .accessibilityIdentifier("doutv.danmaku.send")
                 }
+                .padding(.top, TVDesign.moduleSpacing)
             }
             .frame(
                 maxWidth: .infinity,
@@ -1101,6 +1131,7 @@ private struct CommentRowButtonBody: View {
                     )
             }
             .scaleEffect(isFocused ? 1.012 : 1)
+            .tvFocusGlow(isFocused: isFocused, opacity: 0.2, radius: 12)
             .focusEffectDisabled()
             .animation(.easeOut(duration: 0.14), value: isFocused)
             .opacity(configuration.isPressed ? 0.84 : 1)

@@ -36,7 +36,21 @@ struct TVAppRootView: View {
                 globalPlaybackVisible
             )
 
-            if model.libraryPlaybackContext != nil {
+            if let livePlaybackContext = model.livePlaybackContext {
+                TVLivePlayerScreen(
+                    model: model,
+                    room: livePlaybackContext.initialRoom,
+                    onFocusChanged: { controlID in
+                        model.updateActiveRouteFocus(
+                            for: livePlaybackContext.routeToken,
+                            controlID: controlID
+                        )
+                    },
+                    onReturn: model.endLivePlayback
+                )
+                .transition(.identity)
+                .zIndex(10)
+            } else if model.libraryPlaybackContext != nil {
                 TVLibraryPlaybackScreen(
                     model: model,
                     uiState: libraryPlaybackUIState,
@@ -88,7 +102,8 @@ struct TVAppRootView: View {
     }
 
     private var globalPlaybackVisible: Bool {
-        model.libraryPlaybackContext != nil
+        model.livePlaybackContext != nil
+            || model.libraryPlaybackContext != nil
             || (
                 model.authorPlaybackContext != nil
                     && !model.isProfileOwnedAuthorPlayback

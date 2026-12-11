@@ -32,6 +32,7 @@ final class TVLiveWarmController: ObservableObject {
     private var slot: Slot?
     private var lastCurrent: DouyinLiveRoom?
     private var lastNext: DouyinLiveRoom?
+    private var preferredQualityKey: String?
     private var observers: [NSObjectProtocol] = []
     private var warmFailureRetries = Set<String>()
     private var recoveryTask: Task<Void, Never>?
@@ -78,10 +79,12 @@ final class TVLiveWarmController: ObservableObject {
 
     func update(
         current: DouyinLiveRoom?,
-        next: DouyinLiveRoom?
+        next: DouyinLiveRoom?,
+        preferredQualityKey: String? = nil
     ) {
         lastCurrent = current
         lastNext = next
+        self.preferredQualityKey = preferredQualityKey
         refreshTarget()
     }
 
@@ -151,7 +154,9 @@ final class TVLiveWarmController: ObservableObject {
             let current = lastCurrent,
             let next = lastNext,
             current.id != next.id,
-            let source = next.bestHLS
+            let source = next.orderedQualityOptions(
+                preferredKey: preferredQualityKey
+            ).first?.url
         else {
             release(reason: "no-target")
             return
