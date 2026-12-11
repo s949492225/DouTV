@@ -156,7 +156,7 @@ final class RecommendationSeenHistoryTests: XCTestCase {
         XCTAssertEqual(FeedDanmakuDensity.light.maxPerSecond, 3)
         XCTAssertEqual(FeedDanmakuDensity.standard.maxLanes, 4)
         XCTAssertEqual(FeedDanmakuDensity.standard.maxPerSecond, 6)
-        XCTAssertEqual(FeedDanmakuDensity.high.maxLanes, 6)
+        XCTAssertEqual(FeedDanmakuDensity.high.maxLanes, 5)
         XCTAssertEqual(FeedDanmakuDensity.high.maxPerSecond, 12)
     }
 

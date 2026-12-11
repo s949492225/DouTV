@@ -1439,7 +1439,7 @@ final class FeedViewModelTests: XCTestCase {
         await model.start()
         model.dismissControls()
 
-        model.seek(by: ShortsRemoteRouter.seekInterval)
+        model.seek(by: model.progressSeekStep)
 
         XCTAssertFalse(model.progressVisible)
     }

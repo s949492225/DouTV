@@ -16,6 +16,8 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var currentTime: Double = 0
     @Published private(set) var duration: Double = 0
+    @Published private(set) var bufferedTime: Double = 0
+    @Published private(set) var transport = PlaybackTransportState()
     @Published private(set) var isBuffering = false
     @Published private(set) var hasReadyMedia = false
     @Published private(set) var playbackError: String?
@@ -26,8 +28,32 @@ final class PlaybackController: ObservableObject {
 
     var hasPlaybackProgress: Bool {
         player.currentItem != nil
-            && currentTime.isFinite
-            && currentTime > 0.25
+            && displayTime.isFinite
+            && displayTime > 0.25
+    }
+
+    var displayTime: Double {
+        transport.displayTime.isFinite
+            ? transport.displayTime
+            : currentTime
+    }
+
+    var transportPhase: PlaybackTransportPhase {
+        transport.phase
+    }
+
+    var isTransportBusy: Bool {
+        seekQueue.isBusy
+            || transport.isSeekInFlight
+            || transport.isSettling
+            || transport.isInteractiveScrubActive
+    }
+
+    var tapSeekStep: Double {
+        PlaybackSeekPolicy.tapStep(
+            duration: effectiveDuration,
+            isFinite: effectiveDuration.isFinite
+        )
     }
 
     var onEnded: (() -> Void)?
@@ -47,9 +73,12 @@ final class PlaybackController: ObservableObject {
     private var preparedPlayers: [String: PreparedPlayback] = [:]
     private var preferredPreparedSources: [PlaybackSource] = []
     private var memoryWarningCancellable: AnyCancellable?
-    private var holdRestoreRate: Float?
-    private var holdWasPlaying = false
-    private var reverseHoldTask: Task<Void, Never>?
+    private var seekQueue = PlaybackSeekQueue()
+    private var seekGeneration = 0
+    private var seekResumePlayback = false
+    private var seekResumeRate: Float = 1
+    private var settleTask: Task<Void, Never>?
+    private var playbackRate: Float = 1
     private var fixtureBufferingOverride = false
     private var fixturePlaybackFailure = false
     private var loadStartedAt: TimeInterval?
@@ -99,6 +128,7 @@ final class PlaybackController: ObservableObject {
     isolated deinit {
         liveStartupTask?.cancel()
         videoStartupTask?.cancel()
+        settleTask?.cancel()
         clearPreparedPlayers()
         if let activeTimeObserver {
             player.removeTimeObserver(activeTimeObserver)
@@ -129,6 +159,7 @@ final class PlaybackController: ObservableObject {
         let outgoingVideo = currentVideoItem()
         detachActivePlayerObservers()
         player.pause()
+        resetTransport(forItemDuration: item.duration)
         loadedItemID = item.id
         loadedFeedItem = item
         loadedPlaybackURL = playbackURL ?? item.playbackURL
@@ -139,6 +170,7 @@ final class PlaybackController: ObservableObject {
         livePreloadHadFrame = false
         currentTime = 0
         duration = item.duration
+        bufferedTime = 0
         fixtureBufferingOverride = false
         fixturePlaybackFailure = false
         isBuffering = false
@@ -533,19 +565,29 @@ final class PlaybackController: ObservableObject {
                     return
                 }
                 guard player.currentItem != nil else {
-                    self.isPlaying = player.rate > 0
+                    if !self.isTransportBusy {
+                        self.isPlaying = player.rate > 0
+                    }
                     return
                 }
                 let seconds = time.seconds
-                if seconds.isFinite {
+                if seconds.isFinite, !self.transport.freezesPlayerClock {
                     self.currentTime = max(0, seconds)
                 }
                 let itemDuration = player.currentItem?.duration.seconds ?? 0
                 if itemDuration.isFinite, itemDuration > 0 {
                     self.duration = itemDuration
                 }
+                self.bufferedTime = self.currentBufferedEnd
+                self.transport.playerTimeDidAdvance(
+                    self.currentTime,
+                    duration: self.duration,
+                    bufferedTime: self.bufferedTime
+                )
                 self.updateLiveEdge(currentTime: self.currentTime)
-                self.isPlaying = player.rate > 0
+                if !self.isTransportBusy {
+                    self.isPlaying = player.rate > 0
+                }
             }
         }
     }
@@ -601,6 +643,7 @@ final class PlaybackController: ObservableObject {
         clearPreparedPlayers()
         detachActivePlayerObservers()
         player.pause()
+        resetTransport(forItemDuration: 0)
         player.replaceCurrentItem(with: nil)
         loadedItemID = "live_" + room.id
         loadedFeedItem = nil
@@ -615,6 +658,9 @@ final class PlaybackController: ObservableObject {
         isBuffering = false
         hasReadyMedia = false
         playbackError = nil
+        currentTime = 0
+        duration = 0
+        bufferedTime = 0
         loadStartedAt = nil
         let urls = room.orderedHLSURLs
         guard let url = urls.first else {
@@ -662,6 +708,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func startLiveSource(_ url: URL, autoplay: Bool) {
+        resetTransport(forItemDuration: 0)
         let headers = DouyinLivePlaybackHeaders.values(
             webRID: loadedLiveRoom?.webRID ?? ""
         )
@@ -678,6 +725,7 @@ final class PlaybackController: ObservableObject {
         observeStatus(of: livePlayer)
         duration = 0
         currentTime = 0
+        bufferedTime = 0
         if autoplay {
             player.play()
             isPlaying = true
@@ -724,11 +772,13 @@ final class PlaybackController: ObservableObject {
     private func startVideoSource(_ url: URL, autoplay: Bool) {
         videoStartupTask?.cancel()
         videoStartupTask = nil
+        resetTransport(forItemDuration: duration)
         loadedPlaybackURL = url
         playbackError = nil
         hasReadyMedia = false
         isBuffering = true
         currentTime = 0
+        bufferedTime = 0
         let nextPlayer = makeVideoPlayer(
             source: PlaybackSource(
                 itemID: loadedItemID ?? "",
@@ -790,26 +840,49 @@ final class PlaybackController: ObservableObject {
             isPlaying.toggle()
             return
         }
-        if player.rate > 0 {
+        let shouldPlay = !isPlaying
+        if isTransportBusy {
+            isPlaying = shouldPlay
+            seekResumePlayback = shouldPlay
+            seekResumeRate = playbackRate
+            return
+        }
+        if !shouldPlay {
             player.pause()
             isPlaying = false
         } else {
-            if currentTime >= duration - 0.25, duration > 0 {
-                seek(to: 0)
+            if displayTime >= effectiveDuration - 0.25,
+               effectiveDuration > 0 {
+                requestSeek(
+                    to: 0,
+                    kind: .committed,
+                    input: .programmatic,
+                    resumePlayback: true
+                )
+                return
             }
-            player.play()
+            player.playImmediately(atRate: playbackRate)
             isPlaying = true
         }
     }
 
     func pause() {
+        if isTransportBusy {
+            seekResumePlayback = false
+        }
         player.pause()
         isPlaying = false
     }
 
     func resume() {
         guard loadedItemID != nil, player.currentItem != nil else { return }
-        player.play()
+        if isTransportBusy {
+            seekResumePlayback = true
+            seekResumeRate = playbackRate
+            isPlaying = true
+            return
+        }
+        player.playImmediately(atRate: playbackRate)
         isPlaying = true
     }
 
@@ -824,9 +897,12 @@ final class PlaybackController: ObservableObject {
             isPlaying = true
             return
         }
-        seek(to: 0)
-        player.play()
-        isPlaying = true
+        requestSeek(
+            to: 0,
+            kind: .committed,
+            input: .programmatic,
+            resumePlayback: true
+        )
     }
 
     func retryCurrent() {
@@ -893,6 +969,7 @@ final class PlaybackController: ObservableObject {
                     if item.preferredForwardBufferDuration != 12 {
                         item.preferredForwardBufferDuration = 12
                     }
+                    self.updateBufferedTime()
                     #if DEBUG
                     if let startedAt = self.loadStartedAt {
                         let milliseconds = (
@@ -929,20 +1006,22 @@ final class PlaybackController: ObservableObject {
     }
 
     func seek(by seconds: Double) {
-        let target = min(max(0, currentTime + seconds), duration > 0 ? duration : .greatestFiniteMagnitude)
-        guard player.currentItem != nil else {
-            currentTime = target
-            return
-        }
-        seek(to: target)
+        requestSeek(
+            to: displayTime + seconds,
+            kind: .committed,
+            input: .programmatic
+        )
     }
 
     func seek(to seconds: Double) {
-        currentTime = max(0, seconds)
-        player.seek(
-            to: CMTime(seconds: currentTime, preferredTimescale: 600),
-            toleranceBefore: .zero,
-            toleranceAfter: .zero
+        if loadedLiveRoom != nil {
+            performImmediateLiveSeek(to: seconds)
+            return
+        }
+        requestSeek(
+            to: seconds,
+            kind: .committed,
+            input: .programmatic
         )
     }
 
@@ -950,11 +1029,18 @@ final class PlaybackController: ObservableObject {
         guard loadedLiveRoom != nil, let item = player.currentItem else { return }
         let edge = Self.latestSeekableEnd(for: item)
         guard edge.isFinite, edge > 0 else { return }
-        seek(to: edge)
+        performImmediateLiveSeek(to: edge)
         isBehindLive = false
     }
 
     func setRate(_ rate: Float) {
+        playbackRate = rate
+        if isTransportBusy {
+            seekResumeRate = rate
+            isPlaying = rate > 0
+            seekResumePlayback = rate > 0
+            return
+        }
         if player.currentItem == nil {
             isPlaying = rate > 0
             return
@@ -967,58 +1053,271 @@ final class PlaybackController: ObservableObject {
         isPlaying = rate > 0
     }
 
-    func beginSeekHold(forward: Bool, speed: Float, restoreRate: Float) {
-        if holdRestoreRate == nil {
-            holdRestoreRate = restoreRate
-            holdWasPlaying = isPlaying
-        }
-        reverseHoldTask?.cancel()
-        reverseHoldTask = nil
+    func showTransport() {
+        transport.show(
+            at: displayTime,
+            duration: effectiveDuration
+        )
+    }
 
+    func hideTransport() {
+        cancelInteractiveScrub()
+        transport.hide()
+    }
+
+    func beginInteractiveScrub() {
+        guard !transport.isInteractiveScrubActive else { return }
+        captureResumeStateIfNeeded()
+        player.pause()
+        transport.beginInteractiveScrub(at: displayTime)
+    }
+
+    func updateInteractiveScrub(to targetTime: TimeInterval) {
+        transport.updateInteractiveScrub(to: targetTime)
+    }
+
+    func previewSeek(to targetTime: TimeInterval) {
+        guard transport.isInteractiveScrubActive else { return }
+        transport.updateInteractiveScrub(to: targetTime)
+        requestSeek(
+            to: targetTime,
+            kind: .preview,
+            input: .touchPan
+        )
+    }
+
+    func commitInteractiveScrub(to targetTime: TimeInterval) {
+        transport.updateInteractiveScrub(to: targetTime)
+        transport.endInteractiveScrub()
+        requestSeek(
+            to: targetTime,
+            kind: .committed,
+            input: .touchPan
+        )
+    }
+
+    func cancelInteractiveScrub() {
+        guard transport.isInteractiveScrubActive else { return }
+        transport.endInteractiveScrub()
+        seekQueue.cancelPendingPreviews()
+        if !seekQueue.isBusy {
+            finishSeekInteraction()
+        }
+    }
+
+    private func requestSeek(
+        to requestedTime: TimeInterval,
+        kind: PlaybackSeekKind,
+        input: PlaybackSeekInput,
+        resumePlayback: Bool? = nil
+    ) {
+        let target = clampedTime(requestedTime)
+        transport.updateSeekTarget(to: target)
+
+        guard
+            loadedLiveRoom == nil,
+            player.currentItem != nil
+        else {
+            currentTime = target
+            return
+        }
+
+        settleTask?.cancel()
+        settleTask = nil
+        if !isTransportBusy {
+            captureResumeStateIfNeeded()
+        }
+        if let resumePlayback {
+            seekResumePlayback = resumePlayback
+            seekResumeRate = playbackRate
+        }
+        player.pause()
+
+        let request = PlaybackSeekRequest(
+            targetTime: target,
+            tolerance: PlaybackSeekPolicy.tolerance(for: kind),
+            kind: kind,
+            input: input
+        )
+        if let started = seekQueue.submit(request) {
+            startActiveSeek(started)
+        }
+    }
+
+    private func startActiveSeek(_ request: PlaybackSeekRequest) {
         guard let item = player.currentItem else {
-            isPlaying = holdWasPlaying
+            finishFinishedSeek(
+                request,
+                actualTime: request.targetTime,
+                generation: seekGeneration,
+                expectedItem: nil
+            )
             return
         }
-        if forward {
-            if holdWasPlaying {
-                player.playImmediately(atRate: speed)
-                isPlaying = true
-            }
-            return
-        }
-        if item.canPlayFastReverse, holdWasPlaying {
-            player.rate = -speed
-            isPlaying = true
-            return
-        }
-
-        let step = Double(speed) * 0.25
-        reverseHoldTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled, let self else { return }
-                self.seek(by: -step)
+        let expectedPlayer = player
+        let generation = seekGeneration
+        let tolerance = CMTime(
+            seconds: request.tolerance,
+            preferredTimescale: 600
+        )
+        transport.beginSeek(to: request.targetTime)
+        expectedPlayer.seek(
+            to: CMTime(
+                seconds: request.targetTime,
+                preferredTimescale: 600
+            ),
+            toleranceBefore: tolerance,
+            toleranceAfter: tolerance
+        ) { [weak self, weak expectedPlayer, weak item] _ in
+            Task { @MainActor [weak self, weak expectedPlayer, weak item] in
+                guard
+                    let self,
+                    let expectedPlayer,
+                    generation == self.seekGeneration,
+                    self.player === expectedPlayer,
+                    expectedPlayer.currentItem === item
+                else {
+                    return
+                }
+                let actual = expectedPlayer.currentTime().seconds
+                self.finishFinishedSeek(
+                    request,
+                    actualTime: actual.isFinite
+                        ? actual
+                        : request.targetTime,
+                    generation: generation,
+                    expectedItem: item
+                )
             }
         }
     }
 
-    func updateSeekHold(forward: Bool, speed: Float, restoreRate: Float) {
-        beginSeekHold(forward: forward, speed: speed, restoreRate: restoreRate)
+    private func finishFinishedSeek(
+        _ request: PlaybackSeekRequest,
+        actualTime: TimeInterval,
+        generation: Int,
+        expectedItem: AVPlayerItem?
+    ) {
+        guard generation == seekGeneration else { return }
+        if let expectedItem, player.currentItem !== expectedItem {
+            return
+        }
+        guard seekQueue.activeRequest == request else {
+            return
+        }
+
+        let next = seekQueue.finishActive()
+        let landed = clampedTime(actualTime)
+        currentTime = landed
+        transport.playerSeekCompleted(
+            at: landed,
+            nextTargetTime: next?.targetTime
+        )
+        updateBufferedTime()
+
+        if let next {
+            startActiveSeek(next)
+            return
+        }
+        guard !transport.isInteractiveScrubActive else { return }
+        scheduleSeekSettlement(generation: generation)
     }
 
-    func endSeekHold() {
-        reverseHoldTask?.cancel()
-        reverseHoldTask = nil
-        guard let restoreRate = holdRestoreRate else { return }
-        if holdWasPlaying, player.currentItem != nil {
-            player.playImmediately(atRate: restoreRate)
+    private func scheduleSeekSettlement(generation: Int) {
+        settleTask?.cancel()
+        settleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(90))
+            guard
+                !Task.isCancelled,
+                let self,
+                generation == self.seekGeneration,
+                !self.seekQueue.isBusy,
+                !self.transport.isInteractiveScrubActive
+            else {
+                return
+            }
+            self.transport.finishSettling()
+            self.finishSeekInteraction()
+        }
+    }
+
+    private func finishSeekInteraction() {
+        transport.finishSettling()
+        if seekResumePlayback, player.currentItem != nil {
+            player.playImmediately(atRate: seekResumeRate)
             isPlaying = true
         } else if player.currentItem != nil {
             player.pause()
             isPlaying = false
         }
-        holdRestoreRate = nil
-        holdWasPlaying = false
+        seekResumePlayback = false
+    }
+
+    private func captureResumeStateIfNeeded() {
+        guard !isTransportBusy else { return }
+        seekResumePlayback = isPlaying
+        seekResumeRate = playbackRate
+    }
+
+    private func performImmediateLiveSeek(to seconds: Double) {
+        let target = clampedTime(seconds)
+        currentTime = target
+        player.seek(
+            to: CMTime(seconds: target, preferredTimescale: 600),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        )
+    }
+
+    private func resetTransport(forItemDuration itemDuration: Double) {
+        seekGeneration &+= 1
+        settleTask?.cancel()
+        settleTask = nil
+        seekQueue.cancelAll()
+        seekResumePlayback = false
+        seekResumeRate = playbackRate
+        transport.reset()
+        transport.playerTimeDidAdvance(
+            0,
+            duration: itemDuration,
+            bufferedTime: 0
+        )
+    }
+
+    private var effectiveDuration: Double {
+        if duration.isFinite, duration > 0 {
+            return duration
+        }
+        return max(0, loadedFeedItem?.duration ?? 0)
+    }
+
+    private func clampedTime(_ time: TimeInterval) -> TimeInterval {
+        guard time.isFinite else { return 0 }
+        let value = max(0, time)
+        return effectiveDuration > 0
+            ? min(value, effectiveDuration)
+            : value
+    }
+
+    private var currentBufferedEnd: Double {
+        guard let item = player.currentItem else { return 0 }
+        return item.loadedTimeRanges
+            .map(\.timeRangeValue)
+            .map(CMTimeRangeGetEnd)
+            .compactMap { time in
+                let seconds = time.seconds
+                return seconds.isFinite ? seconds : nil
+            }
+            .max() ?? 0
+    }
+
+    private func updateBufferedTime() {
+        bufferedTime = currentBufferedEnd
+        transport.playerTimeDidAdvance(
+            currentTime,
+            duration: effectiveDuration,
+            bufferedTime: bufferedTime
+        )
     }
 
     func setMuted(_ muted: Bool) {

@@ -156,17 +156,17 @@ The double-press refresh path clears the transient playback badge before startin
 
 `playing-video.md > Best practices` asks a custom player to reference the system player so familiar transport expectations survive. tvOS XCTest also cannot synthesize a coordinate drag on the Siri Remote touch surface, which made the previous playback-control migration easy to leave under-specified.
 
-**Applied:** progress starts hidden and is rendered only after Select on the video focus surface. That press immediately focuses the bottom progress track without changing playback. The status/time row remains a separate non-focus surface. The focused track grows from 8 to 10 pt, gains a 14 pt circular thumb, and uses a 2 pt white capsule outline with 12 pt horizontal and vertical track inset plus a restrained halo. The elapsed fill and thumb use adaptive `Color.blue`, while the unfocused track remains translucent white at 24% opacity and the focused track at 32% opacity.
+**Applied:** progress starts hidden and is rendered only after Select on the video focus surface. That press immediately focuses the bottom progress track without changing playback. The status/time row remains a separate non-focus surface. The resting track is 4 pt and grows to 8 pt when focused; background, buffered, and elapsed segments are layered in neutral white, with a 14 pt white thumb. A 1.5 pt white capsule, 12 pt horizontal inset, and restrained halo provide focus feedback without a large focus card. System blue is no longer used by the custom transport.
 
-The focused progress track is the bottom item in the control column: Up hides progress and enters More directly without a video-focus detour, and More-Down returns to progress only when progress is visible. With progress hidden, More-Down pins at the rail boundary. This preserves the canonical top-to-bottom action order while keeping the persistent rail independently focusable.
+The focused progress track is an explicit vertical-input island: Up and Down are consumed and focus stays on the timeline. The action rail is entered from video-focus Right, and its own Up/Down navigation remains independently deterministic.
 
 `focus-and-selection.md > Best practices` notes that tvOS users rely on directional focus to reach every onscreen element and that focus movement should be predictable. Simulator verification found that native geometric movement could skip the timeline or the visually adjacent Author avatar. The action rail now passes each button's own identity into the shared `FocusRouter`, so every press resolves exactly one canonical neighbor: More → Comments → Collect → Like → Author upward, the reverse downward, right pinned at the rail boundary, and left returning to video. The Author button's existing 1.12× trailing-anchored avatar treatment remains its visible focus feedback.
 
-QvPlayer's web transport uses `#007AFF` for the fill and 14 pt thumb; DouTV keeps that visual hierarchy but uses the dynamic system color so Increase Contrast remains supported. `color.md > Best practices` recommends system-defined colors over hard-coded values, and `accessibility.md > Vision` requires information beyond color alone. The white focus capsule, inset halo, and separate status row preserve that distinction. This transport-blue exception is intentionally limited to playback progress and does not recolor unrelated utility controls.
+`color.md > Best practices` recommends consistent semantic colors and alternatives to color-only meaning, while `accessibility.md > Vision` requires information beyond color alone. The transport therefore uses one neutral white family and distinguishes background, buffered, elapsed, and focused states through opacity, thickness, thumb geometry, outline, halo, and the separate status/time row. Removing the former blue also avoids colliding with other semantic blue states.
 
-Focused progress accepts horizontal Siri Remote touch-surface panning through a horizontal-only `UIPanGestureRecognizer` in the window input bridge. The interaction follows [`QvPlayer`](https://github.com/qvcloud/QvPlayer): the effective track width maps to the duration, and the drag only updates a local time preview. The pending directional tap seek is cancelled when a pan begins, no continuous player seeks occur, and release commits the final preview time as one absolute seek. Directional left/right and hold-to-seek remain alternate paths only while progress owns focus; the video surface no longer installs horizontal Seek input.
+Focused progress accepts horizontal Siri Remote touch-surface panning through a horizontal-only `UIPanGestureRecognizer` in the window input bridge. The drag uses a nonlinear, duration-aware mapping with a maximum 90-second span rather than a fixed 50% multiplier. The visual target changes first; PlaybackController permits low-frequency preview seeks but keeps at most one AVPlayer seek in flight. Release discards an unexecuted preview and commits the latest absolute target with a bounded tolerance. Directional Left/Right respond immediately with duration-tiered steps, while a hold produces a continuous accelerated scrub instead of changing playback rate.
 
-`AVPlayerViewController` was evaluated as a replacement. Its native transport bar does provide remote scrubbing and pause, but embedding it does not expose the system transport controls in the app focus tree; presenting a second controller cannot reuse the already-attached `AVPlayer` without losing video output. QvPlayer likewise keeps `showsPlaybackControls = false` and implements its own transport. Retaining the custom transport with QvPlayer's preview-then-commit drag state machine therefore preserves both the visual reference and the Shorts interaction model.
+`AVPlayerViewController` remains a Debug-only visual and remote baseline. Its native transport bar does provide remote scrubbing and pause, but embedding it does not expose the system transport controls in the app focus tree; presenting a second controller cannot reuse the already-attached `AVPlayer` without losing video output. Production therefore retains the custom transport while matching the system player's neutral hierarchy and adding explicit preview, settling, latest-target, and stale-callback handling.
 
 ### Medium: page spacing and alignment were uneven
 
@@ -206,7 +206,7 @@ The reference app keeps application settings, the current-video action menu, mes
 
 **Applied:** Settings and About are standalone full-screen pages. Current-video controls, refresh, watch later, and not-interested now open from the right action rail’s More entry in a 560 pt trailing panel; sharing is intentionally omitted. Messages is a top-level destination. My follows the reference structure with left-aligned “获赞、关注、粉丝、作品,” six content-library tabs, and a responsive six-column grid. Search uses the reference text-tab hierarchy (“综合、视频、用户、直播”), two-column user rows, and portrait live cards. Messages and relationship lists use two TV columns. Comments remain single-column for reading.
 
-The progress track is 8 pt high and 10 pt focused, with 16 pt separation from status/time labels. When hidden, all of those elements leave layout and the persistent metadata falls to the 60 pt bottom-safe position; when visible, the metadata rises to preserve at least 28 pt above the transport module. The focus capsule keeps 12 pt around the track ends and remains visually separate from the status row. Module gaps remain at least 16 pt between controls and 28 pt between independent modules.
+The progress track is 4 pt high and 8 pt focused. Background, buffered, elapsed, thumb, outline, and halo share a neutral white visual family. When hidden, all of those elements leave layout and the persistent metadata falls to the 60 pt bottom-safe position. When visible, the title/music and status/time rows use balanced compact clearance around the timeline, and the status row lands on the 60 pt safe edge. The focus capsule keeps 12 pt around the track ends and remains visually separate from the status row. Module gaps remain at least 16 pt between controls and 28 pt between independent modules.
 
 ### High: video handoff could crop or deform the active frame
 
@@ -214,7 +214,7 @@ The progress track is 8 pt high and 10 pt focused, with 16 pt separation from st
 
 **Applied:** v0.2.44 makes every active short and author-work video use `resizeAspect`. The ambient derived field, not the video, fills unused screen edges. Only the author-detail browsing backdrop uses aspect-fill, after the active playback chrome and controls are hidden. `PlayerLayerView` applies player/gravity updates inside a disabled Core Animation transaction, and current-item animation is scoped to chrome instead of the player layer. This keeps the visible frame complete and stable while adjacent players are exchanged.
 
-The hidden metadata state now relies on the tvOS vertical safe area rather than adding another safe-area-sized inset. The earlier 60 pt bottom padding plus 26 pt internal bottom padding produced an approximately 146 pt gap below the music line. v0.2.45 removes both bottom paddings and uses top padding only, so the final music line meets the system safe-area edge. A reversible 136 pt offset moves the metadata up for the visible progress state, placing the music line roughly 32–40 pt above the progress track; hiding progress returns the same container to the lower position. The timer also restarts if a real HLS buffering transition temporarily publishes a non-playing state, so progress cannot become stranded onscreen.
+The hidden metadata state now relies on the tvOS vertical safe area rather than adding another safe-area-sized inset. The earlier 60 pt bottom padding plus 26 pt internal bottom padding produced an approximately 146 pt gap below the music line. v0.2.45 removes both bottom paddings and uses top padding only, so the final music line meets the system safe-area edge. A reversible 93 pt offset moves the metadata up for the visible progress state, placing the music line about 24 pt above the progress track. The track uses the same visual gap to the status/time row, whose bottom edge lands directly on the 60 pt safe line, so the three transport elements form one balanced module without extra decorative clearance. The timer restarts if a real HLS buffering transition temporarily publishes a non-playing state, so progress cannot become stranded onscreen.
 
 ### High: repeated recommendations and incomplete following behavior
 
@@ -254,7 +254,7 @@ The secondary player's information architecture now follows DouDuo's list-player
 
 - **Signature:** the edge-to-edge video field is framed by persistent editorial metadata and a quiet action rail, with a passive leading navigation affordance on the main player and no navigation bar or feed-position ornament. The tvOS icon uses a centered colored Douyin-note mark with a larger white `tv` wordmark on black, keeping the mark compact and recognizable at Home Screen distance.
 - **Icon layers:** the current icon uses two valid tvOS layers, an opaque rectangular background and a transparent foreground mark. The legacy empty middle layer and all generator-created drop shadows were removed so depth, edge shadows, and parallax are produced only by tvOS.
-- **Color:** LIVE red remains exclusive to live status. The pink accent is reserved for likes and selected emphasis. Adaptive system blue is limited to short-video playback progress and its focused thumb; neighboring controls remain monochrome.
+- **Color:** LIVE red remains exclusive to live status. The pink accent is reserved for likes and selected emphasis. Short-video transport uses neutral white over a dark playback scrim; no blue fill or thumb is used.
 - **Restraint:** persistent information is kept to author/title/music, action counts, and the main player's compact Menu affordance. The navigation borrows the TV app's dark glass and white-capsule focus language without copying its brand rows or editorial artwork. Comments and live chat use floating side panels with the same screen clearance; author detail and secondary destinations use floating pages.
 - **Trade-off:** the canonical spec requires controls to auto-hide after five seconds. Because timed disappearance can disadvantage slower interaction, the video remains a large stable focus target. A shorts Play/Pause press toggles playback and a second press within 0.38 seconds refreshes the feed; the live player keeps play/pause.
 
@@ -270,3 +270,69 @@ The secondary player's information architecture now follows DouDuo's list-player
 ## Platform notes
 
 tvOS-specific focus, Menu, page-up/down, and directional remote mappings are verified by `XCUIRemote` tests. tvOS XCTest does not expose coordinate dragging for the Siri Remote touch surface, so touch-pan mapping has a Core unit test and the end-to-end gesture still requires a physical remote check. Reduce Transparency was verified by changing the tvOS 27.2 simulator system preference and rebooting; the runtime reports Increase Contrast as unsupported, so that system state remains a physical-device/new-runtime check while the code continues to use adaptive system colors and non-color focus feedback. The `apple-design` skill's reference library omits those platform sections, so future reviews must combine its accessibility, typography, color, input, live-video, and Liquid Glass guidance with [`tvos-design-spec.md`](tvos-design-spec.md).
+
+### v0.2.50 transport refinement
+
+The final custom transport uses a restrained neutral-white hierarchy rather
+than transport blue, keeps the title/music and status rows balanced around the
+timeline, and places the elapsed/duration row directly on the 60 pt safe edge.
+The timeline owns Up/Down while focused, directional taps respond without
+debounce, holds accelerate the scrub target, and the preview/seek/settling state
+machine prevents player callbacks or stale completions from pulling the thumb
+backward. A Debug-only AVKit screen preserves the system-player benchmark;
+production playback remains `AVPlayer + AVPlayerLayer`. Physical Siri Remote
+touch-surface drag is intentionally left for user acceptance because simulator
+XCUITest cannot synthesize it.
+
+### v0.2.50 comment emoji, danmaku readability, and trailing-panel motion
+
+**Summary: Good.** The new work resolves the previous readability and
+navigation trade-offs without adding another visual system. Comment emoji use
+official artwork inline with the existing type hierarchy, danmaku remain a
+non-focusable editorial overlay rather than a glass surface, and author/comments/
+More/live-chat panels all share one trailing entrance and direct dismissal.
+
+`typography.md › Ensuring legibility` calls for sizes and weights that remain
+readable at viewing distance. Danmaku now use 26 pt semibold text on 48 pt lanes,
+with light/standard/high density capped at 2/4/5 lanes inside the hard upper-third
+region. The larger type and lane geometry are calculated from one set of tokens,
+so estimated width, speed, safe spacing, spawn rate, and lane count change
+together rather than only enlarging the glyphs.
+
+`accessibility.md › Vision` asks for legibility over arbitrary media and more
+than one way to perceive state. Danmaku keep a high-opacity white face with a
+restrained dark shadow and no block background; they remain hidden from the
+accessibility tree, non-hit-testable, and outside the focus chain. The complete
+interactive representation remains in the comments/danmaku panel.
+
+Comment text now parses exact official `display_name` tokens into official
+session-cached images with a maximum side of 28 pt and proportional scaling.
+Unknown, unclosed, overlength, whitespace, punctuation, and system Unicode Emoji
+remain unchanged when an image is unavailable. `voiceover.md › Descriptions`
+requires useful alternative text and decorative images to be excluded; each
+rich comment exposes the complete semantic text and recognized tokens speak as
+“微笑表情”/“笑哭表情”, never as a URL or file name. Backspace treats a recognized
+token as one editable unit while unknown brackets remain ordinary characters.
+
+`motion.md › Best practices` recommends purposeful, brief, cancellable motion.
+All trailing panels enter by horizontal translation only over 0.24 seconds;
+there is no page scale, fade, or video resizing. A valid video-focus Left swipe
+tracks its horizontal displacement before settling, while vertical-dominant
+motion remains reserved for video paging. Reduce Motion shows final positions
+immediately. Menu and internal close actions remove the panel directly, revoke
+the input gate, and restore the underlying video, action rail, or source panel
+focus without waiting for an exit animation.
+
+`focus-and-selection.md › Best practices` requires predictable focus and custom
+movement only where the system path is ambiguous. The home and author playback
+players now both map video Left to the current author page and Right to the
+last-used rail item. Progress Left/Right remains Seek-only, rail Left still
+returns to video, and covered content exits directional and accessibility focus
+for the lifetime of a panel.
+
+The final visual review found no critical or high design issue. The comment
+composer fixture intentionally showed bracketed token labels because its catalog
+URLs are nil; production image loading and fallback behavior are separately
+covered by parser, scaling, and catalog tests. Physical Siri Remote follow-finger
+feel remains the only unautomated interaction check because XCUITest exposes no
+touch-surface coordinate drag.

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TVCommentsPanel: View {
     @ObservedObject var model: FeedViewModel
+    @ObservedObject private var emojiStore = TVCommentEmojiStore.shared
     let onClose: () -> Void
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: CommentFocus?
@@ -64,6 +65,7 @@ struct TVCommentsPanel: View {
         .onExitCommand(perform: handleExit)
         .defaultFocus($focused, .compose)
         .task {
+            Task { await loadCommentEmojiCatalog() }
             await model.loadComments()
             try? await Task.sleep(for: .milliseconds(160))
             if focused == nil {
@@ -79,6 +81,9 @@ struct TVCommentsPanel: View {
             if tab == .danmaku {
                 Task { await model.loadDanmaku() }
             }
+        }
+        .onChange(of: model.commentEmojis) { _, emojis in
+            Task { await emojiStore.load(catalog: emojis) }
         }
         .onChange(of: model.commentLoadError) { _, error in
             guard error != nil, selectedTab == .comments else { return }
@@ -364,7 +369,7 @@ struct TVCommentsPanel: View {
                                     }
                                 }
                                 .accessibilityLabel(
-                                    "\(reply.name)的回复：\(reply.text)。选择以回复"
+                                    "\(reply.name)的回复：\(emojiStore.spokenText(reply.text))。选择以回复"
                                 )
                                 .accessibilityIdentifier("doutv.comment.reply")
 
@@ -618,12 +623,12 @@ struct TVCommentsPanel: View {
             .buttonStyle(CommentRowButtonStyle())
             .focused($focused, equals: .comment(comment.id))
             .accessibilityLabel(
-                "\(comment.name)的评论：\(comment.text)。选择以回复"
+                "\(comment.name)的评论：\(emojiStore.spokenText(comment.text))。选择以回复"
             )
             .accessibilityIdentifier("doutv.comment")
 
             if let translated = model.translatedComment(comment.id) {
-                Text(translated)
+                TVEmojiText(text: translated)
                     .font(.system(size: TVDesign.bodySize, weight: .medium))
                     .foregroundStyle(.white.opacity(0.9))
                     .padding(.horizontal, TVDesign.panelContentInset)
@@ -783,7 +788,7 @@ struct TVCommentsPanel: View {
                     .font(.system(size: TVDesign.secondarySize, weight: .medium))
                     .foregroundStyle(TVDesign.secondaryText)
                 }
-                Text(comment.text)
+                TVEmojiText(text: comment.text)
                     .font(.system(size: TVDesign.bodySize, weight: .regular))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.leading)
@@ -918,16 +923,23 @@ struct TVCommentsPanel: View {
         }
         return url
     }
+
+    private func loadCommentEmojiCatalog() async {
+        await model.loadCommentEmojis()
+        await emojiStore.load(catalog: model.commentEmojis)
+    }
 }
 
 private struct TVDanmakuComposer: View {
     @ObservedObject var model: FeedViewModel
+    @ObservedObject private var emojiStore = TVCommentEmojiStore.shared
     @Binding var isPresented: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @FocusState private var focused: Field?
 
     private enum Field: Hashable {
+        case emoji(String)
         case send
     }
 
@@ -948,7 +960,23 @@ private struct TVDanmakuComposer: View {
                     accessibilityIdentifier: "doutv.danmaku.input",
                     height: TVDesign.inputHeight,
                     multiline: false,
+                    emojiImages: emojiStore.images,
+                    emojiTokens: emojiStore.knownDisplayNames,
                     onSubmit: submit
+                )
+
+                TVCommentEmojiStrip(
+                    emojis: model.commentEmojis,
+                    isLoading: model.commentEmojisLoading,
+                    isDisabled: false,
+                    focusedEmoji: focusedEmojiName,
+                    onInsert: { emoji in
+                        draft += emoji.displayName
+                        focused = .emoji(emoji.displayName)
+                    },
+                    onFocus: { displayName in
+                        focused = .emoji(displayName)
+                    }
                 )
 
                 if let error = model.danmakuError, !error.isEmpty {
@@ -990,6 +1018,13 @@ private struct TVDanmakuComposer: View {
         .onExitCommand {
             dismiss()
         }
+        .task {
+            await model.loadCommentEmojis()
+            await emojiStore.load(catalog: model.commentEmojis)
+        }
+        .onChange(of: model.commentEmojis) { _, emojis in
+            Task { await emojiStore.load(catalog: emojis) }
+        }
     }
 
     private func submit() {
@@ -1001,6 +1036,13 @@ private struct TVDanmakuComposer: View {
                 dismiss()
             }
         }
+    }
+
+    private var focusedEmojiName: String? {
+        if case .emoji(let displayName) = focused {
+            return displayName
+        }
+        return nil
     }
 }
 

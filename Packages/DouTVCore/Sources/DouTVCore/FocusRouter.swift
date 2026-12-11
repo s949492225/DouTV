@@ -84,10 +84,11 @@ public struct FocusRouter: Sendable {
         case (.playback, .right):
             return .author
 
-        case (.progress, .up):
-            return .more
-        case (.progress, .down):
-            return nil
+        // Vertical presses are consumed while the progress track owns focus.
+        // This deliberate focus-trap exception keeps feed paging and the
+        // action rail out of the gesture's path.
+        case (.progress, .up), (.progress, .down):
+            return .progress
         case (.progress, .left), (.progress, .right):
             return .progress
 
@@ -124,7 +125,7 @@ public struct FocusRouter: Sendable {
         case (.more, .left):
             return .playback
         case (.more, .down):
-            return progressVisible ? .progress : nil
+            return nil
 
         default:
             return nil
@@ -135,17 +136,16 @@ public struct FocusRouter: Sendable {
 public enum ShortsFeedCommand: Equatable, Sendable {
     case previousShort
     case nextShort
+    case openAuthor
     case focusTrailing
 }
 
 public enum ShortsRemoteRouter {
-    public static let seekInterval: Double = 15
-
     public static func command(for direction: TVMoveDirection) -> ShortsFeedCommand? {
         switch direction {
         case .up: return .previousShort
         case .down: return .nextShort
-        case .left: return nil
+        case .left: return .openAuthor
         case .right: return .focusTrailing
         }
     }
@@ -157,19 +157,24 @@ public enum ShortsPlaybackScope: Equatable, Sendable {
 }
 
 public enum ShortsVideoFocusRouter {
+    public enum Destination: Equatable, Sendable {
+        case openAuthor
+        case focus(TVFocusTarget)
+    }
+
     public static func destination(
         for direction: TVMoveDirection,
         scope: ShortsPlaybackScope,
         lastActionRailTarget: TVFocusTarget?
-    ) -> TVFocusTarget? {
+    ) -> Destination? {
         let actionTarget = actionRailTarget(lastActionRailTarget)
         switch direction {
         case .up, .down:
             return nil
         case .left:
-            return scope == .standard ? nil : actionTarget
+            return .openAuthor
         case .right:
-            return actionTarget
+            return .focus(actionTarget)
         }
     }
 

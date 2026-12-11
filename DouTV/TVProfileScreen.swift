@@ -160,7 +160,21 @@ struct TVProfileScreen: View {
 
     @ViewBuilder
     private var relationOverlayLayer: some View {
-        if let target = relationTarget {
+        if let authorItem = relationAuthorItem {
+            floatingPage(
+                width: TVDesign.authorPageWidth,
+                height: TVDesign.authorPageHeight
+            ) {
+                TVAuthorPanel(
+                    model: model,
+                    item: authorItem,
+                    onClose: closeRelationAuthor
+                )
+            }
+            .tvTrailingPanelEntrance()
+            .transition(.identity)
+            .zIndex(21)
+        } else if let target = relationTarget {
             floatingPage(
                 width: TVDesign.relationsPageWidth,
                 height: TVDesign.relationsPageHeight
@@ -175,24 +189,9 @@ struct TVProfileScreen: View {
                     onOpenUser: openRelationUser
                 )
             }
-            .transition(.opacity.combined(with: .scale(scale: 0.97)))
-            .opacity(relationAuthorItem == nil ? 1 : 0)
+            .tvTrailingPanelEntrance()
+            .transition(.identity)
             .zIndex(20)
-        }
-
-        if let authorItem = relationAuthorItem {
-            floatingPage(
-                width: TVDesign.authorPageWidth,
-                height: TVDesign.authorPageHeight
-            ) {
-                TVAuthorPanel(
-                    model: model,
-                    item: authorItem,
-                    onClose: closeRelationAuthor
-                )
-            }
-            .transition(.opacity.combined(with: .scale(scale: 0.97)))
-            .zIndex(21)
         }
     }
 
@@ -705,7 +704,7 @@ struct TVProfileScreen: View {
         focused = nil
         relationTarget = nil
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(160))
+            await Task.yield()
             focused = .relation(target.kind)
         }
     }

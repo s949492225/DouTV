@@ -162,6 +162,141 @@ final class PlayerStateTests: XCTestCase {
         XCTAssertEqual(speed.value, 2)
     }
 
+    func testDirectionalTapStepScalesWithVideoDuration() {
+        XCTAssertEqual(
+            PlaybackSeekPolicy.tapStep(duration: 12),
+            1
+        )
+        XCTAssertEqual(
+            PlaybackSeekPolicy.tapStep(duration: 24),
+            2
+        )
+        XCTAssertEqual(
+            PlaybackSeekPolicy.tapStep(duration: 48),
+            3
+        )
+        XCTAssertEqual(
+            PlaybackSeekPolicy.tapStep(duration: 90),
+            5
+        )
+        XCTAssertEqual(
+            PlaybackSeekPolicy.tapStep(duration: 240),
+            10
+        )
+        XCTAssertEqual(
+            PlaybackSeekPolicy.tapStep(duration: 600),
+            15
+        )
+        XCTAssertEqual(
+            PlaybackSeekPolicy.tapStep(duration: 20, isFinite: false),
+            2
+        )
+    }
+
+    func testSeekQueueKeepsOneFlightAndLatestTarget() {
+        var queue = PlaybackSeekQueue()
+        let first = PlaybackSeekRequest(
+            targetTime: 10,
+            tolerance: 0.25,
+            kind: .committed,
+            input: .directionalTap
+        )
+        let older = PlaybackSeekRequest(
+            targetTime: 20,
+            tolerance: 0.25,
+            kind: .committed,
+            input: .directionalTap
+        )
+        let latest = PlaybackSeekRequest(
+            targetTime: 30,
+            tolerance: 0.25,
+            kind: .committed,
+            input: .directionalTap
+        )
+
+        XCTAssertEqual(queue.submit(first), first)
+        XCTAssertNil(queue.submit(older))
+        XCTAssertNil(queue.submit(latest))
+        XCTAssertEqual(queue.activeRequest?.targetTime, 10)
+        XCTAssertEqual(queue.pendingRequest?.targetTime, 30)
+        XCTAssertEqual(queue.finishActive()?.targetTime, 30)
+        XCTAssertEqual(queue.activeRequest?.targetTime, 30)
+        XCTAssertNil(queue.pendingRequest)
+    }
+
+    func testSeekQueueDropsLatePreviewBehindCommittedTarget() {
+        var queue = PlaybackSeekQueue()
+        let activePreview = PlaybackSeekRequest(
+            targetTime: 10,
+            tolerance: 0.75,
+            kind: .preview,
+            input: .touchPan
+        )
+        let final = PlaybackSeekRequest(
+            targetTime: 40,
+            tolerance: 0.25,
+            kind: .committed,
+            input: .touchPan
+        )
+        let latePreview = PlaybackSeekRequest(
+            targetTime: 35,
+            tolerance: 0.75,
+            kind: .preview,
+            input: .touchPan
+        )
+
+        XCTAssertNotNil(queue.submit(activePreview))
+        XCTAssertNil(queue.submit(final))
+        XCTAssertNil(queue.submit(latePreview))
+        XCTAssertEqual(queue.pendingRequest, final)
+        XCTAssertEqual(queue.finishActive(), final)
+    }
+
+    func testTransportFreezesPlayerClockUntilFinalSeekSettles() {
+        var transport = PlaybackTransportState()
+        transport.show(at: 12, duration: 60)
+        XCTAssertEqual(transport.phase, .focused)
+        XCTAssertEqual(transport.displayTime, 12)
+
+        transport.beginInteractiveScrub(at: 12)
+        transport.updateInteractiveScrub(to: 34)
+        transport.playerTimeDidAdvance(
+            13,
+            duration: 60,
+            bufferedTime: 45
+        )
+        XCTAssertEqual(transport.phase, .scrubbing)
+        XCTAssertEqual(transport.displayTime, 34)
+        XCTAssertEqual(transport.playerTime, 12)
+        XCTAssertEqual(transport.bufferedTime, 45)
+
+        transport.endInteractiveScrub()
+        transport.beginSeek(to: 34)
+        XCTAssertEqual(transport.phase, .seeking)
+
+        transport.playerSeekCompleted(
+            at: 33.8,
+            nextTargetTime: nil
+        )
+        XCTAssertEqual(transport.phase, .settling)
+        XCTAssertEqual(transport.displayTime, 33.8)
+
+        transport.finishSettling()
+        XCTAssertEqual(transport.phase, .focused)
+        XCTAssertEqual(transport.displayTime, 33.8)
+    }
+
+    func testTransportHideCancelsPreviewWithoutRevealingControls() {
+        var transport = PlaybackTransportState()
+        transport.show(at: 20, duration: 40)
+        transport.beginInteractiveScrub(at: 20)
+        transport.updateInteractiveScrub(to: 30)
+        transport.hide()
+
+        XCTAssertEqual(transport.phase, .hidden)
+        XCTAssertNil(transport.previewTime)
+    }
+
     func testPlaybackScrubberMapsTrackTranslationToSeekDelta() {
         XCTAssertEqual(
             PlaybackScrubber.seekDelta(
@@ -169,7 +304,8 @@ final class PlayerStateTests: XCTestCase {
                 trackWidth: 1_800,
                 duration: 120
             ),
-            20
+            90 * pow(1.0 / 6.0, 1.45),
+            accuracy: 0.000_001
         )
         XCTAssertEqual(
             PlaybackScrubber.seekDelta(
@@ -177,7 +313,8 @@ final class PlayerStateTests: XCTestCase {
                 trackWidth: 1_800,
                 duration: 120
             ),
-            -10
+            -90 * pow(1.0 / 12.0, 1.45),
+            accuracy: 0.000_001
         )
         XCTAssertEqual(
             PlaybackScrubber.seekDelta(
@@ -194,7 +331,8 @@ final class PlayerStateTests: XCTestCase {
                 trackWidth: 1_800,
                 duration: 120
             ),
-            50
+            30 + 90 * pow(1.0 / 6.0, 1.45),
+            accuracy: 0.000_001
         )
         XCTAssertEqual(
             PlaybackScrubber.seekTarget(
@@ -219,20 +357,19 @@ final class PlayerStateTests: XCTestCase {
                 startTime: 30,
                 horizontalTranslation: 300,
                 trackWidth: 1_800,
-                duration: 120,
-                sensitivity: PlaybackScrubber.tvOSDragSensitivity
+                duration: 120
             ),
-            40
+            30 + 90 * pow(1.0 / 6.0, 1.45),
+            accuracy: 0.000_001
         )
         XCTAssertEqual(
             PlaybackScrubber.seekTarget(
                 startTime: 20,
                 horizontalTranslation: 1_800,
                 trackWidth: 1_800,
-                duration: 120,
-                sensitivity: PlaybackScrubber.tvOSDragSensitivity
+                duration: 120
             ),
-            80
+            110
         )
         XCTAssertFalse(
             PlaybackScrubber.shouldCommit(

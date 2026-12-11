@@ -71,7 +71,7 @@ final class FocusAndFormattingTests: XCTestCase {
         let router = FocusRouter()
         XCTAssertEqual(
             router.move(from: .progress, direction: .up),
-            .more
+            .progress
         )
         XCTAssertEqual(
             router.move(from: .more, direction: .up),
@@ -89,8 +89,9 @@ final class FocusAndFormattingTests: XCTestCase {
             router.move(from: .like, direction: .up),
             .author
         )
-        XCTAssertNil(
-            router.move(from: .progress, direction: .down)
+        XCTAssertEqual(
+            router.move(from: .progress, direction: .down),
+            .progress
         )
         XCTAssertEqual(
             router.move(from: .author, direction: .down),
@@ -108,10 +109,7 @@ final class FocusAndFormattingTests: XCTestCase {
             router.move(from: .comments, direction: .down),
             .more
         )
-        XCTAssertEqual(
-            router.move(from: .more, direction: .down),
-            .progress
-        )
+        XCTAssertNil(router.move(from: .more, direction: .down))
         XCTAssertEqual(
             router.move(from: .like, direction: .left),
             .playback
@@ -134,10 +132,7 @@ final class FocusAndFormattingTests: XCTestCase {
             router.move(from: .more, direction: .up),
             .comments
         )
-        XCTAssertEqual(
-            router.move(from: .more, direction: .down),
-            .progress
-        )
+        XCTAssertNil(router.move(from: .more, direction: .down))
         XCTAssertNil(
             router.move(
                 from: .more,
@@ -151,7 +146,7 @@ final class FocusAndFormattingTests: XCTestCase {
     func testVideoDirectionsPageVerticallyAndMoveFocusHorizontally() {
         XCTAssertEqual(ShortsRemoteRouter.command(for: .up), .previousShort)
         XCTAssertEqual(ShortsRemoteRouter.command(for: .down), .nextShort)
-        XCTAssertNil(ShortsRemoteRouter.command(for: .left))
+        XCTAssertEqual(ShortsRemoteRouter.command(for: .left), .openAuthor)
         XCTAssertEqual(ShortsRemoteRouter.command(for: .right), .focusTrailing)
     }
 
@@ -165,12 +160,13 @@ final class FocusAndFormattingTests: XCTestCase {
     }
 
     func testVideoHorizontalFocusRestoresLastActionWithAuthorDefault() {
-        XCTAssertNil(
+        XCTAssertEqual(
             ShortsVideoFocusRouter.destination(
                 for: .left,
                 scope: .standard,
                 lastActionRailTarget: nil
-            )
+            ),
+            .openAuthor
         )
         XCTAssertEqual(
             ShortsVideoFocusRouter.destination(
@@ -178,7 +174,7 @@ final class FocusAndFormattingTests: XCTestCase {
                 scope: .standard,
                 lastActionRailTarget: nil
             ),
-            .author
+            .focus(.author)
         )
         XCTAssertEqual(
             ShortsVideoFocusRouter.destination(
@@ -186,7 +182,7 @@ final class FocusAndFormattingTests: XCTestCase {
                 scope: .standard,
                 lastActionRailTarget: .comments
             ),
-            .comments
+            .focus(.comments)
         )
         XCTAssertEqual(
             ShortsVideoFocusRouter.destination(
@@ -194,7 +190,7 @@ final class FocusAndFormattingTests: XCTestCase {
                 scope: .authorOnly,
                 lastActionRailTarget: .collect
             ),
-            .collect
+            .openAuthor
         )
         XCTAssertEqual(
             ShortsVideoFocusRouter.destination(
@@ -202,7 +198,7 @@ final class FocusAndFormattingTests: XCTestCase {
                 scope: .authorOnly,
                 lastActionRailTarget: .progress
             ),
-            .author
+            .focus(.author)
         )
         XCTAssertNil(
             ShortsVideoFocusRouter.destination(
@@ -217,6 +213,69 @@ final class FocusAndFormattingTests: XCTestCase {
                 scope: .authorOnly,
                 lastActionRailTarget: .author
             )
+        )
+    }
+
+    func testAuthorSwipeRequiresHorizontalLeftMotionAndCommitsOnce() {
+        XCTAssertEqual(
+            TVAuthorSwipePolicy.update(
+                isTracking: false,
+                translationX: -8,
+                translationY: 1
+            ),
+            .ignore
+        )
+        XCTAssertEqual(
+            TVAuthorSwipePolicy.update(
+                isTracking: false,
+                translationX: -24,
+                translationY: 60
+            ),
+            .ignore
+        )
+        XCTAssertEqual(
+            TVAuthorSwipePolicy.update(
+                isTracking: false,
+                translationX: -24,
+                translationY: 2
+            ),
+            .preview(progress: 24.0 / 140.0)
+        )
+        XCTAssertEqual(
+            TVAuthorSwipePolicy.end(
+                translationX: -150,
+                translationY: 8,
+                velocityX: -420,
+                velocityY: 20
+            ),
+            .commit
+        )
+        XCTAssertEqual(
+            TVAuthorSwipePolicy.end(
+                translationX: -90,
+                translationY: 4,
+                velocityX: -700,
+                velocityY: 20
+            ),
+            .commit
+        )
+        XCTAssertEqual(
+            TVAuthorSwipePolicy.end(
+                translationX: -90,
+                translationY: 4,
+                velocityX: -300,
+                velocityY: 20
+            ),
+            .cancel
+        )
+        XCTAssertEqual(
+            TVAuthorSwipePolicy.end(
+                translationX: -90,
+                translationY: 120,
+                velocityX: -900,
+                velocityY: 20
+            ),
+            .cancel
         )
     }
 

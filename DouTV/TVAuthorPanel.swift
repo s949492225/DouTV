@@ -192,6 +192,7 @@ struct TVAuthorPanel: View {
         .focusScope(panelFocusScope)
         .onExitCommand(perform: onClose)
         .onAppear {
+            guard isPresented else { return }
             scheduleSelectActivation()
             resetFocus(in: panelFocusScope)
             if let preferredWorkID {
@@ -227,8 +228,10 @@ struct TVAuthorPanel: View {
                 await load(reset: true)
             }
             if focusesCurrentWorkOnOpen {
-                await focusCurrentPlaybackWork(reset: true)
-            } else {
+                if isPresented {
+                    await focusCurrentPlaybackWork(reset: true)
+                }
+            } else if isPresented {
                 await focusInitialControl()
             }
             persistCache()
@@ -257,6 +260,13 @@ struct TVAuthorPanel: View {
         .onChange(of: isPresented) { _, presented in
             if presented {
                 scheduleSelectActivation()
+                Task {
+                    if focusesCurrentWorkOnOpen {
+                        await focusCurrentPlaybackWork(reset: true)
+                    } else {
+                        await focusInitialControl()
+                    }
+                }
             } else {
                 activationFocusTask?.cancel()
                 activationFocusTask = nil
@@ -290,7 +300,20 @@ struct TVAuthorPanel: View {
 
     @ViewBuilder
     private var relationOverlayLayer: some View {
-        if let target = relationTarget {
+        if let authorItem = relationAuthorItem {
+            TVAuthorPanel(
+                model: model,
+                item: authorItem,
+                onClose: closeRelationAuthor
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .tvTrailingPanelEntrance(
+                distance: TVDesign.trailingPanelWidth
+            )
+            .transition(.identity)
+            .zIndex(4)
+            .accessibilityIdentifier("doutv.author.relation.nested.panel")
+        } else if let target = relationTarget {
             TVRelationsPanel(
                 model: model,
                 profile: target.profile,
@@ -300,21 +323,11 @@ struct TVAuthorPanel: View {
                 onOpenUser: openRelationUser
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .transition(.move(edge: .trailing).combined(with: .opacity))
-            .opacity(relationAuthorItem == nil ? 1 : 0)
-            .zIndex(3)
-        }
-
-        if let authorItem = relationAuthorItem {
-            TVAuthorPanel(
-                model: model,
-                item: authorItem,
-                onClose: closeRelationAuthor
+            .tvTrailingPanelEntrance(
+                distance: TVDesign.trailingPanelWidth
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .transition(.move(edge: .trailing).combined(with: .opacity))
-            .zIndex(4)
-            .accessibilityIdentifier("doutv.author.relation.nested.panel")
+            .transition(.identity)
+            .zIndex(3)
         }
     }
 
@@ -923,7 +936,7 @@ struct TVAuthorPanel: View {
         focused = nil
         relationTarget = nil
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(160))
+            await Task.yield()
             focused = .relation(target.kind)
             resetFocus(in: panelFocusScope)
         }

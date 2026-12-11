@@ -9,8 +9,8 @@ struct TVRemoteInputObserver: UIViewRepresentable {
     let onDirectionEnded: (UIPress.PressType, Bool) -> Void
     let captureHorizontalPans: () -> Bool
     let onHorizontalPanBegan: () -> Void
-    let onHorizontalPanChanged: (CGFloat) -> Void
-    let onHorizontalPanEnded: (Bool) -> Void
+    let onHorizontalPanChanged: (CGPoint) -> Void
+    let onHorizontalPanEnded: (Bool, CGPoint, CGPoint) -> Void
 
     init(
         isActive: Bool,
@@ -20,8 +20,12 @@ struct TVRemoteInputObserver: UIViewRepresentable {
         onDirectionEnded: @escaping (UIPress.PressType, Bool) -> Void,
         captureHorizontalPans: @escaping () -> Bool = { false },
         onHorizontalPanBegan: @escaping () -> Void = {},
-        onHorizontalPanChanged: @escaping (CGFloat) -> Void = { _ in },
-        onHorizontalPanEnded: @escaping (Bool) -> Void = { _ in }
+        onHorizontalPanChanged: @escaping (CGPoint) -> Void = { _ in },
+        onHorizontalPanEnded: @escaping (
+            Bool,
+            CGPoint,
+            CGPoint
+        ) -> Void = { _, _, _ in }
     ) {
         self.isActive = isActive
         self.captureDirectionalPresses = captureDirectionalPresses
@@ -93,8 +97,8 @@ struct TVRemoteInputObserver: UIViewRepresentable {
         private var onDirectionEnded: ((UIPress.PressType, Bool) -> Void)?
         private var captureHorizontalPans: (() -> Bool)?
         private var onHorizontalPanBegan: (() -> Void)?
-        private var onHorizontalPanChanged: ((CGFloat) -> Void)?
-        private var onHorizontalPanEnded: ((Bool) -> Void)?
+        private var onHorizontalPanChanged: ((CGPoint) -> Void)?
+        private var onHorizontalPanEnded: ((Bool, CGPoint, CGPoint) -> Void)?
 
         func update(from representable: TVRemoteInputObserver) {
             isActive = representable.isActive
@@ -164,12 +168,20 @@ struct TVRemoteInputObserver: UIViewRepresentable {
                 onHorizontalPanBegan?()
             case .changed:
                 onHorizontalPanChanged?(
-                    recognizer.translation(in: view).x
+                    recognizer.translation(in: view)
                 )
             case .ended:
-                onHorizontalPanEnded?(true)
+                onHorizontalPanEnded?(
+                    true,
+                    recognizer.translation(in: view),
+                    recognizer.velocity(in: view)
+                )
             case .cancelled, .failed:
-                onHorizontalPanEnded?(false)
+                onHorizontalPanEnded?(
+                    false,
+                    recognizer.translation(in: view),
+                    recognizer.velocity(in: view)
+                )
             default:
                 break
             }

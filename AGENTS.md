@@ -29,7 +29,7 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 ### Shorts feed
 
 - Up/down switches exactly one previous/next short and keeps focus on the video.
-- Left on the main player is inert because the leading navigation glyph is never focusable; Right focuses the persistent action rail's last-used button, defaulting to the author avatar. Author-scoped playback uses both horizontal directions for its action rail. Video-focus Left/Right never seek.
+- Left on the main player opens the current author panel. A horizontal-dominant left Siri Remote swipe previews that panel with follow-finger horizontal movement and commits only after a valid leftward gesture. Right focuses the persistent action rail's last-used button, defaulting to the author avatar. Author-scoped playback uses Left for the same author panel and Right for its action rail. Video-focus Left/Right never seek.
 - Left/right seek backward/forward by 15 seconds only while the progress track owns focus. A horizontal short press commits 15 seconds after a brief 310 ms debounce; repeated presses inside the debounce window accumulate. Holding left/right enters 2x, 3x, or 4x reverse/forward playback and restores the normal rate on release without moving focus.
 - Select on the video only reveals the progress track and focuses it. It must not toggle playback, change the current video, or hide persistent chrome.
 - Play/Pause toggles playback globally, including when the action rail or a side panel owns focus.
@@ -43,13 +43,14 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 - Search is a top-level sidebar destination. Do not put search in the video action rail.
 - The video action rail starts with the author avatar, followed by Like, Collect, and Comment. The avatar label appears only inside the author panel, not under the rail avatar. Selecting the avatar opens a focus-isolated right author panel. Playback, loop, mute, and refresh settings are reached through the first-level `设置` entry in the leading navigation.
 - Recommendation filters new network pages against an account-scoped persisted seen-ID history and the current queue; it keeps fetching only within a bounded page budget to refill fresh items. Following is chronological, ignores seen-history filtering, retains its queue/current work across channel switches, and deduplicates pages while requiring cursor progress.
-- Video danmaku is on by default as a non-focusable upper-third rolling overlay synchronized to playback, with complete list/compose/retry/login access in the right panel and an explicit on/off plus density setting. Danmaku never receives focus or remote input.
+- Video danmaku is on by default as a non-focusable upper-third rolling overlay synchronized to playback, with complete list/compose/retry/login access in the right panel and an explicit on/off plus density setting. Its body text is 26 pt semibold with 48 pt lanes; light/standard/high density use at most 2/4/5 dynamic lanes inside the hard upper-third boundary. Danmaku never receives focus or remote input.
 - While a short is playing, prefetch its author profile and first-page works. Opening the main-feed author panel uses that cache and focuses the first work by default; author playback restores the currently playing work.
 - Keep a passive navigation glyph in the leading safe area on the main playback page at all times, independent of progress visibility. It must not enter the focus tree or respond to Select; the physical Menu key is the only navigation opener. Author playback keeps a passive, non-focusable back glyph. Do not add a TabView bar.
 
 ### Comments and input
 
 - Comments and danmaku use a right-side, focus-isolated panel; they are not full-screen sheets and do not pause playback.
+- Comment and reply text replaces exact official `[微笑]`-style display names with session-cached official emoji images no larger than 28 pt while preserving unknown, unclosed, overlength, Unicode, whitespace, and punctuation content. Comment translations use the same parser. Backspace removes a complete recognized official token.
 - The video shrinks or moves instead of being covered.
 - Keep the complete text-entry path, including tvOS keyboard input, reply targeting, and an optional phone/QR continuation path.
 
@@ -76,6 +77,7 @@ Do not substitute a summary, screenshot, README section, or an earlier implement
 - Focus feedback must include scale, shadow, or brightness, not color alone.
 - Primary content and channel focus targets should be at least 250 x 150 pt. Compact media action rails may use 160 x 96 pt targets with at least 10 pt separation so controls do not overpower the video.
 - Standalone panels use the same 60 pt outer clearance, 34 pt continuous corner radius, `ultraThinMaterial`, one-pixel border, and elevation treatment. Full-height split panels keep flush top, bottom, and trailing edges while matching the same material and border tokens.
+- Trailing panels enter from completely beyond the right edge with a horizontal-only 0.22–0.28 second ease-out motion at their existing 560 pt position. Reduce Motion shows the final position immediately. Menu and internal close actions remove panels directly without an exit animation, revoke the input gate immediately, and restore the underlying video, source panel, or action-rail focus.
 - Portrait video uses a blurred or color-derived ambient background, not plain black pillars.
 - LIVE red is reserved exclusively for LIVE status.
 

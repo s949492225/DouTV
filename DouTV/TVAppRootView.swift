@@ -6,6 +6,18 @@ struct TVAppRootView: View {
     @State private var focusResetToken = 0
 
     var body: some View {
+        #if DEBUG
+        if let referenceURL = Self.debugReferenceURL {
+            TVSystemPlaybackReferenceScreen(url: referenceURL)
+        } else {
+            appContent
+        }
+        #else
+        appContent
+        #endif
+    }
+
+    private var appContent: some View {
         ZStack {
             TVRootView(
                 model: model,
@@ -33,4 +45,20 @@ struct TVAppRootView: View {
             focusResetToken &+= 1
         }
     }
+
+    #if DEBUG
+    private static var debugReferenceURL: URL? {
+        guard
+            ProcessInfo.processInfo.environment[
+                "DOUTV_SYSTEM_PLAYER_REFERENCE"
+            ] == "1",
+            let rawValue = ProcessInfo.processInfo.environment[
+                "DOUTV_SYSTEM_PLAYER_REFERENCE_URL"
+            ]
+        else {
+            return nil
+        }
+        return URL(string: rawValue)
+    }
+    #endif
 }

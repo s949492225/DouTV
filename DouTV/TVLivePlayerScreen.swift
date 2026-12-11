@@ -108,7 +108,8 @@ struct TVLivePlayerScreen: View {
                         maxHeight: .infinity,
                         alignment: .trailing
                     )
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .tvTrailingPanelEntrance()
+                    .transition(.identity)
                     .zIndex(3)
                 }
             }
@@ -117,7 +118,6 @@ struct TVLivePlayerScreen: View {
         .background(Color.black.ignoresSafeArea())
         .focusScope(liveFocusScope)
         .animation(.easeInOut(duration: 0.22), value: footerVisible)
-        .animation(.easeInOut(duration: 0.22), value: chatVisible)
         .overlay {
             TVRemoteInputObserver(
                 isActive: true,

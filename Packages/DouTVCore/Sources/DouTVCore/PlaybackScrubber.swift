@@ -1,17 +1,34 @@
 import Foundation
 
 public enum PlaybackScrubber {
-    public static let tvOSDragSensitivity = 0.5
     public static let minimumCommitDelta: TimeInterval = 0.05
+    public static let maximumAdaptiveSpan: TimeInterval = 90
+    public static let dragAccelerationExponent: Double = 1.45
 
     public static func seekDelta(
         horizontalTranslation: Double,
         trackWidth: Double,
-        duration: TimeInterval,
-        sensitivity: Double = 1
+        duration: TimeInterval
     ) -> TimeInterval {
-        guard trackWidth > 0, duration.isFinite, duration > 0 else { return 0 }
-        return horizontalTranslation / trackWidth * duration * sensitivity
+        guard
+            trackWidth > 0,
+            duration.isFinite,
+            duration > 0,
+            horizontalTranslation.isFinite
+        else {
+            return 0
+        }
+        let normalized = min(
+            max(horizontalTranslation / trackWidth, -1),
+            1
+        )
+        let acceleratedMagnitude = pow(
+            abs(normalized),
+            dragAccelerationExponent
+        )
+        let direction = normalized < 0 ? -1.0 : 1.0
+        let span = min(duration, maximumAdaptiveSpan)
+        return direction * acceleratedMagnitude * span
     }
 
     /// Resolves the final absolute position after a drag preview.
@@ -20,8 +37,7 @@ public enum PlaybackScrubber {
         startTime: TimeInterval,
         horizontalTranslation: Double,
         trackWidth: Double,
-        duration: TimeInterval,
-        sensitivity: Double = 1
+        duration: TimeInterval
     ) -> TimeInterval {
         guard duration.isFinite, duration > 0 else {
             return max(0, startTime)
@@ -29,8 +45,7 @@ public enum PlaybackScrubber {
         let target = startTime + seekDelta(
             horizontalTranslation: horizontalTranslation,
             trackWidth: trackWidth,
-            duration: duration,
-            sensitivity: sensitivity
+            duration: duration
         )
         return min(max(target, 0), duration)
     }

@@ -47,7 +47,8 @@ struct TVMessagesScreen: View {
                         alignment: .trailing
                     )
                 }
-                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                .tvTrailingPanelEntrance()
+                .transition(.identity)
                 .zIndex(2)
             }
         }

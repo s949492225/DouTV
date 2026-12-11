@@ -10,13 +10,15 @@ The target is a TV short-video surface rather than an iPhone page translated to 
 | --- | --- | --- |
 | Up | Previous short | Move within the focused group |
 | Down | Next short | Move within the focused group |
-| Left | Inert; focus stays on video | Return to video |
+| Left | Open current author panel; a horizontal-dominant left swipe previews and commits the same panel | Return to video |
 | Right | Focus the last-used action-rail button, default Author | Stay pinned at the right boundary |
 | Select | Reveal only the progress track and focus it | Activate focused control |
 | Play/Pause | Tap toggles playback with visible state; double press refreshes the current feed | Tap toggles playback with visible state; double press refreshes the current feed |
 | Menu | Return progress/navigation/action focus to video; a later Menu opens navigation | Return to video; a later Menu opens navigation or exits author playback |
 
-The video remains a full-screen stable focus target for paging. Horizontal seeking exists only after Select reveals and focuses the progress track. The former feed-position ornament is removed because the native TabView navigation surface no longer exists.
+The video remains a full-screen stable focus target for paging. Left opens the current author panel on both the home feed and author playback; Right enters the persistent action rail's last-used target. Horizontal seeking exists only after Select reveals and focuses the progress track. The former feed-position ornament is removed because the native TabView navigation surface no longer exists.
+
+While the progress track owns focus, Up and Down are an explicit focus-trap exception: both presses are consumed and focus stays on the track. The action rail is entered from video-focus Right, never from the timeline. Left and Right update the target immediately with a duration-aware step; holding creates a continuous accelerated scrub without changing playback rate. One seek may be in flight, newer targets supersede pending targets, and generation checks discard callbacks after paging or source replacement.
 
 On shorts screens, a single Play/Pause press toggles playback and shows an accessible “播放中” or “已暂停” badge. A second press within 0.38 seconds restores the prior play state and refreshes recommendations or the following feed. The transient state badge is cleared first, leaving only one top refresh badge to confirm network progress. Live playback retains its separate play/pause semantic.
 
@@ -27,7 +29,7 @@ On shorts screens, a single Play/Pause press toggles playback and shows an acces
     Functional glass adds a clipped 22%–30% neutral smoke gradient over the system material so bright red, white, and high-detail video frames cannot wash out inactive labels. The layer remains translucent and stays below the 35% bright-media guidance.
 3. Playback state, buffering, retry guidance, and remote hints are centered as transient floating overlays. Startup connection owns the loading surface first; while it is visible, the refresh and buffering badges are suppressed. Once content has appeared, Shorts expose a delayed “正在加载视频” badge after 350 ms and an actionable retry/next failure page that owns focus.
 4. Passive leading navigation/back glyphs, the author/title/music band, and the right action rail are persistent. Neither leading glyph enters the focus tree. They do not disappear with the timeline; only a higher panel or author-detail cover hides them.
-5. An 8 pt timeline and elapsed/duration labels exist only after Select reveals the progress layer. When visible, their content stays at least 60 pt above the bottom screen edge while only the gradient continues to the edge. Focus belongs only to the timeline: the track grows to 10 pt, the elapsed fill and 14 pt focused thumb use adaptive system blue, and the control sits inside a 2 pt white capsule with 12 pt horizontal/vertical track inset and a restrained glow. The unfocused track is white at 24% opacity and the focused track at 32%. The status/time row remains outside the focus target with 16 pt separation. The metadata container has no additive bottom padding because its root already lies inside the 60 pt vertical safe area; the final music line therefore meets the safe-area edge. A 136 pt visual offset keeps the music line roughly 32–40 pt above the progress track while progress is visible. When progress hides, no timeline, status row, thumb, or layout spacer remains, and the offset animates back to zero so persistent metadata returns exactly to the lower position.
+5. A neutral-white timeline and elapsed/duration labels exist only after Select reveals the progress layer. The 4 pt resting track and 8 pt focused track layer translucent background, buffered progress, and elapsed progress in white; the 14 pt thumb is also white, with no transport blue. The track container uses 72 pt side insets, the track adds another 12 pt, and the status row uses an 84 pt inset. The focus target sits inside a 1.5 pt white capsule and a restrained halo. The status/time row remains outside the focus target and its bottom edge lands directly on the 60 pt safe line. The metadata container has no additive bottom padding because its root already lies inside the 60 pt vertical safe area; the final music line therefore meets the safe-area edge. A 93 pt visual offset keeps the music line about 24 pt above the progress track, matching the roughly 24 pt visual gap below the track. When progress hides, no timeline, status row, thumb, target overlay, or layout spacer remains, and the offset animates back to zero so persistent metadata returns exactly to the lower position.
 6. Comments use a floating right panel with 40 pt clearance on every side while the full-size video stays fixed and continues playing beneath it. Search is a full-width frosted page inside the 60 pt safe area. Its leading search field and submit button share one rounded smoky-glass control that fills the available page width rather than stopping at a 1,420 pt cap. The normal page uses a dark shadow-input trigger, content-sized history capsules, and a three-column hot-search grid. Focus entering a scope tab selects it immediately; tabs are text-and-underline controls with 26 pt spacing, no card background, and no confirmation press. Results follow the reference app: one plain user row above a divider in General, two-column plain user rows in Users, a fixed six-column 3:4 video grid, and 3:4 covers for live rooms. User rows and result cards never change width when focused; inset borders, brightness, and shadow stay inside the scroll content.
 7. Live playback uses an isolated full-screen surface; its browser and horizontal content footer never reuse shorts paging. Live chat is a trailing overlay rather than a split column, so opening it keeps the player edge-to-edge and visually unchanged beneath the same 560 pt, 40 pt-inset glass panel used by short-video panels. Footer cards allow two-line titles, and the footer header mirrors the currently focused channel name. Live playback is real-time only: Left/Right are inert and no timeshift or “Return to live” action exists.
 8. Focus on a transparent playback surface has no visible system focus card. Focus feedback belongs only to real action and transport controls.
@@ -45,10 +47,10 @@ On shorts screens, a single Play/Pause press toggles playback and shows an acces
 18. Short-video playback uses a bounded three-item preload window without recreating every feed row's player. The pool remains at three entries regardless of low-power, network, or thermal state; the immediate successor uses the system low-latency forward-buffer target and runs `preroll`, while farther entries retain a 15-second buffer. Recently useful adjacent entries are preserved to avoid A–B–A churn. Backgrounding, leaving the short-video feed, and memory warnings release the pool, then normal content presentation rebuilds it. Paging, Play/Pause, likes, collects, pagination, login return, and normal interactions preserve hidden progress; the persistent chrome remains rendered.
 19. The Live Browser keeps its title and refresh action in a fixed header outside the vertical scroll surface. Loading uses a stable shelf/grid skeleton, and the refresh button owns focus while no channel is available. The vertical `ScrollView` adds 60 pt trailing content clearance and uses unique `followed:<id>`, `featured:<id>`, and `grid:<id>` anchors so a current or retained card is scrolled into view before focus restoration.
 20. Live focus restoration prefers the current channel, then the retained logical ID, then a same-container fallback, then the first available shelf. Data changes while the full-screen player is presented do not reset the covered browser, and focus requests are generation-guarded so stale delayed tasks cannot focus a removed card.
-21. Action-rail movement uses `FocusRouter` with the focused button's own identity as the source. Every vertical press resolves exactly one adjacent target and pins at Author or More; left returns to video, right stays pinned. Video left is inert on the main player, video right restores the last action target, and author playback uses both horizontal directions for its action rail. No video-focus direction invokes Seek.
+21. Action-rail movement uses `FocusRouter` with the focused button's own identity as the source. Every vertical press resolves exactly one adjacent target and pins at Author or More; left returns to video, right stays pinned. Video left opens the current author panel on both the home player and author playback, video right restores the last action target, and no video-focus direction invokes Seek.
 22. Author work cards use a 0.86 width-to-height ratio inside the 560 pt trailing panel so both rows, the 4% focus scale, outline, and shadow remain above the 60 pt bottom page boundary.
-23. Guest message failures disable the category tabs from focus and make Retry the only focus owner. Closing comments, author details, or More returns focus to the video surface with playback chrome hidden.
-24. Author playback is a separate full-screen route with a persistent passive back glyph and no focusable navigation control. Up/down remain one-step movements inside a queue filtered to the source author; near the tail it fetches the next author page, filters non-author or unplayable records, deduplicates by work ID, and appends without changing the current item. Author, Comments, and More panels open inside this route rather than falling back to the home feed. The page owns a fresh author-panel cache that seeds its grid from the active player queue, switches repeated presentations to Works, scrolls and focuses the current work, and reuses profile/pagination state without another initial request. On dismissal, the player's loaded items and pagination cursor merge back into the source author grid, which focuses and labels the last watched work “刚刚看过.”
+23. Guest message failures disable the category tabs from focus and make Retry the only focus owner. Closing comments, author details, or More removes the panel without an exit animation, revokes the input gate, rebuilds the video focus surface when needed, and returns focus to video with playback chrome hidden.
+24. Author playback is a separate full-screen route with a persistent passive back glyph and no focusable navigation control. Up/down remain one-step movements inside a queue filtered to the source author; Left opens the author panel, Right enters the action rail, and near the tail pagination filters non-author or unplayable records, deduplicates by work ID, and appends without changing the current item. Author, Comments, and More panels open inside this route rather than falling back to the home feed. The page owns a fresh author-panel cache that seeds its grid from the active player queue, switches repeated presentations to Works, scrolls and focuses the current work, and reuses profile/pagination state without another initial request. On dismissal, the player's loaded items and pagination cursor merge back into the source author grid, which focuses and labels the last watched work “刚刚看过.”
 
 ## Author request verification
 
@@ -86,11 +88,11 @@ Relation fallback stays inside the author/profile context and retries after re-s
 - Closing any panel restores focus to the layer below it; only closing the final side panel returns focus to the video surface.
 - Menu closes the topmost system sheet or app panel before it can close the leading navigation layer or reach the system.
 - When progress, navigation, or an action-rail button owns focus, one Menu returns focus to video and shows “上下键切换视频”; a short reopen guard absorbs duplicate events. The sidebar opens only on a later Menu from video. Author playback exits to author detail on that later Menu.
-- Selecting the video reveals only the progress layer and focuses the track. Up immediately hides the track and enters More; More-Down pins at More while progress is hidden; Down from the track is a bottom boundary. Progress left/right owns 15-second seeking, hold-to-seek, and scrubbing.
+- Selecting the video reveals only the progress layer and focuses the track. Up and Down are both consumed on the track and cannot page the feed or enter More. Progress left/right owns an immediate duration-aware seek, continuous accelerated hold scrubbing, and touch-surface panning.
 - Five seconds without interaction while playing first restores video focus, then removes the progress layer, then shows a non-focusable 1.8-second “上下键切换视频” hint. Paused progress never starts auto-hide; drags, holds, panels, login covers, and system overlays cancel or suspend it.
-- Focused progress supports Siri Remote touch-surface horizontal panning through a horizontal-only `UIPanGestureRecognizer` attached to the window input bridge. Translation maps proportionally to the video duration against the effective track width at 50% sensitivity; tap seeking and directional paging are suppressed for the duration of the drag. Directional hold seeking remains available.
-- Horizontal taps use a 310 ms debounce and accumulate repeated presses; a 300 ms hold cancels the pending tap. `onMoveCommand` keeps focus in place while the window-level press recognizer owns the seek.
-- Drag behavior mirrors QvPlayer's `startDrag` / `drag` / `endDrag`: during movement only the bar, thumb, and current-time preview change. No `AVPlayer.seek` is issued until release, at which point the final preview time is committed once as an absolute seek. Cancelled gestures and zero-displacement pans clear the preview without seeking.
+- Focused progress supports Siri Remote touch-surface horizontal panning through a horizontal-only `UIPanGestureRecognizer` attached to the window input bridge. Translation maps through a nonlinear acceleration curve against the effective track width, with a 90-second maximum span and no fixed 50% factor. Tap seeking and directional paging are suppressed for the duration of the drag.
+- Horizontal taps update the preview target and current-time label immediately. The duration tiers are 1, 2, 3, 5, 10, and 15 seconds; there is no 310 ms first-response wait. Holding continuously advances the target, while the seek queue keeps only one AVPlayer seek in flight and retains the latest pending target.
+- Drag behavior keeps the service's existing `startDrag` / `drag` / `endDrag` staging while adding bounded preview seeks: movement always updates the bar, thumb, current-time and central target first. PlaybackController may issue low-frequency preview seeks, but never more than one at a time; release discards the pending preview and commits the latest absolute target. Player periodic-time callbacks cannot overwrite scrubbing, seeking, or settling targets. Cancelled gestures and zero-displacement pans clear the preview without a final seek.
 - `AVPlayerViewController` remains the playback surface reference but not the control implementation: its transport bar has native remote scrubbing, yet AVKit exposes no public API to extract only the timeline, choose the timeline as its first focus target, or preserve the Shorts paging, control-loop focus, Menu stack, and hold-speed semantics.
 - Comment, search, login, relation, messages, collection, author, playback More, and live-chat surfaces have no visible dismissal controls. Live chat message rows are focusable static content, not empty buttons.
 - Every side panel is an explicit input gate. Comments, playback More, author detail, relations, notices, collections, and live chat set their own focus immediately on appearance and disable the underlying video or covered panel for directional input while leaving the video's frame and layout unchanged. The same navigation gate removes the underlying player from accessibility focus. Arrow presses cannot page or seek until the panel closes; a shorts Play/Pause press toggles playback, a second press within 0.38 seconds refreshes the current feed, and live playback keeps play/pause. Menu dismisses exactly one app layer per press, including a relation author stacked over a relation page.
@@ -109,7 +111,7 @@ Relation fallback stays inside the author/profile context and retries after re-s
 - macOS integration tests cover JavaScriptCore, request mapping, live Douyin feed/media, login QR generation, and live room discovery.
 - tvOS unit tests cover fixture feed, HTTP(S)-only cover/avatar URL contracts, login QR, search, likes, script execution, and crypto vectors.
 - Tests are selected by the directly changed surface. Relevant cases cover the five-item action rail and right-side More panel, full-screen Settings/About pages, My metric alignment and six-column library tabs, top-level Messages, search scopes, comment actions, search, live surfaces, and presentation ordering. Routine incremental work does not replay the complete regression.
-- `testVideoSelectFocusesProgressWithoutChangingPlayback` verifies progress is hidden initially, Select preserves playback and current content, the timeline owns focus, metadata moves upward, Menu returns metadata exactly to its lower anchor, and vertical paging preserves a full-screen focused player surface without revealing progress. `testProgressAutoHidesAfterFiveSecondsAndRestoresVideoFocus` verifies the 5-second timer, video-focus restoration, hidden layout, and 1.8-second hint. `testProgressAutoHideRestartsWhenPlaybackResumes` verifies that a transient non-playing HLS state cannot orphan a visible progress layer. `testPlayerSurfaceAppliesFitGravityWithoutImplicitAnimation` verifies the player bridge uses complete-frame gravity and clears implicit content/gravity animations. `testProgressAndActionRailOwnDirectionsWithoutPaging` traverses Progress → More → Comments → Collect → Like → Author and back down, verifies rail boundaries, hides progress when entering the rail, returns left to video, and proves the first Menu only returns to video before a second opens navigation. `PlaybackScrubber` has Core tests for translation-to-duration mapping and clamped absolute target time.
+- `testVideoSelectFocusesProgressWithoutChangingPlayback` verifies progress is hidden initially, Select preserves playback and current content, the timeline owns focus, metadata moves upward, Menu returns metadata exactly to its lower anchor, and vertical paging preserves a full-screen focused player surface without revealing progress. `testProgressAutoHidesAfterFiveSecondsAndRestoresVideoFocus` verifies the 5-second timer, video-focus restoration, hidden layout, and 1.8-second hint. `testProgressConsumesVerticalInputAndActionRailRemainsSeparate` proves Up, Down, and Select remain on the timeline without paging, while Right produces an immediate seek and the separate action rail still returns to video with one Menu. `PlaybackTransportState` and `PlaybackSeekQueue` tests cover frozen preview time, settling, latest-target supersession, and stale-preview rejection.
 - `testLiveRoomOrdersDistinctHLSFallbacks` verifies preferred ordering and de-duplicates backup HLS URLs.
 - `testDanmakuScriptMapsTimedItems` verifies the 30-second window parameters; `testLiveDanmakuWindowsReadWhenEnabled` accepted and returned non-empty danmaku for all six sampled real feed items.
 - `testWebKitCommentsAndDanmakuWhenEnabled` verifies the private WebKit page context returns a successful comment JSON response and non-empty danmaku for a real feed item on the tvOS simulator.
@@ -137,7 +139,7 @@ Relation fallback stays inside the author/profile context and retries after re-s
 - Focused UI journeys pass for persistent main-player chrome, Select focus/layout, five-second auto-hide and hint, progress/action-rail/More traversal, single-layer Menu then sidebar, sidebar focus isolation, inert video Left, video Right focus navigation, video hold without Seek, progress double-tap accumulation, More panel, Play/Pause preservation, and the full author-playback journey.
 - Captures at 1920×1080 confirm the timeline is absent at launch and after auto-hide, metadata uses the lower no-progress position, Select raises metadata while adding the timeline, the focus ring wraps only the track, no large white video focus card appears, the author player retains persistent chrome without a navigation glyph, and the sidebar/More panel own the focused white capsule while underlying video remains visible but input-disabled.
 - Reduce Transparency was enabled in tvOS 27.2 simulator system preferences and the simulator was rebooted. The sidebar and More panel rendered their near-opaque dark fallback with unchanged focus borders and text hierarchy.
-- The tvOS 27.2 simulator runtime reports that Increase Contrast is unsupported and rejects `simctl ui … increase_contrast enabled`. The implementation continues to use adaptive `Color.blue`, semantic white/black opacity, and scale/outline/shadow feedback; actual Increase Contrast remains a physical-device or newer-runtime manual check rather than claimed simulator evidence.
+- The tvOS 27.2 simulator runtime reports that Increase Contrast is unsupported and rejects `simctl ui … increase_contrast enabled`. The implementation uses semantic white/black opacity plus scale/outline/shadow feedback; actual Increase Contrast remains a physical-device or newer-runtime manual check rather than claimed simulator evidence.
 
 Section 10 was reviewed item by item. Playback-specific and affected cross-layer entries were re-verified by the cases above. Profile, search, messages, relation, and live implementations were not changed by this release; their existing focused evidence remains applicable and the scoped workflow intentionally did not replay their full suites.
 - Run `scripts/test-tv-scope.sh` with the affected Core, tvOS unit, and tvOS UI scopes after a navigation or focus change. Reserve the complete regression for cross-layer or release qualification; see [`testing.md`](testing.md).
@@ -274,3 +276,86 @@ Section 10 was reviewed item by item. Playback-specific and affected cross-layer
   relaunch, Following moving from `雨辰麻麻` to `胡小喵`, and the gallery entry
   being skipped. Four consecutive one-second samples of the sidebar avatar crop
   had identical SHA-256 values. Generic Debug and Release tvOS builds passed.
+
+### v0.2.50 custom transport and seek conformance
+
+- Production short-video playback remains `AVPlayer + AVPlayerLayer` with a
+  custom transport. `AVPlayerViewController` is compiled only under `#if DEBUG`
+  and is reachable through an explicit system-player reference launch flag.
+- Overall, buffered, and elapsed track segments, thumb, focus capsule, and halo
+  use one neutral-white family. The normal track is 4 pt, focused track 8 pt,
+  focused thumb 14 pt, and no transport blue remains.
+- Progress Up and Down are consumed by the timeline. Video Right enters the
+  action rail; the rail no longer routes downward into progress. Core routing
+  and focused UI cases verify both paths.
+- Directional taps update the target and time immediately with 1/2/3/5/10/15
+  second duration tiers. Holding continuously advances an accelerated scrub
+  target without changing playback rate.
+- Touch translation uses a nonlinear duration-aware curve with a 90-second
+  maximum span. `PlaybackSeekQueue` permits one in-flight seek, replaces older
+  pending targets, and drops late previews behind a committed target.
+- `PlaybackTransportState` freezes the player clock through scrubbing, seeking,
+  and settling, displays the newest preview target, then adopts the player's
+  actual landing time. Item/source generations invalidate stale callbacks.
+- At 1920×1080 the final transport uses a 72 pt track container, a further
+  12 pt track inset, an 84 pt status-row inset, a 93 pt metadata lift, and a
+  60 pt status bottom inset. The title/music block and status row use balanced
+  compact clearance around the timeline.
+- A Debug AVKit baseline capture measured the system track near
+  `x=84...1832, y=900...904`; the custom track uses the same horizontal range
+  and closely aligned neutral-white hierarchy.
+- Verification: 34 focused Core tests, the four progress-semantic UI cases, the
+  22.211-second final progress layout case, the 82.459-second author-player
+  regression, the 12.587-second Debug AVKit capture, and generic Debug/Release
+  builds passed. Physical Siri Remote touch-surface drag remains the user
+  acceptance check because XCUITest exposes no coordinate-drag API.
+
+### v0.2.50 official emoji, danmaku readability, and author-left conformance
+
+- Video Left now opens the author page on both the home feed and author
+  playback. Video Right restores the last-used action-rail target. The action
+  rail still sends Left back to video, while progress Left/Right remains the
+  only video-playback Seek surface.
+- `ShortsVideoFocusRouter` returns explicit `.openAuthor` and `.focus(target)`
+  destinations. `TVAuthorSwipePolicy` requires horizontal-dominant left motion,
+  a 16 pt start distance, and a 140 pt or high-left-velocity commit while
+  rejecting vertical-dominant and reversed gestures.
+- Valid left swipes mount the author panel while keeping video input active,
+  move the panel directly with horizontal translation, then focus-gate the
+  panel only after commit. Horizontal cancellation retracts without committing;
+  a 450 ms guard absorbs duplicate left-direction events after commit.
+- Author, comments/danmaku, More, live chat, relation, and nested author panels
+  enter by horizontal translation only. All close paths remove the highest panel
+  directly without an exit animation. Reduce Motion shows the final panel
+  position immediately.
+- Closing comments or More invalidates the prior logical focus, hides progress,
+  rebuilds the transparent video focus surface, and restores video focus. This
+  prevents tvOS from reviving a hidden progress target after the panel vanishes.
+- Danmaku now use 26 pt semibold text and 48 pt lanes. High density is capped at
+  five lanes; light/standard remain 2/4. The overlay still fills the physical
+  screen, starts at `topInset + 28 pt`, ends at the upper-third boundary, scales
+  lane count down on short screens, and remains non-interactive and hidden from
+  accessibility.
+- Comment/reply/translation strings share `CommentEmojiParser`. Exact official
+  display names are replaced only when present in the loaded catalog; unknown,
+  unclosed, overlength, whitespace, punctuation, and Unicode Emoji remain
+  unchanged. Images are deduplicated by URL in flight, cached for the session,
+  aspect-fit to a maximum 28 pt side, and fall back to the original token.
+- Comment inputs retain raw display-name tokens. The visual input surface uses
+  the same inline images, and the binding deletes a complete recognized trailing
+  token when backspace would otherwise remove only `]`.
+- Verification:
+  `CommentEmojiParserTests` 5/5, `FocusAndFormattingTests` 17/17,
+  `DanmakuLayoutTests` 3/3, `CommentEmojiStoreTests` 1/1, and the official
+  JavaScript emoji mapping 1/1 pass.
+- `testVideoLeftOpensAuthorAndRightRestoresActionRail` passes in 20.427 seconds.
+  `testCommentsUseFocusableTVPanel` passes in 27.496 seconds.
+  `testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage` passes in
+  84.622 seconds. `testLiveBrowserPlayerAndContentFooterUseSeparateFocus` passes
+  in 63.005 seconds.
+- Final generic tvOS Debug and Release builds pass. The final visual notes are
+  archived in `.codex-handoff/VISUAL-NOTES.md`.
+- Physical Siri Remote touch-surface follow-finger motion remains the required
+  user acceptance check because XCUITest has no touch-surface drag API. The UI
+  fixture shows bracketed emoji tokens because its catalog has nil URLs; real
+  catalog image loading and proportional scaling are covered separately.

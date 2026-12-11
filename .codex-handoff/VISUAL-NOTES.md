@@ -1652,3 +1652,285 @@ ffmpeg -i avatar-N.png -vf 'crop=120:120:45:65' -frames:v 1 crop-N.png
   and the paths above if a later regression investigation explicitly reopens
   the visual evidence.
 
+## 2026-12-11 - v0.2.50 custom progress transport
+
+### Task goal and completion state
+
+- Goal: replace the old blue progress control with a neutral custom transport
+  close to `AVPlayerViewController`, while preserving Shorts focus, vertical
+  paging, the action rail, Menu layers, and automatic hiding.
+- Completion state: implementation, focused automated verification, Debug AVKit
+  reference capture, and final simulator visual inspection are complete on
+  branch `v0.2.50`. Release has intentionally not been merged, tagged, or
+  published; the user will perform acceptance first.
+
+### OCR confirmed from the system-player reference
+
+```text
+4x3 NTSC SQUARE TEST PATTERN - Gear 4
+00:00:03.25
+00:00:03;25
+000115
+00:03
+-29:57
+v1.11
+```
+
+### OCR confirmed from the final DouTV progress capture
+
+```text
+这个镜头太舒服了
+@城市漫游
+在城市的夜色里慢下来，看看晚风经过的地方。
+♪ DouTV · 原声
+12.8万
+8600
+1240
+更多
+播放中 0:00
+1:12
+```
+
+`这个镜头太舒服了` is source-video caption content, not app-owned chrome.
+
+### Confirmed visual and interaction facts
+
+- The system-player reference used a 30-minute Apple sample HLS stream and
+  exposed the native AVKit transport after Select.
+- The final DouTV transport uses a neutral-white background, buffered, elapsed,
+  thumb, outline, and halo family. No blue fill or blue thumb remains.
+- The normal track is 4 pt, focused track 8 pt, thumb 14 pt, and the focus target
+  is a restrained 1.5 pt white capsule with a halo rather than a large focus card.
+- The title/music block, timeline, and status/time row form one balanced compact
+  module. The status row bottom lands on the 60 pt safe edge in code.
+- Progress Up/Down remain on the timeline. Right produces an immediate feedback
+  overlay and target update without moving focus. Long-right hold scrubs while
+  keeping focus. Select on the timeline does not alter playback.
+- The timeline still hides after five seconds of playing inactivity; paused
+  progress and active seeking keep it visible.
+
+### Measured coordinates and scale
+
+- Both retained images are simulator-native `1920×1080`, scale factor 1,
+  top-left origin, with no crop or resize.
+- System AVKit track pixels measured approximately `x=84...1832`,
+  `y=900...904`; the sampled bright row occupied `x=84...1832`.
+- Final custom progress focus-capsule rows measured approximately
+  `y=952...979`, spanning approximately `x=80...1838` at the rounded ends.
+- The custom track container uses 72 pt side insets plus another 12 pt track
+  inset, producing a track start around `x=84`. The final vertical transport
+  position follows the user's compact-spacing decision rather than a fixed
+  vertical offset copied from AVKit.
+- Final code tokens: 93 pt metadata lift, 14 pt track/status stack spacing,
+  and 60 pt status bottom inset. These are implementation measurements, not
+  estimates read from text bounding boxes.
+
+### Local images and source artifacts
+
+- Final custom progress focus:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.2.50-progress-focus.png`
+- Debug AVKit reference with native controls:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.2.50-system-player-reference.png`
+- Final progress UI result bundle:
+  `/tmp/doutv-v0.2.50-visual4.QF8D0A/visual.xcresult`
+- System-player reference result bundle:
+  `/tmp/doutv-v0.2.50-system.o2eZWa/reference.xcresult`
+- Original exported custom image:
+  `/tmp/doutv-v0.2.50-visual4.QF8D0A/attachments/EA86E576-7D2F-453E-88A6-404FF4BAB130.png`
+- Original exported system image:
+  `/tmp/doutv-v0.2.50-system.o2eZWa/attachments/801D985B-55C0-4A80-9514-9D7894A3308D.png`
+
+### Verification and remaining uncertainty
+
+- `PlayerStateTests` plus `FocusAndFormattingTests`: 34 tests passed.
+- The final progress layout UI case passed in 22.211 seconds; the broader
+  progress semantic group passed separately; the author playback regression
+  passed in 82.459 seconds; the Debug AVKit reference case passed in 12.587
+  seconds.
+- Generic tvOS Debug and Release builds passed.
+- The simulator's XCUITest API cannot synthesize a coordinate drag on the Siri
+  Remote touch surface. Physical-remote drag, hold feel, and visual collision
+  checks remain user acceptance tasks.
+- Increase Contrast remains unsupported by the tested simulator runtime.
+
+### Relocation and regeneration
+
+- Reopen the two stable PNG paths above directly; raw images are no longer
+  needed to continue implementation.
+- Regenerate the custom state with:
+
+```sh
+xcodebuild -project DouTV.xcodeproj -scheme DouTV \
+  -destination 'platform=tvOS Simulator,id=14771020-0E6A-4277-AF5E-BC6AB0E154B6' \
+  -only-testing:DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback \
+  test
+```
+
+- Regenerate the AVKit state with:
+
+```sh
+TEST_RUNNER_DOUTV_UI_SYSTEM_REFERENCE=1 xcodebuild \
+  -project DouTV.xcodeproj -scheme DouTV \
+  -destination 'platform=tvOS Simulator,id=14771020-0E6A-4277-AF5E-BC6AB0E154B6' \
+  -only-testing:DouTVUITests/DouTVUITests/testSystemPlaybackReferenceControlsWhenEnabled \
+  test
+```
+
+## 2026-12-11 - v0.2.50 official comment emoji and trailing-panel verification
+
+### Task goal and completion state
+
+- Goal: verify the visible comment composer/emoji entry, the author page opened
+  from author playback Left, and the live-chat trailing panel after adding
+  official comment emoji rendering and unified right-panel motion.
+- Completion state: the affected focused UI journeys and unit tests pass. The
+  screenshots confirm the author and live-chat panels remain 560 pt trailing
+  surfaces with 40 pt physical-screen clearance and the underlying full-screen
+  media remains the same size. Follow-finger motion itself cannot be inferred
+  from static screenshots and remains a physical Siri Remote acceptance check.
+
+### OCR confirmed from the screenshots
+
+Comment composer:
+
+```text
+发表评论
+在城市的夜色里慢下来，看看晚风经过的地方。
+写点什么…
+[微笑]    [笑哭]    [赞]    [玫瑰]    [比心]    [鼓掌]
+登录后发表    在手机上继续    发表
+```
+
+The bracketed emoji labels are UI-fixture placeholders with `url: nil`; they are
+not evidence that production catalog image downloads used text. Production uses
+the official catalog URLs and the 28 pt image renderer.
+
+Author panel opened inside the independent author playback route:
+
+```text
+城市漫游
+上海
+关注
+128 万 获赞    128 关注    18.6 万 粉丝
+记录城市、海岸与日常光影。
+作品    相关
+在城市的夜色里慢下来，看看晚风经过...
+12.8 万 赞
+沿着海岸线开一整天，每一帧都值得...
+8.6 万 赞
+播放中
+深夜食堂：一碗热气腾腾的番茄牛腩面。
+3.3 万 赞
+用最简单的节奏，记录今天的工作室。
+1.3 万 赞
+```
+
+Live chat:
+
+```text
+LIVE
+夜间城市漫步
+城市漫游    8,600    4.2 万
+直播聊天
+夜间城市漫步
+山海之间
+今天的晚霞刚刚好。
+晚风收藏家
+在 Apple TV 上看细节很清楚。
+客厅观影派
+直播也能切换到别的频道吗？
+快捷互动
+哈哈哈哈    好看
+写直播评论
+```
+
+### Facts confirmed from the images and UI tests
+
+- All three inspected captures are `1920×1080` PNG, top-left origin, 72 DPI,
+  scale factor 1, with no crop or resize.
+- The author page is a trailing glass surface at approximately
+  `x=1320...1880`, `y=40...1040`: 560 pt wide with 40 pt outer clearance. The
+  independent player remains full-screen behind it.
+- The author playback back glyph remains a passive 60×60 pt circle at the
+  physical leading inset; no navigation-menu button appears in that route.
+- The live-chat panel uses the same trailing geometry while the LIVE video
+  remains edge-to-edge under the panel. Chat content, quick reactions, and the
+  input trigger stay inside the panel.
+- The comment composer uses the shared 900 pt task surface. Its focused input
+  outline, 25 pt body type, 21 pt secondary copy, and content-sized emoji
+  controls remain legible at 1080p.
+- Focused UI evidence verifies that Menu removes the author/comments/live-chat
+  layer without exposing a system exit and restores the underlying focus owner.
+- Core tests verify left-swipe horizontal dominance, minimum start distance,
+  commit distance, cancellation, and that vertical-dominant motion is ignored.
+  The full author playback UI regression verifies video-focus Left opens the
+  author page and Right still reaches the action rail.
+
+### Local screenshots and result bundles
+
+- Comment composer:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-comment-visuals/840DC3EA-735B-44F7-9F87-677264EB94F0.png`
+- Author panel in the scoped player:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-author-visuals/263B9FF6-9377-48C7-94D9-3CDA7B5E4D03.png`
+- Live-chat trailing panel:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-live-panel-visuals/FDA879B8-90CA-452C-A7A0-DB428F53F1EB.png`
+- Comment UI result:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-interaction-2.xcresult`
+- Passing author playback result:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-author-interaction-4.xcresult`
+- Live panel/unit result:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-live-panel-final.xcresult`
+- Attachment manifests:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-comment-visuals/manifest.json`
+  and
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-author-visuals/manifest.json`
+  and
+  `/Users/songlintao/Documents/appleProjects/DouTV/.build/TestResults/v0.2.50-live-panel-visuals/manifest.json`
+
+### Decisions, uncertainty, and follow-up
+
+- Right panels now animate only by horizontal translation from beyond the
+  trailing edge and close by direct removal. No whole-page scale or opacity
+  transition is part of the new panel entrance.
+- Static screenshots cannot prove the intermediate follow-finger trajectory or
+  the absence of a single offscreen flash. The fixed entrance and direct removal
+  are code-reviewed and asserted through panel existence/focus behavior; the
+  physical Siri Remote horizontal drag remains the required final acceptance.
+- Production official emoji images were not present in the UI fixture because
+  fixture catalog entries intentionally have no URLs. Catalog mapping, parsing,
+  28 pt proportional scaling, backspace-token deletion, and VoiceOver text have
+  dedicated automated coverage; a real account/network composer can be reopened
+  when a live image download sample is required.
+- Reduce Motion immediately places panels at the final position in code. The
+  tvOS simulator can expose Reduce Motion, but an additional visual pass was not
+  required after the focused tests because this path removes animation rather
+  than changing final geometry or focus ownership.
+
+### Relocation and regeneration
+
+- Reopen the three absolute PNG paths above directly; this note is sufficient
+  for continued implementation and the raw images are no longer a dependency.
+- Regenerate focused evidence with:
+
+```sh
+xcodebuild \
+  -project DouTV.xcodeproj -scheme DouTV \
+  -destination 'platform=tvOS Simulator,id=14771020-0E6A-4277-AF5E-BC6AB0E154B6' \
+  -only-testing:DouTVTests/DanmakuLayoutTests \
+  -only-testing:DouTVTests/CommentEmojiStoreTests \
+  -only-testing:DouTVUITests/DouTVUITests/testVideoLeftOpensAuthorAndRightRestoresActionRail \
+  -only-testing:DouTVUITests/DouTVUITests/testCommentsUseFocusableTVPanel \
+  -only-testing:DouTVUITests/DouTVUITests/testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage \
+  -only-testing:DouTVUITests/DouTVUITests/testLiveBrowserPlayerAndContentFooterUseSeparateFocus \
+  test
+```
+
+- Export retained screenshots from a result bundle with:
+
+```sh
+xcrun xcresulttool export attachments \
+  --path <result.xcresult> \
+  --output-path <attachments-directory> \
+  --filter '*.png'
+```
+
