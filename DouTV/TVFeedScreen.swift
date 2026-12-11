@@ -41,6 +41,11 @@ struct TVFeedScreen: View {
     let onShowNavigation: () -> Void
     let onOpenRecommendations: () -> Void
     let onExitRoot: (() -> Void)?
+    let handlesMenuCommands: Bool
+    let externalMenuCommand: Int
+    let routeIsActiveOverride: Bool?
+    let onRouteFocusChanged: ((TVFocusTarget) -> Void)?
+    let onAuthorPanelRouteFocusChanged: ((String) -> Void)?
     @Environment(\.resetFocus) private var resetFocus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: TVFocusTarget?
@@ -68,6 +73,7 @@ struct TVFeedScreen: View {
     @State private var progressHint: String?
     @State private var progressHintTask: Task<Void, Never>?
     @State private var progressFocusTask: Task<Void, Never>?
+    @State private var lastHandledExternalMenuCommand = 0
     @State private var authorPanelInputActive = false
     @State private var authorPanelSwiping = false
     @State private var authorPanelOffset: CGFloat =
@@ -100,7 +106,12 @@ struct TVFeedScreen: View {
         onShowNavigation: @escaping () -> Void,
         onOpenRecommendations: @escaping () -> Void,
         onExitRoot: (() -> Void)? = nil,
-        uiState: TVFeedUIState
+        uiState: TVFeedUIState,
+        handlesMenuCommands: Bool = true,
+        externalMenuCommand: Int = 0,
+        routeIsActiveOverride: Bool? = nil,
+        onRouteFocusChanged: ((TVFocusTarget) -> Void)? = nil,
+        onAuthorPanelRouteFocusChanged: ((String) -> Void)? = nil
     ) {
         _model = ObservedObject(wrappedValue: model)
         _playback = ObservedObject(wrappedValue: model.playback)
@@ -112,6 +123,22 @@ struct TVFeedScreen: View {
         self.onShowNavigation = onShowNavigation
         self.onOpenRecommendations = onOpenRecommendations
         self.onExitRoot = onExitRoot
+        self.handlesMenuCommands = handlesMenuCommands
+        self.externalMenuCommand = externalMenuCommand
+        self.routeIsActiveOverride = routeIsActiveOverride
+        self.onRouteFocusChanged = onRouteFocusChanged
+        self.onAuthorPanelRouteFocusChanged =
+            onAuthorPanelRouteFocusChanged
+        let startsWithAuthorPanel = uiState.showAuthor
+        _authorPanelInputActive = State(
+            initialValue: startsWithAuthorPanel
+        )
+        _authorPanelOffset = State(
+            initialValue: startsWithAuthorPanel
+                ? 0
+                : TVDesign.trailingPanelWidth
+                    + TVDesign.trailingPanelScreenInset
+        )
     }
 
     private var showComments: Bool {
@@ -144,9 +171,14 @@ struct TVFeedScreen: View {
         nonmutating set { uiState.authorPanelActivation = newValue }
     }
 
+    @ViewBuilder
     var body: some View {
-        sidePanelLifecycle
-            .onExitCommand(perform: handleMenuExit)
+        if handlesMenuCommands {
+            sidePanelLifecycle
+                .onExitCommand(perform: handleMenuExit)
+        } else {
+            sidePanelLifecycle
+        }
     }
 
     private var feedRoot: some View {
@@ -237,6 +269,22 @@ struct TVFeedScreen: View {
                 }
 
                 playbackFocusSurface
+            } else if presentationMode == .authorPlayback {
+                Button(action: {}) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(TVPlaybackFocusButtonStyle())
+                .focused($focused, equals: .playback)
+                .prefersDefaultFocus(
+                    prefersDefaultFocus && !showAuthor,
+                    in: preferredFocusNamespace
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+                .accessibilityLabel("作者作品播放加载状态")
+                .accessibilityHint("使用菜单键返回关系列表")
+                .accessibilityIdentifier("doutv.author.player.loading")
             }
         }
     }
@@ -357,7 +405,9 @@ struct TVFeedScreen: View {
     }
 
     private var isInitialLoading: Bool {
-        !model.initialLoadFinished || (model.current == nil && model.loading)
+        model.authorPlaybackInitialLoading
+            || !model.initialLoadFinished
+            || (model.current == nil && model.loading)
     }
 
     @ViewBuilder
@@ -449,7 +499,9 @@ struct TVFeedScreen: View {
                     focusesCurrentWorkOnOpen: presentationMode
                         == .authorPlayback,
                     activationToken: authorPanelActivation,
-                    isPresented: authorPanelInputActive
+                    isPresented: authorPanelInputActive,
+                    routeIsActiveOverride: routeIsActiveOverride,
+                    onRouteFocusChanged: onAuthorPanelRouteFocusChanged
                 )
                 .frame(
                     width: TVDesign.trailingPanelWidth,
@@ -513,7 +565,7 @@ struct TVFeedScreen: View {
     private var feedShell: some View {
         feedRoot
         .animation(.easeOut(duration: 0.2), value: model.toast)
-        .defaultFocus($focused, .playback)
+        .defaultFocus($focused, showAuthor ? nil : .playback)
     }
 
     private var feedInteractionLifecycle: some View {
@@ -554,7 +606,16 @@ struct TVFeedScreen: View {
             .allowsHitTesting(false)
         }
         .onAppear {
-            requestFeedFocus()
+            if showAuthor {
+                focused = nil
+            } else {
+                requestFeedFocus()
+            }
+            if !handlesMenuCommands,
+               externalMenuCommand != lastHandledExternalMenuCommand {
+                lastHandledExternalMenuCommand = externalMenuCommand
+                handleMenuExit()
+            }
         }
         .onPlayPauseCommand {
             handlePlayPauseCommand()
@@ -563,6 +624,7 @@ struct TVFeedScreen: View {
             guard let target else {
                 return
             }
+            updateActiveRouteFocus(target)
             if isActionRailTarget(target) {
                 lastActionRailTarget = target
             }
@@ -713,6 +775,16 @@ struct TVFeedScreen: View {
 
     private var sidePanelLifecycle: some View {
         feedPresentationLifecycle
+        .onChange(of: externalMenuCommand) { _, _ in
+            guard
+                !handlesMenuCommands,
+                externalMenuCommand != lastHandledExternalMenuCommand
+            else {
+                return
+            }
+            lastHandledExternalMenuCommand = externalMenuCommand
+            handleMenuExit()
+        }
         .onChange(of: showComments) { _, shown in
             if shown {
                 cancelScrubInteraction()
@@ -840,7 +912,10 @@ struct TVFeedScreen: View {
         .buttonStyle(TVPlaybackFocusButtonStyle())
         .focused($focused, equals: .playback)
         .id(playbackFocusSurfaceGeneration)
-        .prefersDefaultFocus(prefersDefaultFocus, in: preferredFocusNamespace)
+        .prefersDefaultFocus(
+            prefersDefaultFocus && !showAuthor,
+            in: preferredFocusNamespace
+        )
         .onMoveCommand(perform: handlePlaybackSurfaceMove)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
@@ -1561,6 +1636,7 @@ struct TVFeedScreen: View {
     private func requestFeedFocus(
         preferProgressWhenVisible: Bool = false
     ) {
+        guard routeAllowsPlaybackFocus else { return }
         feedFocusRequestGeneration &+= 1
         let generation = feedFocusRequestGeneration
         if model.playback.playbackError != nil {
@@ -1571,6 +1647,7 @@ struct TVFeedScreen: View {
             try? await Task.sleep(for: .milliseconds(180))
             guard
                 generation == feedFocusRequestGeneration,
+                routeAllowsPlaybackFocus,
                 !sidePanelVisible,
                 !showLogin,
                 !navigationVisible,
@@ -1592,6 +1669,43 @@ struct TVFeedScreen: View {
             }
             resetFocus(in: preferredFocusNamespace)
         }
+    }
+
+    private var routeAllowsPlaybackFocus: Bool {
+        switch presentationMode {
+        case .authorPlayback:
+            if let routeIsActiveOverride {
+                return routeIsActiveOverride
+            }
+            guard let token = model.authorPlaybackContext?.routeToken else {
+                return false
+            }
+            return model.isFocusRouteInstanceActive(token.instanceID)
+        case .feed:
+            return model.activeRouteID?.hasPrefix("route.root.") == true
+        }
+    }
+
+    private func updateActiveRouteFocus(_ target: TVFocusTarget) {
+        guard
+            presentationMode == .authorPlayback,
+            let contextToken = model.authorPlaybackContext?.routeToken,
+            routeIsActiveOverride == nil
+        else {
+            onRouteFocusChanged?(target)
+            return
+        }
+        guard let token = model.activeRouteToken(
+            for: contextToken.instanceID
+        ) else {
+            return
+        }
+        model.updateActiveRouteFocus(
+            for: token,
+            controlID: target == .playback
+                ? "video"
+                : String(describing: target)
+        )
     }
 
     private func scheduleBufferingIndicator(_ buffering: Bool) {
@@ -2201,7 +2315,8 @@ struct TVFeedScreen: View {
                 !showAuthor,
                 !sidePanelVisible,
                 !navigationVisible,
-                !showLogin
+                !showLogin,
+                routeAllowsPlaybackFocus
             else {
                 return
             }

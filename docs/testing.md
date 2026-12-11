@@ -17,9 +17,11 @@ The default workflow is change-scoped. A small UI module change must not rebuild
 | Focus routing or formatting | `scripts/test-tv-scope.sh core-focus` |
 | Feed/relation paging | `scripts/test-tv-scope.sh core-pages` |
 | Player state or presentation stack | `scripts/test-tv-scope.sh core-player` |
+| Profile subroute identity and author launch context | `scripts/test-tv-scope.sh core-route` |
 | Author model integration | `scripts/test-tv-scope.sh tv-author-unit` |
 | Author panel and scoped work playback | `scripts/test-tv-scope.sh tv-author-ui` |
 | Unauthenticated/authenticated profile | `scripts/test-tv-scope.sh tv-profile-ui` |
+| Relation user to author playback, expanded panel, and layered Menu return | `scripts/test-tv-scope.sh tv-profile-route-ui` |
 | Feed remote and action rail | `scripts/test-tv-scope.sh tv-feed-ui` |
 | Feed progress Select, drag, hold, and focus | `scripts/test-tv-scope.sh tv-feed-seek-ui` |
 | Feed paging, persistent chrome, and progress visibility | `scripts/test-tv-scope.sh tv-feed-chrome-ui` |

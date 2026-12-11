@@ -7,6 +7,9 @@ struct AuthorPlaybackContext: Equatable {
     let authorName: String
     let originItemID: String
     let isAuthorScoped: Bool
+    let launchContext: AuthorPlaybackLaunchContext?
+    let routeToken: TVRouteFocusToken
+    let ownsModelRoute: Bool
 }
 
 struct AuthorPlaybackExitSnapshot: Equatable {
@@ -100,8 +103,11 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var toast: String?
     @Published private(set) var isLoggedIn = false
     @Published private(set) var authorPlaybackContext: AuthorPlaybackContext?
+    @Published private(set) var authorPlaybackQueueInstanceID: UUID?
+    @Published private(set) var authorPlaybackInitialLoading = false
     @Published private(set) var authorPlaybackLoadingMore = false
     @Published private(set) var authorPlaybackExitSnapshot: AuthorPlaybackExitSnapshot?
+    @Published private(set) var routeFocusStack = TVRouteFocusStack()
     @Published var selectedChannel: FeedChannel = .recommended
     @Published var channelMessage: String?
     @Published var playbackRate: Float = 1
@@ -159,6 +165,7 @@ final class FeedViewModel: ObservableObject {
     private var authorPlaybackPendingAdvance = false
     private var authorPlaybackGeneration = 0
     private var authorPlaybackTask: Task<Void, Never>?
+    private var relationAuthorPlaybackGeneration = 0
     private var liveUpgradeTask: Task<Void, Never>?
     private var liveChatTask: Task<Void, Never>?
     private var liveChatRoomID: String?
@@ -344,6 +351,81 @@ final class FeedViewModel: ObservableObject {
     var currentAccountCacheScope: String { cacheScope }
     var progressVisible: Bool { playerState.progressVisible }
     var controlsVisible: Bool { playerState.controlsVisible }
+    var activeRouteID: String? {
+        routeFocusStack.activeNode?.routeID
+    }
+
+    var isProfileOwnedAuthorPlayback: Bool {
+        authorPlaybackContext?.ownsModelRoute == false
+    }
+
+    var activeRouteToken: TVRouteFocusToken? {
+        routeFocusStack.activeToken
+    }
+
+    @discardableResult
+    func resetFocusRoute(
+        to routeID: String,
+        focusScopeID: String,
+        initialFocusControlID: String? = nil
+    ) -> TVRouteFocusToken {
+        routeFocusStack.reset(
+            to: routeID,
+            focusScopeID: focusScopeID,
+            lastFocusedControlID: initialFocusControlID
+        )
+    }
+
+    @discardableResult
+    func pushFocusRoute(
+        routeID: String,
+        focusScopeID: String,
+        initialFocusControlID: String? = nil
+    ) -> TVRouteFocusToken {
+        routeFocusStack.push(
+            routeID: routeID,
+            focusScopeID: focusScopeID,
+            initialFocusControlID: initialFocusControlID
+        )
+    }
+
+    @discardableResult
+    func updateActiveRouteFocus(
+        for token: TVRouteFocusToken,
+        controlID: String?
+    ) -> Bool {
+        routeFocusStack.updateFocus(for: token, controlID: controlID)
+    }
+
+    @discardableResult
+    func popFocusRoute(_ token: TVRouteFocusToken) -> TVRouteFocusPopResult? {
+        routeFocusStack.pop(matching: token)
+    }
+
+    func isFocusRouteActive(_ token: TVRouteFocusToken) -> Bool {
+        routeFocusStack.isActive(token)
+    }
+
+    func isFocusRouteInstanceActive(_ instanceID: UUID) -> Bool {
+        routeFocusStack.activeNode?.instanceID == instanceID
+    }
+
+    func activeRouteToken(for instanceID: UUID) -> TVRouteFocusToken? {
+        guard routeFocusStack.activeNode?.instanceID == instanceID else {
+            return nil
+        }
+        return routeFocusStack.activeNode?.token
+    }
+
+    func activeRouteLastFocusedControlID(
+        for instanceID: UUID
+    ) -> String? {
+        guard routeFocusStack.activeNode?.instanceID == instanceID else {
+            return nil
+        }
+        return routeFocusStack.activeNode?.lastFocusedControlID
+    }
+
     var authorPlaybackPanelSeed: AuthorPlaybackPanelSeed? {
         guard authorPlaybackContext?.isAuthorScoped == true else { return nil }
         return AuthorPlaybackPanelSeed(
@@ -774,16 +856,41 @@ final class FeedViewModel: ObservableObject {
         cursor: String = "0"
     ) async throws -> FeedPage {
         if usesFixture {
+            let environment = ProcessInfo.processInfo.environment
+            if let rawDelay = environment[
+                "DOUTV_UI_AUTHOR_WORKS_DELAY_MS"
+            ], let delay = Int(rawDelay), delay > 0 {
+                try? await Task.sleep(for: .milliseconds(delay))
+            }
+            if environment["DOUTV_UI_AUTHOR_WORKS_ERROR"] == "1" {
+                throw DouyinClientError.network("测试作者作品暂时不可用")
+            }
+            if environment["DOUTV_UI_EMPTY_AUTHOR_WORKS"] == "1" {
+                return FeedPage(
+                    status: 200,
+                    items: [],
+                    hasMore: false,
+                    cursor: "0"
+                )
+            }
             return FeedPage(
                 status: 200,
                 items: Self.fixtureAuthorWorks(startingWith: item),
                 hasMore: false
             )
         }
-        guard let secUid = item.author.secUid, !secUid.isEmpty else {
+        let secUid = item.author.secUid?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let uid = item.author.uid?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let authorIdentifier = !secUid.isEmpty ? secUid : uid
+        guard !authorIdentifier.isEmpty else {
             throw DouyinClientError.actionDenied("没有找到该作者的作品信息")
         }
-        return try await client.fetchAuthorPosts(secUid: secUid, cursor: cursor)
+        return try await client.fetchAuthorPosts(
+            secUid: authorIdentifier,
+            cursor: cursor
+        )
     }
 
     func fetchRelatedVideos(for item: FeedItem) async throws -> FeedPage {
@@ -881,6 +988,11 @@ final class FeedViewModel: ObservableObject {
 
     func fetchAuthorProfile(for item: FeedItem) async throws -> FeedUserProfile {
         if usesFixture {
+            if ProcessInfo.processInfo.environment[
+                "DOUTV_UI_AUTHOR_PROFILE_ERROR"
+            ] == "1" {
+                throw DouyinClientError.network("测试作者资料暂时不可用")
+            }
             return FeedUserProfile(
                 name: item.author.name,
                 avatar: item.author.avatar,
@@ -973,6 +1085,306 @@ final class FeedViewModel: ObservableObject {
         )
     }
 
+    func isRelationAuthorPlaybackLaunch(for item: FeedItem) -> Bool {
+        guard
+            let context = authorPlaybackContext,
+            let launch = context.launchContext,
+            launch.opensAuthorPanel
+        else {
+            return false
+        }
+        return launch.sourceItem.id == item.id
+            && launch.author.matchesAuthor(of: item)
+    }
+
+    func openRelationAuthorPlayback(
+        _ user: FeedRelationUser,
+        returnState: FeedRelationListReturnState,
+        externalRouteToken: TVRouteFocusToken? = nil
+    ) async {
+        let identityItem = relationAuthorIdentityItem(user)
+        let launch = AuthorPlaybackLaunchContext(
+            author: user.author,
+            sourceItem: identityItem,
+            relationKind: returnState.kind,
+            relationUserID: user.id,
+            relationReturnState: returnState
+        )
+        prepareRelationAuthorPlayback(
+            identityItem: identityItem,
+            launch: launch,
+            externalRouteToken: externalRouteToken
+        )
+        await loadRelationAuthorPlaybackInitialPage(
+            identityItem: identityItem,
+            launch: launch,
+            generation: relationAuthorPlaybackGeneration
+        )
+    }
+
+    func retryRelationAuthorPlaybackInitialPage() async {
+        guard
+            let context = authorPlaybackContext,
+            let launch = context.launchContext
+        else {
+            return
+        }
+        relationAuthorPlaybackGeneration &+= 1
+        let generation = relationAuthorPlaybackGeneration
+        authorPlaybackInitialLoading = true
+        if let cache = authorPlaybackUIState.authorPanelCache {
+            cache.initialPlaybackLoading = true
+            cache.errorMessage = nil
+            cache.worksNeedsLogin = false
+            cache.notifyChanged()
+        }
+        await loadRelationAuthorPlaybackInitialPage(
+            identityItem: launch.sourceItem,
+            launch: launch,
+            generation: generation
+        )
+    }
+
+    private func relationAuthorIdentityItem(
+        _ user: FeedRelationUser
+    ) -> FeedItem {
+        FeedItem(
+            id: "relation-author-launch-\(user.id)",
+            desc: "",
+            width: 0,
+            height: 0,
+            duration: 0,
+            cover: user.avatar,
+            author: user.author,
+            stats: FeedStats()
+        )
+    }
+
+    private func prepareRelationAuthorPlayback(
+        identityItem: FeedItem,
+        launch: AuthorPlaybackLaunchContext,
+        externalRouteToken: TVRouteFocusToken?
+    ) {
+        authorPlaybackTask?.cancel()
+        authorPlaybackTask = nil
+        authorPlaybackGeneration &+= 1
+        relationAuthorPlaybackGeneration &+= 1
+        if authorPlaybackSnapshot == nil {
+            authorPlaybackSnapshot = AuthorPlaybackSnapshot(
+                sequence: sequence,
+                selectedChannel: selectedChannel,
+                currentTime: playback.currentTime,
+                wasPlaying: playback.isPlaying
+            )
+        }
+        sequence = FeedSequencer(items: [])
+        authorPlaybackSourceItem = identityItem
+        authorPlaybackCursor = "0"
+        authorPlaybackHasMore = false
+        authorPlaybackPendingAdvance = false
+        authorPlaybackLoadingMore = false
+        authorPlaybackInitialLoading = true
+        authorPlaybackQueueInstanceID = UUID()
+        authorPlaybackExitSnapshot = nil
+        let routeToken = externalRouteToken ?? pushFocusRoute(
+            routeID: "route.author.playback",
+            focusScopeID: "author.playback.focus",
+            initialFocusControlID: "author.panel.loading"
+        )
+        authorPlaybackContext = AuthorPlaybackContext(
+            authorName: launch.author.name,
+            originItemID: authorPlaybackSnapshot?.sequence.current?.id
+                ?? identityItem.id,
+            isAuthorScoped: true,
+            launchContext: launch,
+            routeToken: routeToken,
+            ownsModelRoute: externalRouteToken == nil
+        )
+        hidePlayerProgress()
+
+        authorPlaybackUIState.reset()
+        let cache = TVAuthorPanelCache(
+            item: identityItem,
+            initialWorks: [],
+            initialCursor: "0",
+            initialHasMore: false,
+            profile: launch.author.profile()
+        )
+        // The model owns this first request. Marking the cache as loaded keeps
+        // TVAuthorPanel from issuing a duplicate page request while the route
+        // is already displaying its existing loading state.
+        cache.worksLoaded = true
+        cache.initialPlaybackLoading = true
+        authorPlaybackUIState.showAuthor = launch.opensAuthorPanel
+        authorPlaybackUIState.authorPanelItem = identityItem
+        authorPlaybackUIState.authorPanelCache = cache
+        authorPlaybackUIState.authorPanelActivation &+= 1
+    }
+
+    private func loadRelationAuthorPlaybackInitialPage(
+        identityItem: FeedItem,
+        launch: AuthorPlaybackLaunchContext,
+        generation: Int
+    ) async {
+        async let profileRequest: FeedUserProfile? =
+            try? fetchAuthorProfile(for: identityItem)
+
+        do {
+            let page = try await fetchAuthorWorks(
+                for: identityItem,
+                cursor: "0"
+            )
+            let profile = await profileRequest
+            guard isCurrentRelationAuthorLaunch(
+                launch,
+                generation: generation
+            ) else {
+                return
+            }
+            applyRelationAuthorPlaybackFirstPage(
+                page,
+                identityItem: identityItem,
+                launch: launch,
+                profile: profile
+            )
+        } catch {
+            let profile = await profileRequest
+            guard isCurrentRelationAuthorLaunch(
+                launch,
+                generation: generation
+            ) else {
+                return
+            }
+            failRelationAuthorPlaybackInitialPage(
+                with: error,
+                launch: launch,
+                profile: profile
+            )
+        }
+    }
+
+    private func isCurrentRelationAuthorLaunch(
+        _ launch: AuthorPlaybackLaunchContext,
+        generation: Int
+    ) -> Bool {
+        guard
+            !Task.isCancelled,
+            generation == relationAuthorPlaybackGeneration,
+            let context = authorPlaybackContext,
+            let currentLaunch = context.launchContext,
+            (
+                !context.ownsModelRoute
+                    || isFocusRouteInstanceActive(
+                        context.routeToken.instanceID
+                    )
+            )
+        else {
+            return false
+        }
+        return currentLaunch.relationUserID == launch.relationUserID
+            && currentLaunch.relationKind == launch.relationKind
+    }
+
+    private func applyRelationAuthorPlaybackFirstPage(
+        _ page: FeedPage,
+        identityItem: FeedItem,
+        launch: AuthorPlaybackLaunchContext,
+        profile: FeedUserProfile?
+    ) {
+        let scopedItems = page.items.filter {
+            launch.author.matchesAuthor(of: $0)
+        }
+        let scopedPage = FeedPage(
+            status: page.status,
+            items: scopedItems,
+            hasMore: page.hasMore,
+            message: page.message,
+            cursor: page.cursor
+        )
+        var pager = AuthorWorksPager()
+        pager.accept(scopedPage)
+
+        let cache = authorPlaybackUIState.authorPanelCache
+        if let profile {
+            cache?.profile = profile.mergingFallback(launch.author)
+            cache?.profileLoaded = true
+            cache?.profileError = nil
+        } else if cache?.profile == nil {
+            cache?.profile = launch.author.profile()
+        }
+        cache?.pager = pager
+        cache?.worksLoaded = true
+        cache?.worksNeedsLogin = false
+        cache?.errorMessage = nil
+        cache?.initialPlaybackLoading = false
+        cache?.notifyChanged()
+        authorPlaybackInitialLoading = false
+
+        guard let first = pager.items.first else {
+            sequence = FeedSequencer(items: [])
+            authorPlaybackCursor = pager.cursor
+            authorPlaybackHasMore = false
+            authorPlaybackUIState.authorPanelItem = identityItem
+            authorPlaybackUIState.authorPanelActivation &+= 1
+            return
+        }
+
+        sequence = FeedSequencer(items: pager.items, currentID: first.id)
+        authorPlaybackSourceItem = identityItem
+        authorPlaybackCursor = pager.cursor
+        authorPlaybackHasMore = pager.hasMore
+        authorPlaybackPendingAdvance = false
+        authorPlaybackLoadingMore = false
+        liked.formUnion(
+            pager.items.filter { ($0.userDigged ?? 0) == 1 }.map(\.id)
+        )
+        collected.formUnion(
+            pager.items.filter { ($0.isCollect ?? 0) == 1 }.map(\.id)
+        )
+        loadPlayback(first)
+        hidePlayerProgress()
+        authorPlaybackUIState.showAuthor = launch.opensAuthorPanel
+        authorPlaybackUIState.authorPanelItem = first
+        authorPlaybackUIState.authorPanelActivation &+= 1
+        if authorPlaybackHasMore, sequence.needsMore {
+            requestMoreAuthorWorks(autoAdvance: false)
+        }
+    }
+
+    private func failRelationAuthorPlaybackInitialPage(
+        with error: Error,
+        launch: AuthorPlaybackLaunchContext,
+        profile: FeedUserProfile?
+    ) {
+        let cache = authorPlaybackUIState.authorPanelCache
+        if let profile {
+            cache?.profile = profile.mergingFallback(launch.author)
+            cache?.profileLoaded = true
+        }
+        cache?.initialPlaybackLoading = false
+        cache?.worksLoaded = true
+        cache?.errorMessage = error.localizedDescription
+        cache?.worksNeedsLogin = !isLoggedIn
+            && isAuthorWorksAccessDenied(error)
+        cache?.notifyChanged()
+        authorPlaybackInitialLoading = false
+        authorPlaybackUIState.showAuthor = launch.opensAuthorPanel
+        authorPlaybackUIState.authorPanelItem = launch.sourceItem
+    }
+
+    private func isAuthorWorksAccessDenied(_ error: Error) -> Bool {
+        guard let error = error as? DouyinClientError else { return false }
+        switch error {
+        case .blocked(let status):
+            return status == 200 || status == 403
+        case .actionDenied(let reason):
+            return reason.contains("登录")
+        case .timeout, .emptyFeed, .malformedResponse,
+             .searchVerificationRequired, .network:
+            return false
+        }
+    }
+
     func beginAuthorPlayback(
         works: [FeedItem],
         startID: String,
@@ -983,8 +1395,11 @@ final class FeedViewModel: ObservableObject {
     ) {
         let previousItem = current
         let previousItemCompleted = currentPlaybackCompleted(previousItem)
+        relationAuthorPlaybackGeneration &+= 1
+        authorPlaybackInitialLoading = false
         if authorPlaybackContext == nil {
             authorPlaybackUIState.reset()
+            authorPlaybackQueueInstanceID = UUID()
         }
         let scopedWorks = sourceItem.map { source in
             works.filter { Self.item($0, belongsTo: source.author) }
@@ -1009,10 +1424,19 @@ final class FeedViewModel: ObservableObject {
         authorPlaybackPendingAdvance = false
         authorPlaybackLoadingMore = false
         authorPlaybackExitSnapshot = nil
+        let routeToken = authorPlaybackContext?.routeToken
+            ?? pushFocusRoute(
+                routeID: "route.author.playback",
+                focusScopeID: "author.playback.focus",
+                initialFocusControlID: "video"
+            )
         authorPlaybackContext = AuthorPlaybackContext(
             authorName: authorName,
             originItemID: authorPlaybackSnapshot?.sequence.current?.id ?? startID,
-            isAuthorScoped: sourceItem != nil
+            isAuthorScoped: sourceItem != nil,
+            launchContext: nil,
+            routeToken: routeToken,
+            ownsModelRoute: true
         )
         liked.formUnion(next.items.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
         collected.formUnion(next.items.filter { ($0.isCollect ?? 0) == 1 }.map(\.id))
@@ -1032,6 +1456,11 @@ final class FeedViewModel: ObservableObject {
     }
 
     func endAuthorPlayback() {
+        let ownsModelRoute = authorPlaybackContext?.ownsModelRoute ?? true
+        let routeToken = authorPlaybackContext.flatMap {
+            activeRouteToken(for: $0.routeToken.instanceID)
+                ?? $0.routeToken
+        }
         let exitSnapshot = authorPlaybackContext.map {
             AuthorPlaybackExitSnapshot(
                 items: sequence.items,
@@ -1044,17 +1473,26 @@ final class FeedViewModel: ObservableObject {
         authorPlaybackTask?.cancel()
         authorPlaybackTask = nil
         authorPlaybackGeneration &+= 1
+        relationAuthorPlaybackGeneration &+= 1
         authorPlaybackSourceItem = nil
         authorPlaybackCursor = "0"
         authorPlaybackHasMore = false
         authorPlaybackPendingAdvance = false
         authorPlaybackLoadingMore = false
+        authorPlaybackInitialLoading = false
+        authorPlaybackQueueInstanceID = nil
         guard let snapshot = authorPlaybackSnapshot else {
             authorPlaybackContext = nil
+            if let routeToken, ownsModelRoute {
+                popFocusRoute(routeToken)
+            }
             authorPlaybackExitSnapshot = exitSnapshot
             return
         }
         authorPlaybackContext = nil
+        if let routeToken, ownsModelRoute {
+            popFocusRoute(routeToken)
+        }
         authorPlaybackSnapshot = nil
         selectedChannel = snapshot.selectedChannel
         currentLiveRoom = nil

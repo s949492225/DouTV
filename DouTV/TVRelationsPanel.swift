@@ -6,9 +6,13 @@ struct TVRelationsPanel: View {
     let profile: FeedUserProfile
     let kind: FeedRelationKind
     let isCovered: Bool
+    let routeInstanceID: UUID
+    let isRouteActive: (UUID) -> Bool
+    let activeRouteToken: (UUID) -> TVRouteFocusToken?
+    let updateRouteFocus: (TVRouteFocusToken, String?) -> Bool
     let canRemoveFollowers: Bool
     let onClose: () -> Void
-    let onOpenUser: (FeedRelationUser) -> Void
+    let onOpenUser: (FeedRelationUser, FeedRelationListReturnState) -> Void
 
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: RelationFocus?
@@ -20,6 +24,7 @@ struct TVRelationsPanel: View {
     @State private var pendingRemove: FeedRelationUser?
     @State private var removeBusy = false
     @State private var removeError: String?
+    @State private var resetLoadCount = 0
     private let columns = [
         GridItem(.flexible(), spacing: TVDesign.controlSpacing),
         GridItem(.flexible(), spacing: TVDesign.controlSpacing)
@@ -36,14 +41,36 @@ struct TVRelationsPanel: View {
         profile: FeedUserProfile,
         kind: FeedRelationKind,
         isCovered: Bool = false,
+        routeInstanceID: UUID = UUID(),
+        isRouteActive: ((UUID) -> Bool)? = nil,
+        activeRouteToken: ((UUID) -> TVRouteFocusToken?)? = nil,
+        updateRouteFocus: ((TVRouteFocusToken, String?) -> Bool)? = nil,
         canRemoveFollowers: Bool = false,
         onClose: @escaping () -> Void,
-        onOpenUser: @escaping (FeedRelationUser) -> Void
+        onOpenUser: @escaping (
+            FeedRelationUser,
+            FeedRelationListReturnState
+        ) -> Void
     ) {
         self.model = model
         self.profile = profile
         self.kind = kind
         self.isCovered = isCovered
+        self.routeInstanceID = routeInstanceID
+        self.isRouteActive = isRouteActive ?? { [weak model] instanceID in
+            model?.isFocusRouteInstanceActive(instanceID) ?? false
+        }
+        self.activeRouteToken = activeRouteToken ?? {
+            [weak model] instanceID in
+            model?.activeRouteToken(for: instanceID)
+        }
+        self.updateRouteFocus = updateRouteFocus ?? {
+            [weak model] token, controlID in
+            model?.updateActiveRouteFocus(
+                for: token,
+                controlID: controlID
+            ) ?? false
+        }
         self.canRemoveFollowers = canRemoveFollowers
         self.onClose = onClose
         self.onOpenUser = onOpenUser
@@ -68,6 +95,7 @@ struct TVRelationsPanel: View {
         .onChange(of: focused) { _, target in
             if let target {
                 lastFocused = target
+                updateRouteFocus(target)
             }
         }
         .onChange(of: isCovered) { wasCovered, covered in
@@ -78,7 +106,7 @@ struct TVRelationsPanel: View {
             focused = nil
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(120))
-                focused = target
+                guard setFocusIfRouteIsActive(target) else { return }
                 resetFocus(in: panelFocusScope)
             }
         }
@@ -88,6 +116,19 @@ struct TVRelationsPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(profile.name)的关注关系")
         .accessibilityIdentifier("doutv.relations.panel")
+        #if DEBUG
+        .overlay(alignment: .bottomLeading) {
+            Color.clear
+                .frame(width: 1, height: 1)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Relation pager state")
+                .accessibilityValue(
+                    "loads:\(resetLoadCount),items:\(pager.items.count)," +
+                    "cursor:\(pager.cursor.offset),hasMore:\(pager.hasMore)"
+                )
+                .accessibilityIdentifier("doutv.relations.state")
+        }
+        #endif
         .alert(
             "移除这位粉丝？",
             isPresented: Binding(
@@ -190,7 +231,7 @@ struct TVRelationsPanel: View {
                     ForEach(pager.items) { user in
                         HStack(spacing: 10) {
                             Button {
-                                onOpenUser(user)
+                                openUser(user)
                             } label: {
                                 relationRow(user)
                             }
@@ -199,7 +240,7 @@ struct TVRelationsPanel: View {
                             .accessibilityLabel(
                                 "\(user.name)\(user.signature.isEmpty ? "" : "，\(user.signature)")"
                             )
-                            .accessibilityHint("打开作者主页")
+                            .accessibilityHint("打开该作者的全屏播放页")
                             .accessibilityIdentifier("doutv.relations.user")
 
                             if canRemoveFollowers, kind == .followers {
@@ -298,6 +339,7 @@ struct TVRelationsPanel: View {
         guard reset || (!loading && pager.hasMore) else { return }
         if reset {
             guard !loading else { return }
+            resetLoadCount += 1
             pager.reset()
             errorMessage = nil
         }
@@ -325,16 +367,16 @@ struct TVRelationsPanel: View {
     private func focusFirstUser() async {
         try? await Task.sleep(for: .milliseconds(180))
         if let first = pager.items.first {
-            focused = .user(first.id)
+            guard setFocusIfRouteIsActive(.user(first.id)) else { return }
         } else {
-            focused = .retry
+            guard setFocusIfRouteIsActive(.retry) else { return }
         }
         resetFocus(in: panelFocusScope)
     }
 
     private func focusError() async {
         try? await Task.sleep(for: .milliseconds(120))
-        focused = .retry
+        guard setFocusIfRouteIsActive(.retry) else { return }
         resetFocus(in: panelFocusScope)
     }
 
@@ -346,9 +388,9 @@ struct TVRelationsPanel: View {
             try await model.removeFollower(secUid: user.secUid)
             pager.remove(id: user.id)
             if let first = pager.items.first {
-                focused = .user(first.id)
+                guard setFocusIfRouteIsActive(.user(first.id)) else { return }
             } else {
-                focused = .retry
+                guard setFocusIfRouteIsActive(.retry) else { return }
             }
             lastFocused = focused
             resetFocus(in: panelFocusScope)
@@ -359,13 +401,71 @@ struct TVRelationsPanel: View {
 
     private func focusCurrentControl() {
         if let lastFocused {
-            focused = lastFocused
+            guard setFocusIfRouteIsActive(lastFocused) else { return }
         } else if let first = pager.items.first {
-            focused = .user(first.id)
+            guard setFocusIfRouteIsActive(.user(first.id)) else { return }
         } else {
-            focused = .retry
+            guard setFocusIfRouteIsActive(.retry) else { return }
         }
         resetFocus(in: panelFocusScope)
+    }
+
+    @discardableResult
+    private func setFocusIfRouteIsActive(
+        _ target: RelationFocus
+    ) -> Bool {
+        guard
+            !isCovered,
+            isRouteActive(routeInstanceID),
+            let token = activeRouteToken(routeInstanceID)
+        else {
+            return false
+        }
+        focused = target
+        _ = updateRouteFocus(
+            token,
+            relationFocusIdentifier(target)
+        )
+        return true
+    }
+
+    private func updateRouteFocus(_ target: RelationFocus) {
+        guard
+            let token = activeRouteToken(routeInstanceID)
+        else {
+            return
+        }
+        _ = updateRouteFocus(
+            token,
+            relationFocusIdentifier(target)
+        )
+    }
+
+    private func relationFocusIdentifier(
+        _ target: RelationFocus
+    ) -> String {
+        switch target {
+        case .user(let id): "user.\(id)"
+        case .remove(let id): "remove.\(id)"
+        case .retry: "retry"
+        }
+    }
+
+    private func openUser(_ user: FeedRelationUser) {
+        let focusedUserID: String?
+        if case let .user(id)? = focused ?? lastFocused {
+            focusedUserID = id
+        } else {
+            focusedUserID = nil
+        }
+        onOpenUser(
+            user,
+            FeedRelationListReturnState(
+                kind: kind,
+                pager: pager,
+                focusedUserID: focusedUserID
+            )
+        )
     }
 }
 

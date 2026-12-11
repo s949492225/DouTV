@@ -2701,12 +2701,9 @@ final class DouTVUITests: XCTestCase {
         let following = app.buttons["doutv.author.stat.following"]
         let followers = app.buttons["doutv.author.stat.followers"]
         XCTAssertTrue(following.waitForExistence(timeout: 5))
-        let relationNavigation: [XCUIRemote.Button] = [
-            .down, .down, .down, .left, .right, .up, .down, .left, .right
-        ]
-        for direction in relationNavigation
+        for _ in 0..<10
         where !following.hasFocus && !followers.hasFocus {
-            press(direction)
+            press(.up)
             pause()
         }
         XCTAssertTrue(
@@ -2732,9 +2729,6 @@ final class DouTVUITests: XCTestCase {
                 timeout: 3
             )
         )
-        press(.right)
-        pause()
-        XCTAssertFalse(app.descendants(matching: .any)["doutv.seek.feedback"].exists)
         XCTAssertFalse(app.buttons["doutv.playback"].hasFocus)
         XCTAssertTrue(relationUser.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["doutv.relations.tab.following"].exists)
@@ -2749,18 +2743,38 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(waitUntilFocused(relationUser, timeout: 3))
         press(.select)
 
-        let nestedAuthor = app.descendants(matching: .any)[
-            "doutv.author.relation.nested.panel"
+        let authorPlayer = app.descendants(matching: .any)[
+            "doutv.author.player"
         ]
-        XCTAssertTrue(nestedAuthor.waitForExistence(timeout: 5))
+        XCTAssertTrue(authorPlayer.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            authorPlayer.descendants(matching: .any)["doutv.author.panel"]
+                .waitForExistence(timeout: 5)
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)[
+                "doutv.author.relation.nested.panel"
+            ].exists
+        )
         XCTAssertEqual(app.state, .runningForeground)
-        XCTAssertFalse(app.buttons["doutv.playback"].hasFocus)
+        XCTAssertFalse(
+            authorPlayer.buttons["doutv.playback"].firstMatch.hasFocus
+        )
 
         press(.menu)
         pause(0.6)
         XCTAssertEqual(app.state, .runningForeground)
-        XCTAssertTrue(nestedAuthor.waitForNonExistence(timeout: 2))
-        XCTAssertTrue(relationsPanel.exists)
+        XCTAssertTrue(authorPlayer.exists)
+        XCTAssertTrue(
+            authorPlayer.descendants(matching: .any)["doutv.author.panel"]
+                .waitForNonExistence(timeout: 2)
+        )
+
+        press(.menu)
+        pause(0.6)
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertFalse(authorPlayer.exists)
+        XCTAssertTrue(relationsPanel.waitForExistence(timeout: 2))
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.sidebar.panel"].exists
         )
@@ -3666,6 +3680,140 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    func testProfileFollowingUserOpensAuthorPlaybackWithPanelVisible() {
+        assertProfileRelationUserRevealsAuthorPlayback(
+            rawValue: "following",
+            title: "关注"
+        )
+    }
+
+    @MainActor
+    func testProfileFollowerUserOpensAuthorPlaybackWithPanelVisible() {
+        assertProfileRelationUserRevealsAuthorPlayback(
+            rawValue: "followers",
+            title: "粉丝"
+        )
+    }
+
+    @MainActor
+    func testAuthorPlaybackWithoutWorksKeepsPanelAndRetryFocus() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_AUTHENTICATED"] = "1"
+        app.launchEnvironment["DOUTV_UI_START_SECTION"] = "profile"
+        app.launchEnvironment["DOUTV_UI_EMPTY_AUTHOR_WORKS"] = "1"
+        app.launch()
+
+        openAuthenticatedProfileRelation(
+            rawValue: "followers",
+            title: "粉丝"
+        )
+        let user = app.buttons
+            .matching(identifier: "doutv.relations.user")
+            .firstMatch
+        XCTAssertTrue(user.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilFocused(user, timeout: 3))
+        press(.select)
+
+        let authorPlayer = app.descendants(matching: .any)[
+            "doutv.author.player"
+        ]
+        XCTAssertTrue(authorPlayer.waitForExistence(timeout: 5))
+        let authorPanel =
+            authorPlayer.descendants(matching: .any)["doutv.author.panel"]
+        XCTAssertTrue(authorPanel.waitForExistence(timeout: 5))
+        let retry = authorPanel.buttons["doutv.author.retry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        let focusState = authorPanel.descendants(matching: .any)[
+            "doutv.author.focus.state"
+        ]
+        XCTAssertTrue(focusState.waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            waitUntilFocused(retry, timeout: 5),
+            "Logical author focus: " +
+                "\(focusState.value as? String ?? "nil")"
+        )
+        XCTAssertEqual(focusState.value as? String, "retry")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    @MainActor
+    func testDelayedAuthorWorksCannotFocusPoppedRoute() {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_AUTHENTICATED"] = "1"
+        app.launchEnvironment["DOUTV_UI_START_SECTION"] = "profile"
+        app.launchEnvironment["DOUTV_UI_AUTHOR_WORKS_DELAY_MS"] = "5000"
+        app.launch()
+
+        openAuthenticatedProfileRelation(
+            rawValue: "following",
+            title: "关注"
+        )
+        let relationUser = app.buttons
+            .matching(identifier: "doutv.relations.user")
+            .firstMatch
+        XCTAssertTrue(relationUser.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilFocused(relationUser, timeout: 3))
+        let relationUserFrame = relationUser.frame
+        press(.select)
+
+        let authorPlayer = app.descendants(matching: .any)[
+            "doutv.author.player"
+        ]
+        XCTAssertTrue(authorPlayer.waitForExistence(timeout: 3))
+        let authorPanel =
+            authorPlayer.descendants(matching: .any)["doutv.author.panel"]
+        XCTAssertTrue(authorPanel.waitForExistence(timeout: 3))
+
+        press(.menu)
+        pause(0.4)
+        XCTAssertTrue(authorPanel.waitForNonExistence(timeout: 2))
+        press(.menu)
+        pause(0.5)
+        XCTAssertFalse(authorPlayer.exists)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.relations.panel"]
+                .waitForExistence(timeout: 3)
+        )
+        XCTAssertTrue(waitUntilFocused(relationUser, timeout: 3))
+        XCTAssertEqual(
+            relationUser.frame.minX,
+            relationUserFrame.minX,
+            accuracy: 2
+        )
+        XCTAssertEqual(
+            relationUser.frame.minY,
+            relationUserFrame.minY,
+            accuracy: 2
+        )
+
+        pause(5.5)
+
+        XCTAssertFalse(authorPlayer.exists)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.author.panel"].exists
+        )
+        XCTAssertTrue(
+            waitUntilFocused(relationUser, timeout: 3)
+        )
+        let profileRouteState = app.descendants(matching: .any)[
+            "doutv.profile.route.state"
+        ]
+        let topLevelRouteState = app.descendants(matching: .any)[
+            "doutv.route.focus.state"
+        ]
+        XCTAssertTrue(
+            (profileRouteState.value as? String)?
+                .contains("subroute:relations.following") == true
+        )
+        XCTAssertTrue(
+            (topLevelRouteState.value as? String)?
+                .contains("active:route.root.profile") == true
+        )
+    }
+
+    @MainActor
     func testEmptyRelationsPanelFocusesRetryAndClosesWithMenu() {
         app.terminate()
         app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
@@ -3803,6 +3951,241 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    private func assertProfileRelationUserRevealsAuthorPlayback(
+        rawValue: String,
+        title: String
+    ) {
+        app.terminate()
+        app.launchEnvironment["DOUTV_UI_FIXTURE"] = "1"
+        app.launchEnvironment["DOUTV_UI_AUTHENTICATED"] = "1"
+        app.launchEnvironment["DOUTV_UI_START_SECTION"] = "profile"
+        app.launchEnvironment["DOUTV_UI_AUTHOR_WORKS_DELAY_MS"] = "800"
+        app.launchEnvironment["DOUTV_UI_AUTHOR_PROFILE_ERROR"] = "1"
+        app.launch()
+
+        openAuthenticatedProfileRelation(
+            rawValue: rawValue,
+            title: title
+        )
+        let topLevelRouteState = app.descendants(matching: .any)[
+            "doutv.route.focus.state"
+        ]
+        let profileRouteState = app.descendants(matching: .any)[
+            "doutv.profile.route.state"
+        ]
+        XCTAssertTrue(topLevelRouteState.waitForExistence(timeout: 3))
+        XCTAssertTrue(profileRouteState.waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            (topLevelRouteState.value as? String)?
+                .contains("active:route.root.profile") == true
+        )
+        XCTAssertTrue(
+            (topLevelRouteState.value as? String)?.contains("depth:1") == true
+        )
+        XCTAssertTrue(
+            (profileRouteState.value as? String)?
+                .contains("subroute:relations.\(rawValue)") == true
+        )
+        XCTAssertTrue(
+            (profileRouteState.value as? String)?.contains("depth:2") == true
+        )
+        let profilePageInstance = routeField(
+            profileRouteState.value as? String,
+            "page"
+        )
+        let relationInstance = routeField(
+            profileRouteState.value as? String,
+            "activeInstance"
+        )
+        let relationState = app.descendants(matching: .any)[
+            "doutv.relations.state"
+        ]
+        XCTAssertTrue(relationState.waitForExistence(timeout: 3))
+        let stateBeforePlayback = relationState.value as? String
+        let relationUser = app.buttons
+            .matching(identifier: "doutv.relations.user")
+            .firstMatch
+        XCTAssertTrue(relationUser.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilFocused(relationUser, timeout: 3))
+        press(.select)
+
+        let authorPlayer = app.descendants(matching: .any)[
+            "doutv.author.player"
+        ]
+        XCTAssertTrue(authorPlayer.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            (topLevelRouteState.value as? String)?
+                .contains("active:route.root.profile") == true
+        )
+        XCTAssertTrue(
+            (topLevelRouteState.value as? String)?.contains("depth:1") == true
+        )
+        XCTAssertTrue(
+            (profileRouteState.value as? String)?
+                .contains("subroute:author.") == true
+        )
+        XCTAssertTrue(
+            (profileRouteState.value as? String)?.contains("depth:3") == true
+        )
+        let authorPanel =
+            authorPlayer.descendants(matching: .any)["doutv.author.panel"]
+        XCTAssertTrue(authorPanel.waitForExistence(timeout: 5))
+        let queueInstance = routeField(
+            profileRouteState.value as? String,
+            "queue"
+        )
+        XCTAssertNotEqual(queueInstance, nil)
+        XCTAssertFalse(
+            authorPlayer.descendants(matching: .any)[
+                "doutv.author.relation.nested.panel"
+            ].exists
+        )
+
+        let initialPanelTargets = [
+            authorPanel.buttons["doutv.author.follow"],
+            authorPanel.buttons["doutv.author.stat.following"],
+            authorPanel.buttons["doutv.author.stat.followers"],
+            authorPanel.buttons["doutv.author.mode.toggle"],
+            authorPanel.buttons
+                .matching(identifier: "doutv.author.work")
+                .firstMatch,
+            authorPanel.buttons["doutv.author.retry"]
+        ]
+        XCTAssertTrue(
+            waitUntilAnyFocused(initialPanelTargets, timeout: 3),
+            "Expected author panel focus, route state: " +
+                "\(profileRouteState.value as? String ?? "nil")"
+        )
+        XCTAssertFalse(
+            relationUser.exists,
+            "Covered relation row must leave the accessibility focus tree"
+        )
+        XCTAssertFalse(
+            app.buttons["profile.relations.\(rawValue)"].exists,
+            "Covered profile metric must leave the accessibility focus tree"
+        )
+
+        let work = authorPanel.buttons
+            .matching(identifier: "doutv.author.work")
+            .firstMatch
+        XCTAssertTrue(work.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilFocused(work, timeout: 5))
+        XCTAssertTrue(work.label.contains("正在播放"))
+
+        press(.menu)
+        pause(0.5)
+        XCTAssertTrue(authorPlayer.exists)
+        XCTAssertTrue(authorPanel.waitForNonExistence(timeout: 2))
+        XCTAssertEqual(
+            routeField(
+                profileRouteState.value as? String,
+                "queue"
+            ),
+            queueInstance
+        )
+        XCTAssertTrue(
+            (profileRouteState.value as? String)?
+                .contains("subroute:author.") == true
+        )
+        XCTAssertTrue(
+            (topLevelRouteState.value as? String)?
+                .contains("active:route.root.profile") == true
+        )
+        let playback = authorPlayer.buttons["doutv.playback"].firstMatch
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+
+        press(.menu)
+        pause(0.6)
+        XCTAssertFalse(authorPlayer.exists)
+        let relations = app.descendants(matching: .any)[
+            "doutv.relations.panel"
+        ]
+        XCTAssertTrue(relations.waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            (profileRouteState.value as? String)?
+                .contains("subroute:relations.\(rawValue)") == true
+        )
+        XCTAssertTrue(
+            (profileRouteState.value as? String)?.contains("depth:2") == true
+        )
+        XCTAssertEqual(
+            routeField(
+                profileRouteState.value as? String,
+                "page"
+            ),
+            profilePageInstance
+        )
+        XCTAssertEqual(
+            routeField(
+                profileRouteState.value as? String,
+                "activeInstance"
+            ),
+            relationInstance
+        )
+        XCTAssertEqual(
+            app.descendants(matching: .any)["doutv.relations.state"]
+                .value as? String,
+            stateBeforePlayback
+        )
+        XCTAssertTrue(waitUntilFocused(relationUser, timeout: 3))
+
+        press(.menu)
+        pause(0.5)
+        XCTAssertTrue(
+            waitUntilFocused(
+                app.buttons["profile.relations.\(rawValue)"],
+                timeout: 3
+            )
+        )
+        XCTAssertTrue(
+            (profileRouteState.value as? String)?
+                .contains("subroute:root") == true
+        )
+        XCTAssertTrue(
+            (profileRouteState.value as? String)?.contains("depth:1") == true
+        )
+        XCTAssertEqual(
+            routeField(
+                profileRouteState.value as? String,
+                "page"
+            ),
+            profilePageInstance
+        )
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    @MainActor
+    private func openAuthenticatedProfileRelation(
+        rawValue: String,
+        title: String
+    ) {
+        XCTAssertTrue(
+            app.staticTexts["profile.header.title"]
+                .waitForExistence(timeout: 8)
+        )
+        let metric = app.buttons["profile.relations.\(rawValue)"]
+        XCTAssertTrue(metric.waitForExistence(timeout: 5))
+        let route: [XCUIRemote.Button] = [
+            .up, .up, .left, .right, .up, .left, .right
+        ]
+        for direction in route where !metric.hasFocus {
+            press(direction)
+            pause()
+        }
+        XCTAssertTrue(waitUntilFocused(metric, timeout: 3))
+        press(.select)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["doutv.relations.panel"]
+                .waitForExistence(timeout: 5)
+        )
+        XCTAssertTrue(
+            app.staticTexts["doutv.relations.title"]
+                .label
+                .hasPrefix(title)
+        )
+    }
+
+    @MainActor
     private func openSidebar(expectedFocus: XCUIElement? = nil) {
         if app.buttons["doutv.action.author"].exists {
             press(.menu)
@@ -3888,6 +4271,18 @@ final class DouTVUITests: XCTestCase {
             object: element
         )
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+    }
+
+    private func routeField(
+        _ value: String?,
+        _ key: String
+    ) -> String? {
+        guard let value else { return nil }
+        let prefix = "\(key):"
+        return value
+            .split(separator: ",")
+            .first(where: { $0.hasPrefix(prefix) })
+            .map { String($0.dropFirst(prefix.count)) }
     }
 
     private func waitUntilAnyFocused(

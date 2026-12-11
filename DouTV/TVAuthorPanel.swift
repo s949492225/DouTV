@@ -2,7 +2,7 @@ import DouTVCore
 import SwiftUI
 
 @MainActor
-final class TVAuthorPanelCache {
+final class TVAuthorPanelCache: ObservableObject {
     let authorKey: String
     var pager: AuthorWorksPager
     var relatedPager = AuthorWorksPager()
@@ -20,6 +20,8 @@ final class TVAuthorPanelCache {
     var profileLoadCount = 0
     var worksPrefetchTask: Task<Void, Never>?
     var profilePrefetchTask: Task<Void, Never>?
+    var initialPlaybackLoading = false
+    @Published private(set) var revision = 0
 
     init(
         item: FeedItem,
@@ -48,6 +50,10 @@ final class TVAuthorPanelCache {
             ?? item.author.name
         return key == authorKey
     }
+
+    func notifyChanged() {
+        revision &+= 1
+    }
 }
 
 struct TVAuthorPanel: View {
@@ -57,7 +63,9 @@ struct TVAuthorPanel: View {
     let focusesCurrentWorkOnOpen: Bool
     let activationToken: Int
     let isPresented: Bool
-    private let cache: TVAuthorPanelCache
+    let routeIsActiveOverride: Bool?
+    let onRouteFocusChanged: ((String) -> Void)?
+    @ObservedObject private var cache: TVAuthorPanelCache
 
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: AuthorPanelFocus?
@@ -78,13 +86,13 @@ struct TVAuthorPanel: View {
     @State private var recentWorkID: String?
     @State private var panelGeneration = 0
     @State private var relationTarget: RelationTarget?
-    @State private var relationAuthorItem: FeedItem?
     @State private var handledActivationToken = Int.min
     @State private var activationFocusTask: Task<Void, Never>?
     @State private var selectActivationTask: Task<Void, Never>?
     @State private var acceptsSelect = false
     @State private var worksLoadCount = 0
     @State private var profileLoadCount = 0
+    @State private var initialPlaybackLoading = false
 
     private enum AuthorPanelFocus: Hashable {
         case follow
@@ -106,6 +114,7 @@ struct TVAuthorPanel: View {
         let id = UUID()
         let kind: FeedRelationKind
         let profile: FeedUserProfile
+        let routeToken: TVRouteFocusToken
     }
 
     private let columns = [
@@ -120,7 +129,9 @@ struct TVAuthorPanel: View {
         cache: TVAuthorPanelCache? = nil,
         focusesCurrentWorkOnOpen: Bool = false,
         activationToken: Int = 0,
-        isPresented: Bool = true
+        isPresented: Bool = true,
+        routeIsActiveOverride: Bool? = nil,
+        onRouteFocusChanged: ((String) -> Void)? = nil
     ) {
         let resolvedCache = cache ?? TVAuthorPanelCache(
             item: item,
@@ -134,7 +145,9 @@ struct TVAuthorPanel: View {
         self.focusesCurrentWorkOnOpen = focusesCurrentWorkOnOpen
         self.activationToken = activationToken
         self.isPresented = isPresented
-        self.cache = resolvedCache
+        self.routeIsActiveOverride = routeIsActiveOverride
+        self.onRouteFocusChanged = onRouteFocusChanged
+        _cache = ObservedObject(wrappedValue: resolvedCache)
         _pager = State(initialValue: resolvedCache.pager)
         _relatedPager = State(initialValue: resolvedCache.relatedPager)
         _contentMode = State(
@@ -156,6 +169,9 @@ struct TVAuthorPanel: View {
         _profileLoadCount = State(
             initialValue: resolvedCache.profileLoadCount
         )
+        _initialPlaybackLoading = State(
+            initialValue: resolvedCache.initialPlaybackLoading
+        )
     }
 
     var body: some View {
@@ -174,9 +190,9 @@ struct TVAuthorPanel: View {
                 elevated: true
             )
             .clipShape(TVDesign.floatingPageShape)
-            .disabled(relationTarget != nil || relationAuthorItem != nil)
-            .accessibilityHidden(relationTarget != nil || relationAuthorItem != nil)
-            .opacity(relationTarget == nil && relationAuthorItem == nil ? 1 : 0)
+            .disabled(relationTarget != nil)
+            .accessibilityHidden(relationTarget != nil)
+            .opacity(relationTarget == nil ? 1 : 0)
 
             relationOverlayLayer
         }
@@ -190,6 +206,9 @@ struct TVAuthorPanel: View {
         }
         .focusSection()
         .focusScope(panelFocusScope)
+        .onChange(of: focused) { _, target in
+            updateActivePanelRouteFocus(target)
+        }
         .onExitCommand(perform: onClose)
         .onAppear {
             guard isPresented else { return }
@@ -198,7 +217,7 @@ struct TVAuthorPanel: View {
             if let preferredWorkID {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(120))
-                    guard relationTarget == nil, relationAuthorItem == nil else {
+                    guard routeAllowsAuthorPanelFocus else {
                         return
                     }
                     focused = .work(preferredWorkID)
@@ -209,12 +228,7 @@ struct TVAuthorPanel: View {
         }
         .task {
             await cache.worksPrefetchTask?.value
-            pager = cache.pager
-            relatedPager = cache.relatedPager
-            profile = cache.profile ?? profile
-            profileError = cache.profileError
-            worksNeedsLogin = cache.worksNeedsLogin
-            errorMessage = cache.errorMessage
+            synchronizeCache()
             if profile == nil, item.author.hasExtendedProfile {
                 profile = item.author.profile()
             }
@@ -276,6 +290,16 @@ struct TVAuthorPanel: View {
                 focused = nil
             }
         }
+        .onChange(of: cache.revision) { _, _ in
+            synchronizeCache()
+            guard isPresented else { return }
+            Task { @MainActor in
+                await focusAfterPublishedLaunchStateUpdate()
+            }
+        }
+        .onChange(of: activationToken) { _, token in
+            refreshFromCacheForActivation(token)
+        }
         .onDisappear {
             activationFocusTask?.cancel()
             selectActivationTask?.cancel()
@@ -291,6 +315,12 @@ struct TVAuthorPanel: View {
                     "works:\(worksLoadCount),profile:\(profileLoadCount)"
                 )
                 .accessibilityIdentifier("doutv.author.load-counts")
+            Color.clear
+                .frame(width: 1, height: 1)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Author panel focus")
+                .accessibilityValue(authorFocusStateValue)
+                .accessibilityIdentifier("doutv.author.focus.state")
         }
         #endif
         .accessibilityElement(children: .contain)
@@ -298,27 +328,38 @@ struct TVAuthorPanel: View {
         .accessibilityIdentifier("doutv.author.panel")
     }
 
+    #if DEBUG
+    private var authorFocusStateValue: String {
+        switch focused {
+        case .follow:
+            "follow"
+        case .relation(let kind):
+            "relation.\(kind.rawValue)"
+        case .contentModePicker:
+            "content.mode"
+        case .loginWorks:
+            "login.works"
+        case .work(let id):
+            "work.\(id)"
+        case .retry:
+            "retry"
+        case nil:
+            "none"
+        }
+    }
+    #endif
+
     @ViewBuilder
     private var relationOverlayLayer: some View {
-        if let authorItem = relationAuthorItem {
-            TVAuthorPanel(
-                model: model,
-                item: authorItem,
-                onClose: closeRelationAuthor
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .tvTrailingPanelEntrance(
-                distance: TVDesign.trailingPanelWidth
-            )
-            .transition(.identity)
-            .zIndex(4)
-            .accessibilityIdentifier("doutv.author.relation.nested.panel")
-        } else if let target = relationTarget {
+        if let target = relationTarget {
             TVRelationsPanel(
                 model: model,
                 profile: target.profile,
                 kind: target.kind,
-                isCovered: relationAuthorItem != nil,
+                isCovered: !model.isFocusRouteInstanceActive(
+                    target.routeToken.instanceID
+                ),
+                routeInstanceID: target.routeToken.instanceID,
                 onClose: closeRelations,
                 onOpenUser: openRelationUser
             )
@@ -453,7 +494,16 @@ struct TVAuthorPanel: View {
                 followMessage = "作者资料正在加载"
                 return
             }
-            relationTarget = RelationTarget(kind: kind, profile: profile)
+            focused = nil
+            let routeToken = model.pushFocusRoute(
+                routeID: "route.relations.\(kind.rawValue)",
+                focusScopeID: "relations.\(kind.rawValue).focus"
+            )
+            relationTarget = RelationTarget(
+                kind: kind,
+                profile: profile,
+                routeToken: routeToken
+            )
         } label: {
             profileStatContent(
                 FeedFormatting.compactCount(value),
@@ -617,7 +667,7 @@ struct TVAuthorPanel: View {
 
     @ViewBuilder
     private var worksContent: some View {
-        if loading, works.isEmpty {
+        if loading || initialPlaybackLoading, works.isEmpty {
             VStack(spacing: 18) {
                 ProgressView().controlSize(.large)
                 Text("正在加载作者作品")
@@ -639,6 +689,10 @@ struct TVAuthorPanel: View {
                 }
                 .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
                 .focused($focused, equals: .retry)
+                .prefersDefaultFocus(
+                    focused == .retry,
+                    in: panelFocusScope
+                )
                 .accessibilityIdentifier("doutv.author.retry")
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -653,6 +707,10 @@ struct TVAuthorPanel: View {
                 }
                 .buttonStyle(TVFocusedButtonStyle(shape: AnyShape(Capsule())))
                 .focused($focused, equals: .retry)
+                .prefersDefaultFocus(
+                    focused == .retry,
+                    in: panelFocusScope
+                )
                 .accessibilityIdentifier("doutv.author.retry")
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -737,7 +795,7 @@ struct TVAuthorPanel: View {
                     }
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(360))
-                        guard relationTarget == nil, relationAuthorItem == nil else {
+                        guard routeAllowsAuthorPanelFocus else {
                             return
                         }
                         resetFocus(in: panelFocusScope)
@@ -828,6 +886,17 @@ struct TVAuthorPanel: View {
     private func load(reset: Bool) async {
         guard reset || (!loading && hasMore) else { return }
         let requestedMode = contentMode
+        if reset,
+           requestedMode == .works,
+           model.isRelationAuthorPlaybackLaunch(for: item) {
+            guard !loading else { return }
+            loading = true
+            await model.retryRelationAuthorPlaybackInitialPage()
+            loading = false
+            synchronizeCache()
+            await focusAfterPublishedLaunchStateUpdate()
+            return
+        }
         if reset {
             guard !loading else { return }
             if requestedMode == .works {
@@ -934,41 +1003,58 @@ struct TVAuthorPanel: View {
     private func closeRelations() {
         guard let target = relationTarget else { return }
         focused = nil
+        model.popFocusRoute(
+            model.activeRouteToken(
+                for: target.routeToken.instanceID
+            ) ?? target.routeToken
+        )
+        let restoredRouteToken = model.activeRouteToken
         relationTarget = nil
         Task { @MainActor in
-            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(60))
+            guard
+                let restoredRouteToken,
+                model.isFocusRouteActive(restoredRouteToken)
+            else {
+                return
+            }
             focused = .relation(target.kind)
             resetFocus(in: panelFocusScope)
         }
     }
 
-    private func openRelationUser(_ user: FeedRelationUser) {
-        relationAuthorItem = FeedItem(
-            id: "relation-author-\(user.id)",
-            desc: "",
-            width: 0,
-            height: 0,
-            duration: 0,
-            cover: user.avatar,
-            author: user.author,
-            stats: FeedStats()
-        )
-    }
-
-    private func closeRelationAuthor() {
-        relationAuthorItem = nil
+    private func openRelationUser(
+        _ user: FeedRelationUser,
+        _ returnState: FeedRelationListReturnState
+    ) {
+        Task {
+            await model.openRelationAuthorPlayback(
+                user,
+                returnState: returnState
+            )
+        }
     }
 
     private func focusInitialControl() async {
         for _ in 0..<20 where works.isEmpty {
             try? await Task.sleep(for: .milliseconds(50))
         }
-        guard relationTarget == nil, relationAuthorItem == nil else { return }
+        guard routeAllowsAuthorPanelFocus else { return }
+        guard isAtInitialFocusAnchor else { return }
         resetFocus(in: panelFocusScope)
         try? await Task.sleep(for: .milliseconds(120))
-        guard relationTarget == nil, relationAuthorItem == nil else { return }
-        focused = preferredWorkID.map(AuthorPanelFocus.work)
-            ?? .relation(.following)
+        guard routeAllowsAuthorPanelFocus else { return }
+        if let preferredWorkID {
+            guard isAtInitialFocusAnchor else { return }
+            focused = .work(preferredWorkID)
+        } else if initialPlaybackLoading {
+            if isAtInitialFocusAnchor {
+                focused = .relation(.following)
+            }
+        } else {
+            focused = .retry
+            resetFocus(in: panelFocusScope)
+        }
     }
 
     private var preferredWorkID: String? {
@@ -985,12 +1071,14 @@ struct TVAuthorPanel: View {
     }
 
     private func focusInitialWork(reset: Bool) async {
-        guard relationTarget == nil, relationAuthorItem == nil else { return }
+        guard routeAllowsAuthorPanelFocus else { return }
+        guard isAtInitialFocusAnchor else { return }
         if reset {
             resetFocus(in: panelFocusScope)
         }
         try? await Task.sleep(for: .milliseconds(220))
-        guard relationTarget == nil, relationAuthorItem == nil else { return }
+        guard routeAllowsAuthorPanelFocus else { return }
+        guard isAtInitialFocusAnchor else { return }
         if focused != nil, !reset {
             resetFocus(in: panelFocusScope)
             return
@@ -999,6 +1087,114 @@ struct TVAuthorPanel: View {
             focused = .work(preferredWorkID)
         } else {
             focused = .retry
+            resetFocus(in: panelFocusScope)
+        }
+    }
+
+    private var isAtInitialFocusAnchor: Bool {
+        focused == nil || focused == .relation(.following)
+    }
+
+    private func synchronizeCache() {
+        pager = cache.pager
+        relatedPager = cache.relatedPager
+        profile = cache.profile ?? profile
+        profileError = cache.profileError
+        worksNeedsLogin = cache.worksNeedsLogin
+        errorMessage = cache.errorMessage
+        initialPlaybackLoading = cache.initialPlaybackLoading
+    }
+
+    private func focusAfterPublishedLaunchStateUpdate() async {
+        guard routeAllowsAuthorPanelFocus else { return }
+        if initialPlaybackLoading {
+            if focused == nil {
+                focused = .relation(.following)
+            }
+            return
+        }
+        resetFocus(in: panelFocusScope)
+        try? await Task.sleep(for: .milliseconds(120))
+        guard
+            !Task.isCancelled,
+            routeAllowsAuthorPanelFocus,
+            (
+                preferredWorkID != nil
+                    ? isAtInitialFocusAnchor
+                    : true
+            )
+        else {
+            return
+        }
+        if let preferredWorkID {
+            focused = .work(preferredWorkID)
+        } else {
+            focused = .retry
+        }
+    }
+
+    private func refreshFromCacheForActivation(_ token: Int) {
+        guard handledActivationToken != token else { return }
+        handledActivationToken = token
+        synchronizeCache()
+        Task { @MainActor in
+            await focusAfterPublishedLaunchStateUpdate()
+        }
+    }
+
+    private var routeAllowsAuthorPanelFocus: Bool {
+        guard relationTarget == nil else { return false }
+        if let routeIsActiveOverride {
+            return routeIsActiveOverride
+        }
+        if let context = model.authorPlaybackContext {
+            if !context.ownsModelRoute {
+                return model.isProfileOwnedAuthorPlayback
+            }
+            return model.isFocusRouteInstanceActive(
+                context.routeToken.instanceID
+            )
+        }
+        return model.activeRouteID?.hasPrefix("route.root.") == true
+    }
+
+    private func updateActivePanelRouteFocus(
+        _ target: AuthorPanelFocus?
+    ) {
+        let controlID = target.map(authorPanelFocusIdentifier)
+        if let onRouteFocusChanged {
+            onRouteFocusChanged(controlID ?? "none")
+            return
+        }
+        guard
+            let token = model.activeRouteToken,
+            token.routeID.hasPrefix("route.root.")
+                || token.routeID == "route.author.playback"
+        else {
+            return
+        }
+        model.updateActiveRouteFocus(
+            for: token,
+            controlID: controlID
+        )
+    }
+
+    private func authorPanelFocusIdentifier(
+        _ target: AuthorPanelFocus
+    ) -> String {
+        switch target {
+        case .follow:
+            "follow"
+        case .relation(let kind):
+            "relation.\(kind.rawValue)"
+        case .contentModePicker:
+            "content.mode"
+        case .loginWorks:
+            "login.works"
+        case .work(let id):
+            "work.\(id)"
+        case .retry:
+            "retry"
         }
     }
 
@@ -1014,6 +1210,7 @@ struct TVAuthorPanel: View {
             guard
                 !Task.isCancelled,
                 isPresented,
+                routeAllowsAuthorPanelFocus,
                 focusesCurrentWorkOnOpen,
                 token == nil || token == activationToken
             else {
@@ -1030,12 +1227,14 @@ struct TVAuthorPanel: View {
                 guard
                     !Task.isCancelled,
                     isPresented,
+                    routeAllowsAuthorPanelFocus,
                     token == nil || token == activationToken
                 else {
                     return
                 }
                 resetFocus(in: panelFocusScope)
                 try? await Task.sleep(for: .milliseconds(80))
+                guard routeAllowsAuthorPanelFocus else { return }
                 focused = .work(currentID)
                 resetFocus(in: panelFocusScope)
                 return
@@ -1073,13 +1272,13 @@ struct TVAuthorPanel: View {
             try? await Task.sleep(for: .milliseconds(700))
             guard
                 model.authorPlaybackContext == nil,
-                relationTarget == nil,
-                relationAuthorItem == nil
+                routeAllowsAuthorPanelFocus
             else {
                 return
             }
             resetFocus(in: panelFocusScope)
             try? await Task.sleep(for: .milliseconds(100))
+            guard routeAllowsAuthorPanelFocus else { return }
             focused = .work(lastWatchedID)
             resetFocus(in: panelFocusScope)
         }
@@ -1156,6 +1355,7 @@ struct TVAuthorPanel: View {
         cache.recentWorkID = recentWorkID
         cache.worksLoadCount = worksLoadCount
         cache.profileLoadCount = profileLoadCount
+        cache.initialPlaybackLoading = initialPlaybackLoading
     }
 }
 

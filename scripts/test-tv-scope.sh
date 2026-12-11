@@ -14,12 +14,14 @@ Scopes:
   core-focus          Focus routing and formatting
   core-pages          Relations and feed pagination
   core-player         Playback and presentation state
+  core-route          Profile subroute identity and author launch context
   core-all            All DouTVCore tests
   tv-author-unit      Author model and restore behavior
   tv-author-panel-ui  Author page geometry and two-row work grid
   tv-author-ui        Author panel, relations, and scoped work playback
   tv-profile-guest-ui Signed-out profile login entry and continue watching
   tv-profile-ui       Signed-out, signed-in, and relation profile flows
+  tv-profile-route-ui Relation user to author playback and nested Menu return
   tv-feed-ui          Feed remote, menus, seeking, and action rail
   tv-feed-seek-ui     Feed progress tap, drag, hold, and focus behavior
   tv-feed-chrome-ui   Feed paging, sidebar, and playback-chrome visibility
@@ -106,6 +108,10 @@ case "$scope" in
         run_core_tests --filter PlayerStateTests
         run_core_tests --filter TVPresentationStackTests
         ;;
+    core-route)
+        run_core_tests --filter TVRouteFocusStackTests
+        run_core_tests --filter AuthorPlaybackLaunchTests
+        ;;
     core-all)
         run_core_tests
         ;;
@@ -142,6 +148,15 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testAuthenticatedProfileExposesLogoutConfirmation" \
             "DouTVUITests/DouTVUITests/testProfileFollowersPanelClosesWithMenuBeforeNavigation" \
             "DouTVUITests/DouTVUITests/testEmptyRelationsPanelFocusesRetryAndClosesWithMenu"
+        ;;
+    tv-profile-route-ui)
+        run_tv_tests \
+            "DouTVTests/FeedViewModelTests/testRelationAuthorOpensScopedPlaybackWithExpandedSeed" \
+            "DouTVTests/FeedViewModelTests/testProfileSubroutesPreservePageAndRelationsInstance" \
+            "DouTVUITests/DouTVUITests/testProfileFollowingUserOpensAuthorPlaybackWithPanelVisible" \
+            "DouTVUITests/DouTVUITests/testProfileFollowerUserOpensAuthorPlaybackWithPanelVisible" \
+            "DouTVUITests/DouTVUITests/testAuthorPlaybackWithoutWorksKeepsPanelAndRetryFocus" \
+            "DouTVUITests/DouTVUITests/testDelayedAuthorWorksCannotFocusPoppedRoute"
         ;;
     tv-feed-ui)
         run_tv_tests \
