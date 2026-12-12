@@ -5380,18 +5380,16 @@ final class FeedViewModel: ObservableObject {
         guard
             sequence.current == nil,
             let snapshot = startupCache.load(scope: cacheScope),
-            let restored = snapshot.sequence
+            snapshot.sequence != nil
         else {
             return
         }
-        let filteredItems = recommendationSeenHistory.filterUnseen(
-            preferredFeedItems(restored.items)
+        let filteredItems = preferredFeedItems(
+            snapshot.unseenItems(
+                seenIDs: recommendationSeenHistory.identifiers
+            )
         )
-        let survivingIDs = Set(filteredItems.map(\.id))
-        var next = FeedSequencer(items: filteredItems)
-        if survivingIDs.contains(snapshot.currentID) {
-            next.select(id: snapshot.currentID)
-        }
+        let next = FeedSequencer(items: filteredItems)
         guard let item = next.current else { return }
         sequence = next
         liked = Set(filteredItems.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
@@ -5424,6 +5422,9 @@ final class FeedViewModel: ObservableObject {
             FeedStartupSnapshot(
                 items: snapshotItems,
                 currentID: item.id,
+                watchedIDs: snapshotItems
+                    .map(\.id)
+                    .filter(recommendationSeenHistory.contains),
                 cachedAt: Date()
             ),
             scope: cacheScope

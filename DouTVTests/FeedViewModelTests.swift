@@ -775,8 +775,9 @@ final class FeedViewModelTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let cache = FeedStartupCache(directory: directory)
         let item = TVDemoData.items[0]
+        let unseen = TVDemoData.items[1]
         let snapshot = FeedStartupSnapshot(
-            items: [item],
+            items: [item, unseen],
             currentID: item.id,
             cachedAt: Date()
         )
@@ -795,7 +796,7 @@ final class FeedViewModelTests: XCTestCase {
         )
         model.restoreStartupSnapshotIfAvailable()
 
-        XCTAssertEqual(model.current?.id, item.id)
+        XCTAssertEqual(model.current?.id, unseen.id)
         XCTAssertFalse(model.initialLoadFinished)
         XCTAssertFalse(model.isWaitingForInitialFeed)
         XCTAssertFalse(model.progressVisible)

@@ -21,6 +21,20 @@ enum DouyinScripts {
       const text = String(value).trim();
       return text && text !== '0' ? text : null;
     };
+    const stableID = (value, stringValue) => {
+      const explicit = typeof stringValue === 'string'
+        ? stringValue.trim()
+        : '';
+      if (explicit && explicit !== '0') return explicit;
+      if (typeof value === 'string') {
+        const text = value.trim();
+        return text && text !== '0' ? text : '';
+      }
+      if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
+        return String(value);
+      }
+      return '';
+    };
     const douyinID = user => user
       ? scalarText(user.unique_id) || scalarText(user.short_id) || scalarText(user.uid)
       : null;
@@ -99,7 +113,7 @@ enum DouyinScripts {
         ...(aweme.cha_list || []).map(item => item && item.cha_name)
       ].filter(tag => typeof tag === 'string' && tag.trim()))];
       return {
-        id: String(aweme.aweme_id),
+        id: stableID(aweme.aweme_id, aweme.aweme_id_str),
         desc: aweme.desc || '',
         width: video.width || 0,
         height: video.height || 0,
@@ -110,7 +124,7 @@ enum DouyinScripts {
           name: author.nickname || '',
           avatar: first(author.avatar_thumb),
           secUid: author.sec_uid || null,
-          uid: author.uid ? String(author.uid) : null,
+          uid: stableID(author.uid, author.uid_str) || null,
           douyinID: douyinID(author),
           signature: author.signature || '',
           cover: imageURL(author.cover_url) || imageURL(author.white_cover_url),
@@ -137,7 +151,7 @@ enum DouyinScripts {
       };
     };
     const itemPlayable = item => !!(
-      item && item.play && !(item.images && item.images.length)
+      item && item.id && item.play && !(item.images && item.images.length)
     );
     """#
 
