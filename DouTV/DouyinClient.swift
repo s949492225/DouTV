@@ -4602,6 +4602,7 @@ private struct DouyinPlaybackStatsPage: Decodable {
 
 private struct RawAweme: Decodable {
     let id: FlexID?
+    let idString: FlexID?
     let desc: String?
     let video: RawVideo?
     let author: RawAuthor?
@@ -4617,6 +4618,7 @@ private struct RawAweme: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case id = "aweme_id"
+        case idString = "aweme_id_str"
         case desc
         case video
         case author
@@ -4633,7 +4635,7 @@ private struct RawAweme: Decodable {
 
     var feedItem: FeedItem? {
         guard
-            let id = id?.value,
+            let id = idString?.value ?? id?.value,
             let video,
             let play = video.playURL
         else {

@@ -58,6 +58,39 @@ final class RecommendationSeenHistoryTests: XCTestCase {
         XCTAssertTrue(history.contains("d"))
     }
 
+    func testSeenHistorySurvivesRelaunchBeforeCompaction() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let history = RecommendationSeenHistory(directory: directory)
+        history.activate(scope: "guest")
+        history.mark("watched-before-suspend")
+
+        // Do not call flush(): tvOS can terminate before the delayed compaction.
+        let reloaded = RecommendationSeenHistory(directory: directory)
+        reloaded.activate(scope: "guest")
+
+        XCTAssertTrue(reloaded.contains("watched-before-suspend"))
+    }
+
+    func testSeenHistoryClearRemovesPendingWrites() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let history = RecommendationSeenHistory(directory: directory)
+        history.activate(scope: "guest")
+        history.mark("temporary")
+        history.clear()
+
+        let reloaded = RecommendationSeenHistory(directory: directory)
+        reloaded.activate(scope: "guest")
+
+        XCTAssertFalse(reloaded.contains("temporary"))
+        XCTAssertEqual(reloaded.count, 0)
+    }
+
     func testSeenHistoryMigratesLegacyScopeOnce() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

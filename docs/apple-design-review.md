@@ -843,3 +843,38 @@ The final focused review found no Critical, High, or unresolved Medium issue in
 the changed surfaces. Physical Siri Remote feel remains a manual acceptance
 item, while simulator timing, focus targets, alignment, and reduced-motion
 behavior are covered.
+
+### v0.4.4 recommendation freshness durability
+
+**Summary: Good.** This release does not change the visible design system. It
+closes a content-repetition failure in the recommendation data path while
+preserving the established full-screen playback hierarchy, persistent chrome,
+and single-step remote behavior.
+
+`loading.md › Best practices` favors predictable content instead of making the
+same prior item reappear. Watched IDs now have an immediate account-scoped
+sidecar while the main history is compacted later. The startup snapshot carries
+its own watched set and treats the snapshot current item as watched, removing
+the process-termination window in which an old current video could return.
+
+`playing-video.md › Best practices` supports reliable continuation without
+surprising content replacement. Recommendation mapping now prefers the official
+lossless string ID, and unsafe numeric IDs without a string form are excluded
+rather than allowing JavaScript precision loss to collapse or corrupt queue
+identity.
+
+Verification passed:
+
+- 13 directly affected Core tests.
+- One deterministic JavaScriptCore lossless-ID test.
+- One real-network three-page merge test with no duplicate IDs and only
+  playable items.
+- Three directly affected tvOS unit tests.
+- Two focused UI tests in 22.904 seconds for recommendation refresh and
+  vertical paging.
+- Generic tvOS Debug and Release builds; final app version `0.4.4`, build `66`.
+
+The affected surfaces retain their existing visual language and accessibility
+behavior. No new glass, typography, spacing, focus, control, or motion treatment
+was introduced. The final focused review found no Critical, High, or unresolved
+Medium design issue.

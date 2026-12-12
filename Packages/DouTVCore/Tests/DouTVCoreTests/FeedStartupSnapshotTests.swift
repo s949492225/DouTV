@@ -45,6 +45,27 @@ final class FeedStartupSnapshotTests: XCTestCase {
         XCTAssertNil(snapshot.sequence)
     }
 
+    func testSnapshotNeverRestoresCurrentOrWatchedItemsAsUnseen() {
+        let current = item("current")
+        let watched = item("watched")
+        let fresh = item("fresh")
+        let snapshot = FeedStartupSnapshot(
+            items: [current, watched, fresh],
+            currentID: current.id,
+            watchedIDs: [watched.id],
+            cachedAt: Date()
+        )
+
+        XCTAssertEqual(
+            snapshot.unseenItems(seenIDs: []).map(\.id),
+            [fresh.id]
+        )
+        XCTAssertEqual(
+            snapshot.unseenItems(seenIDs: [fresh.id]).map(\.id),
+            []
+        )
+    }
+
     private func item(_ id: String) -> FeedItem {
         FeedItem(
             id: id,

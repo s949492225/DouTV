@@ -845,3 +845,45 @@ Reduce Motion, and accessibility labels. No Critical or High issue remains.
 Physical Siri Remote animation feel is still the only manual acceptance item;
 the simulator recording verifies geometry and timing, not remote-surface
 ergonomics.
+
+### v0.4.4 recommendation history durability and lossless IDs
+
+**Summary: Good.** The remaining duplicate path was a persistence-ordering
+failure rather than a queue-only deduplication failure. A recommendation item
+could enter playback and be written into the startup snapshot while its seen-ID
+record was still waiting for the two-second compaction task. If tvOS suspended
+or terminated the process in that window, the next launch saw the still-current
+snapshot item as unseen.
+
+Seen IDs are now mirrored immediately to an account-scoped sidecar before the
+delayed compacted file runs. Activation merges the sidecar back into the capped
+history, while clear and legacy-scope migration remove or absorb it correctly.
+Startup snapshots now carry their own `watchedIDs` and always treat their
+`currentID` as already watched, so snapshot creation, history compaction, and
+process termination cannot restore the previous current work as fresh.
+
+Recommendation mapping now prefers `aweme_id_str`. Numeric IDs outside
+JavaScript's safe-integer range are rejected when no lossless string is
+available rather than entering the queue with a truncated ID.
+
+Verification passed:
+
+- `RecommendationSeenHistoryTests` and `FeedStartupSnapshotTests` passed 13/13,
+  including relaunch before compaction, clear without pending residue,
+  snapshot-current exclusion, snapshot watched IDs, account isolation, capacity,
+  and one-time legacy migration.
+- The JavaScriptCore lossless-ID case passed: a string ID remained exact and an
+  unsafe numeric-only object was rejected.
+- A real-network case fetched 3 recommendation pages and merged them through
+  `RecommendationFeedPolicy`; the merged queue had no duplicate work IDs and
+  every entry was playable.
+- Three direct tvOS startup-snapshot/seen-history unit cases passed.
+- `testRemotePlayDoublePressRefreshesCurrentFeed` and
+  `testVerticalDirectionsSwitchVideos` passed together in 22.904 seconds.
+- Generic tvOS Debug and Release builds passed. The final Release app reports
+  version `0.4.4` and build `66`.
+
+Section 10 was reviewed for the affected recommendation refresh, startup
+restore, single-step paging, and preserved playback focus. No visual hierarchy,
+focus target, remote mapping, panel geometry, or accessibility treatment
+changed. No unresolved Critical, High, or Medium issue remains in this fix.

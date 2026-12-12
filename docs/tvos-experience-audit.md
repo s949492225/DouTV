@@ -220,6 +220,16 @@ repeated Down input without duplicate IDs. The complete Core, JavaScriptCore,
 tvOS unit, and non-opt-in UI suites passed with zero failures in the v0.3.6
 release run.
 
+**v0.4.4 residual-window follow-up:** The seen history previously relied on a
+two-second delayed compaction. If the process ended after a video entered
+playback but before compaction, the launch snapshot could still treat its
+current item as unseen. Seen IDs now have an immediate account-scoped sidecar,
+snapshots carry their own watched set, and the snapshot current item is always
+excluded. The recommendation mapper also prefers the lossless
+`aweme_id_str`. Core relaunch tests, a lossless JavaScriptCore case, a real
+three-page network merge, three direct tvOS unit cases, and two focused UI
+cases passed before v0.4.4 release.
+
 ## Verified working
 
 ### Author detail and scoped playback

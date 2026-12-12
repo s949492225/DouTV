@@ -14,6 +14,7 @@ public final class RecommendationSeenHistory {
     private var scope = ""
     private var order: [String] = []
     private var seen: Set<String> = []
+    private var pendingIDs: [String] = []
     private var persistTask: Task<Void, Never>?
 
     public init(
@@ -33,6 +34,11 @@ public final class RecommendationSeenHistory {
         order.count
     }
 
+    public var identifiers: Set<String> {
+        ensureActivated()
+        return seen
+    }
+
     public func activate(
         scope rawScope: String,
         migratingScopes legacyScopes: [String] = []
@@ -41,26 +47,33 @@ public final class RecommendationSeenHistory {
         guard nextScope != scope else { return }
         flush()
         scope = nextScope
-        let destination = fileURL(scope: nextScope)
-        if FileManager.default.fileExists(atPath: destination.path) {
-            order = Array(
-                Self.load(directory: directory, scope: nextScope)
-                    .suffix(capacity)
+        let persisted = Self.load(directory: directory, scope: nextScope)
+        let pending = Self.loadPending(directory: directory, scope: nextScope)
+        let destinationExists =
+            FileManager.default.fileExists(
+                atPath: fileURL(scope: nextScope).path
             )
-        } else {
+            || FileManager.default.fileExists(
+                atPath: pendingFileURL(scope: nextScope).path
+            )
+        if !destinationExists {
             let migrated = legacyScopes
                 .map(Self.sanitizedScope)
                 .filter { $0 != nextScope }
                 .flatMap {
                     Self.load(directory: directory, scope: $0)
+                        + Self.loadPending(directory: directory, scope: $0)
                 }
-            var seen = Set<String>()
-            order = Array(
-                migrated
-                    .filter { seen.insert($0).inserted }
-                    .suffix(capacity)
-            )
+            order = Self.normalized(migrated, capacity: capacity)
             if !order.isEmpty {
+                persist()
+            }
+        } else {
+            order = Self.normalized(
+                persisted + pending,
+                capacity: capacity
+            )
+            if !pending.isEmpty {
                 persist()
             }
         }
@@ -72,11 +85,13 @@ public final class RecommendationSeenHistory {
         ensureActivated()
         guard seen.insert(id).inserted else { return }
         order.append(id)
+        pendingIDs.append(id)
         if order.count > capacity {
             let overflow = order.count - capacity
             seen.subtract(order.prefix(overflow))
             order.removeFirst(overflow)
         }
+        persistPending()
         schedulePersist()
     }
 
@@ -96,6 +111,7 @@ public final class RecommendationSeenHistory {
         ensureActivated()
         order = []
         seen = []
+        pendingIDs = []
         persistTask?.cancel()
         persistTask = nil
         persist()
@@ -135,9 +151,33 @@ public final class RecommendationSeenHistory {
                 atomically: true,
                 encoding: .utf8
             )
+            pendingIDs = []
+            try? FileManager.default.removeItem(
+                at: pendingFileURL(scope: scope)
+            )
         } catch {
             // Recommendation history is an optimization; network loading
             // remains authoritative when local persistence fails.
+        }
+    }
+
+    /// A new mark is mirrored to a small append-only-equivalent sidecar
+    /// immediately. tvOS may suspend or terminate the process before the
+    /// compacted history task runs; the sidecar is merged back on activation.
+    private func persistPending() {
+        guard !scope.isEmpty, !pendingIDs.isEmpty else { return }
+        do {
+            try FileManager.default.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true
+            )
+            try pendingIDs.joined(separator: "\n").write(
+                to: pendingFileURL(scope: scope),
+                atomically: true,
+                encoding: .utf8
+            )
+        } catch {
+            // The in-memory set still prevents repeats for this process.
         }
     }
 
@@ -145,8 +185,21 @@ public final class RecommendationSeenHistory {
         directory.appendingPathComponent("\(scope).txt")
     }
 
+    private func pendingFileURL(scope: String) -> URL {
+        directory.appendingPathComponent("\(scope).pending.txt")
+    }
+
     private static func load(directory: URL, scope: String) -> [String] {
         let url = directory.appendingPathComponent("\(scope).txt")
+        return loadIDs(at: url)
+    }
+
+    private static func loadPending(directory: URL, scope: String) -> [String] {
+        let url = directory.appendingPathComponent("\(scope).pending.txt")
+        return loadIDs(at: url)
+    }
+
+    private static func loadIDs(at url: URL) -> [String] {
         guard
             let contents = try? String(contentsOf: url, encoding: .utf8)
         else {
@@ -156,6 +209,18 @@ public final class RecommendationSeenHistory {
             .split(separator: "\n")
             .map(String.init)
             .filter { !$0.isEmpty }
+    }
+
+    private static func normalized(
+        _ ids: [String],
+        capacity: Int
+    ) -> [String] {
+        var seen = Set<String>()
+        return Array(
+            ids
+                .filter { seen.insert($0).inserted }
+                .suffix(capacity)
+        )
     }
 
     private static func sanitizedScope(_ raw: String) -> String {

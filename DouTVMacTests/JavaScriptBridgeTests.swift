@@ -181,6 +181,56 @@ final class JavaScriptBridgeTests: XCTestCase {
         )
     }
 
+    func testFeedScriptUsesLosslessStringIDs() async throws {
+        let engine = DouyinJavaScriptEngine()
+        let fixture = #"""
+        {
+          "status_code": 0,
+          "has_more": 0,
+          "aweme_list": [{
+            "aweme_id": 7000000000000000001,
+            "aweme_id_str": "7000000000000000001",
+            "desc": "lossless id",
+            "video": {
+              "width": 1080,
+              "height": 1920,
+              "duration": 12000,
+              "play_addr": {"url_list": ["https://cdn.example/lossless.mp4"]}
+            },
+            "author": {"nickname": "exact-id"}
+          }, {
+            "aweme_id": 7000000000000000002,
+            "desc": "unsafe numeric id without string",
+            "video": {
+              "width": 1080,
+              "height": 1920,
+              "duration": 12000,
+              "play_addr": {"url_list": ["https://cdn.example/unsafe.mp4"]}
+            },
+            "author": {"nickname": "unsafe-id"}
+          }]
+        }
+        """#
+
+        let data = try await engine.run(
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.feed,
+            arguments: ["refresh": "1", "pull": "0"],
+            requestHandler: { request in
+                DouyinJSResponse(
+                    status: 200,
+                    body: fixture,
+                    url: "https://www.douyin.com" + request.path,
+                    headers: ""
+                )
+            }
+        )
+        let page = try JSONDecoder().decode(FeedPage.self, from: data)
+
+        XCTAssertEqual(page.items.count, 1)
+        XCTAssertEqual(page.items.first?.id, "7000000000000000001")
+    }
+
     func testPlaybackStatsScriptBuildsStartEvent() async throws {
         let engine = DouyinJavaScriptEngine()
         let data = try await engine.run(
@@ -1599,6 +1649,37 @@ final class JavaScriptBridgeTests: XCTestCase {
             XCTAssertTrue(status == 200 || status == 206, "Unexpected media status \(status)")
             XCTAssertFalse(mediaData.isEmpty)
         }
+    }
+
+    func testLiveRecommendationPagesMergeWithoutDuplicateIDsWhenEnabled()
+        async throws {
+        guard ProcessInfo.processInfo.environment["DOUTV_LIVE_TEST"] == "1" else {
+            throw XCTSkip("Set DOUTV_LIVE_TEST=1 to run the live Douyin integration test")
+        }
+        let client = DouyinClient()
+        var excluded = Set<String>()
+        var collected: [FeedItem] = []
+
+        for _ in 0..<3 {
+            let page = try await client.fetchFeed()
+            let fresh = RecommendationFeedPolicy.eligible(
+                page.items,
+                excluding: excluded
+            )
+            collected.append(contentsOf: fresh)
+            excluded.formUnion(page.items.map(\.id))
+            if !page.hasMore {
+                break
+            }
+        }
+
+        XCTAssertFalse(collected.isEmpty)
+        XCTAssertEqual(
+            Set(collected.map(\.id)).count,
+            collected.count,
+            "Merged recommendation pages must not expose duplicate work IDs"
+        )
+        XCTAssertTrue(collected.allSatisfy(\.isPlayable))
     }
 
     func testLiveAuthorProfileFallsBackToFeedDetailsWhenEnabled() async throws {
