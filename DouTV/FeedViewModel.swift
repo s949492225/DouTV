@@ -72,6 +72,7 @@ enum QueuePlaybackSource: Equatable {
 struct QueuePlaybackContext: Equatable {
     let source: QueuePlaybackSource
     let sourceItemID: String
+    let accountScope: String
     let routeToken: TVRouteFocusToken
     let ownsModelRoute: Bool
 }
@@ -206,6 +207,8 @@ final class FeedViewModel: ObservableObject {
     let playback: PlaybackController
     let login: DouyinLoginCoordinator
     let authorPlaybackUIState = TVFeedUIState()
+    let playbackPageInstanceID = UUID()
+    private(set) var playbackPageParentInstanceID: UUID?
 
     private let usesFixture: Bool
     private let lifecycle: FeedViewModelLifecycle
@@ -213,24 +216,31 @@ final class FeedViewModel: ObservableObject {
     private let startupCache: FeedStartupCache
     private let progressAutoHideDelay: Duration
     private var mediaPrefetchTask: Task<Void, Never>?
+    private var mediaPrefetchGeneration = 0
+    private var playbackPreloadOwner = ""
+    private var playbackPreloadScope = "guest"
     private var liveMetadataPrewarmTask: Task<Void, Never>?
     private var liveNeighborPrefetchTask: Task<Void, Never>?
     private var messagePrewarmTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
+    private var rootFeedReloadPendingAfterCover = false
     private var started = false
     private var hideControlsTask: Task<Void, Never>?
     private var progressAutoHideTask: Task<Void, Never>?
     private var progressAutoHideSuspended = false
     private var toastTask: Task<Void, Never>?
     private var danmakuWindowTask: Task<Void, Never>?
+    private var watchReportTasks: [UUID: Task<Void, Never>] = [:]
     private var danmakuLoadGeneration = 0
     private var danmakuLoadingItemID: String?
     private var shouldResumeAfterInactivity = false
+    @Published private(set) var presentationCoverDepth = 0
     private var recommendationSequence: FeedSequencer?
     private var recommendationRequestGeneration = 0
     private var followingSequence: FeedSequencer?
     private var followCursor = "0"
     private var followHasMore = false
+    private var followingPageLoading = false
     private var followRequestGeneration = 0
     private var followRecoveryItems: [FeedItem] = []
     private var followRecoveryCurrentID: String?
@@ -257,6 +267,7 @@ final class FeedViewModel: ObservableObject {
     private var liveChatRoomID: String?
     private var hotSearchLoaded = false
     private var searchRequestGeneration = 0
+    private var searchRequestScope = "guest"
     private var loadedSearchScopes: Set<DouyinSearchScope> = []
     private var commentEmojisLoaded = false
     private var loadedDanmakuItemID: String?
@@ -267,7 +278,10 @@ final class FeedViewModel: ObservableObject {
     private var commentMemoryOrder: [String] = []
     private var libraryCursors: [DouyinLibraryKind: String] = [:]
     private var libraryHasMore: [DouyinLibraryKind: Bool] = [:]
-    private var cacheScope = "guest"
+    @Published private(set) var cacheScope = "guest"
+    private var accountIdentityScope: String?
+    @Published private(set) var accountScopeChangeInvalidatesPresentation =
+        false
     private var accountProfileLoading = false
     private var followedLiveLoaded = false
     private var sessionWarmupTask: Task<Void, Never>?
@@ -278,6 +292,7 @@ final class FeedViewModel: ObservableObject {
         let selectedChannel: FeedChannel
         let currentTime: Double
         let wasPlaying: Bool
+        let scope: String
     }
 
     private struct QueuePlaybackSnapshot {
@@ -285,6 +300,7 @@ final class FeedViewModel: ObservableObject {
         let selectedChannel: FeedChannel
         let currentTime: Double
         let wasPlaying: Bool
+        let scope: String
     }
 
     private struct CommentMemoryEntry {
@@ -316,22 +332,33 @@ final class FeedViewModel: ObservableObject {
         .flatMap(Int.init)
         .map(Duration.milliseconds)
         ?? progressAutoHideDelay
-        let client = sharedClient ?? DouyinClient()
-        if sharedClient == nil, self.usesFixture {
-            client.sessionCookies.clear()
+        let client: DouyinClient
+        if let sharedClient {
+            client = sharedClient
+        } else if self.usesFixture {
+            client = DouyinClient(
+                sessionCookies: DouyinCookieStore.volatile(),
+                cookieStorage: nil,
+                usesIsolatedSession: true
+            )
             if environment["DOUTV_UI_AUTHENTICATED"] == "1" {
                 client.sessionCookies.set("sessionid", "doutv-ui-fixture")
                 client.sessionCookies.set("uid_tt", "doutv-ui-account")
             }
             client.refreshAuthState()
+        } else {
+            client = DouyinClient()
         }
         self.client = client
-        self.cacheScope = client.sessionCookies.accountCacheScope
+        let initialCacheScope = client.accountScope
+        self.cacheScope = initialCacheScope
+        self.accountIdentityScope =
+            client.sessionCookies.accountIdentityScope
         let legacyHistoryScope =
             client.sessionCookies.legacyAccountCacheScope
         self.recommendationSeenHistory.activate(
-            scope: self.cacheScope,
-            migratingScopes: legacyHistoryScope == self.cacheScope
+            scope: initialCacheScope,
+            migratingScopes: legacyHistoryScope == initialCacheScope
                 ? []
                 : [legacyHistoryScope]
         )
@@ -413,22 +440,12 @@ final class FeedViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] value in
                 guard let self else { return }
-                let nextScope = self.client.sessionCookies.accountCacheScope
+                let nextScope = self.client.accountScope
                 if nextScope != self.cacheScope {
-                    let previousScope = self.cacheScope
-                    self.cacheScope = nextScope
-                    self.activateRecommendationSeenHistory()
-                    if self.lifecycle == .root {
-                        self.clearProfileLibraryState(removeCache: false)
-                        self.followedLiveRooms = []
-                        self.followedLiveLoaded = false
-                        self.followRecoveryItems = []
-                        self.followRecoveryCurrentID = nil
-                        self.followRecoveryScope = ""
-                        self.removeAccountProfileCache(
-                            scope: previousScope
-                        )
-                    }
+                    self.applyAccountScopeChange(
+                        nextScope,
+                        isLoggedIn: value
+                    )
                 }
                 self.isLoggedIn = value
                 if self.lifecycle == .root, value {
@@ -445,7 +462,28 @@ final class FeedViewModel: ObservableObject {
                 } else if !value {
                     self.clearProfileLibraryState()
                     self.accountProfile = nil
+                    if self.lifecycle == .root,
+                       self.selectedChannel == .following {
+                        self.channelMessage = "关注流需要先登录抖音"
+                        self.hidePlayerProgress()
+                    }
                 }
+            }
+            .store(in: &cancellables)
+        client.$accountScope
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] nextScope in
+                guard
+                    let self,
+                    nextScope != self.cacheScope
+                else {
+                    return
+                }
+                self.applyAccountScopeChange(
+                    nextScope,
+                    isLoggedIn: self.client.isLoggedIn
+                )
             }
             .store(in: &cancellables)
         playback.onEnded = { [weak self] in
@@ -469,9 +507,146 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
+    private func applyAccountScopeChange(
+        _ nextScope: String,
+        isLoggedIn: Bool
+    ) {
+        let previousScope = cacheScope
+        let channelAtScopeChange = selectedChannel
+        let previousIdentity = accountIdentityScope
+        let nextIdentity = client.sessionCookies.accountIdentityScope
+        let invalidatesPresentation =
+            previousIdentity != nil
+                && (
+                    nextIdentity == nil
+                        || nextIdentity != previousIdentity
+                )
+        accountIdentityScope = nextIdentity
+        accountScopeChangeInvalidatesPresentation = invalidatesPresentation
+        cacheScope = nextScope
+        recommendationSequence = nil
+        recommendationRequestGeneration &+= 1
+        invalidateSearchForAccountChange()
+        activateRecommendationSeenHistory()
+        cancelUpcomingMediaPrefetch()
+        cancelAccountScopedPlaybackPreloads()
+        discardAccountScopedMessageCaches(scope: previousScope)
+        if invalidatesPresentation {
+            pausePlaybackForAccountScopeChange()
+        } else {
+            authorPlaybackUIState.authorPanelCache?
+                .rebindAccountScope(nextScope)
+        }
+        accountProfileLoading = false
+
+        if invalidatesPresentation, livePlaybackContext != nil {
+            endLivePlayback()
+        }
+        if invalidatesPresentation,
+           lifecycle == .detachedAuthorPlayback
+            || authorPlaybackContext != nil
+            || queuePlaybackContext != nil
+            || detachedAuthorPlaybackSession != nil {
+            invalidatePlaybackPresentationForAccountChange()
+        }
+
+        guard lifecycle == .root else { return }
+        clearProfileLibraryState(removeCache: false)
+        accountProfile = nil
+        followedLiveRooms = []
+        followedLiveLoaded = false
+        if invalidatesPresentation {
+            resetFollowingFeedState()
+        }
+        removeLibraryCache(scope: previousScope)
+        removeAccountProfileCache(scope: previousScope)
+        if isLoggedIn {
+            restoreLibraryCache()
+            restoreAccountProfileCache()
+            scheduleMessagePrewarm(delay: .milliseconds(600))
+            Task { [weak self] in
+                await self?.loadAccountProfile()
+            }
+        }
+
+        guard invalidatesPresentation else {
+            return
+        }
+
+        let ownsRootFeedSurface =
+            authorPlaybackContext == nil
+            && queuePlaybackContext == nil
+            && livePlaybackContext == nil
+        guard ownsRootFeedSurface else { return }
+        sequence = FeedSequencer()
+        initialLoadFinished = false
+        if detachedAuthorPlaybackSession != nil
+            || presentationCoverDepth > 0 {
+            rootFeedReloadPendingAfterCover = true
+            return
+        }
+        guard feedPresentationActive else { return }
+
+        if channelAtScopeChange == .following {
+            if isLoggedIn {
+                channelMessage = nil
+                Task { [weak self] in
+                    guard let self else { return }
+                    while self.followingPageLoading {
+                        do {
+                            try await Task.sleep(
+                                for: .milliseconds(50)
+                            )
+                        } catch {
+                            return
+                        }
+                    }
+                    guard
+                        self.cacheScope == nextScope,
+                        self.selectedChannel == .following,
+                        self.client.isLoggedIn
+                    else {
+                        return
+                    }
+                    _ = await self.loadFollowing(reset: true)
+                }
+            } else {
+                channelMessage = "关注流需要先登录抖音"
+            }
+        } else if channelAtScopeChange == .recommended {
+            Task { [weak self] in
+                guard let self else { return }
+                while self.refreshing || self.loading {
+                    do {
+                        try await Task.sleep(
+                            for: .milliseconds(50)
+                        )
+                    } catch {
+                        return
+                    }
+                }
+                guard
+                    self.cacheScope == nextScope,
+                    self.selectedChannel == .recommended
+                else {
+                    return
+                }
+                await self.refresh()
+            }
+        }
+    }
+
     var current: FeedItem? { sequence.current }
     var currentIndex: Int? { sequence.currentIndex }
     var currentAccountCacheScope: String { cacheScope }
+    var currentPreloadOwner: String { currentPlaybackPreloadOwner }
+    var isPresentationCovered: Bool { presentationCoverDepth > 0 }
+    var isRootFeedPresentationOwner: Bool {
+        authorPlaybackContext == nil
+            && queuePlaybackContext == nil
+            && livePlaybackContext == nil
+            && detachedAuthorPlaybackSession == nil
+    }
     var progressVisible: Bool { playerState.progressVisible }
     var controlsVisible: Bool { playerState.controlsVisible }
     var activeRouteID: String? {
@@ -666,6 +841,7 @@ final class FeedViewModel: ObservableObject {
             await refreshAuthorPlaybackPage()
             return
         }
+        guard livePlaybackContext == nil else { return }
         guard !refreshing else { return }
         refreshing = true
         defer { refreshing = false }
@@ -697,11 +873,24 @@ final class FeedViewModel: ObservableObject {
             await refresh()
             return
         }
-        guard !refreshing, !channelLoading else { return }
+        guard !refreshing else { return }
+        let refreshGeneration = followRequestGeneration
         refreshing = true
         defer { refreshing = false }
-        await loadFollowing(reset: true)
-        if channelMessage == nil {
+        while followingPageLoading {
+            do {
+                try await Task.sleep(for: .milliseconds(50))
+            } catch {
+                return
+            }
+            guard
+                selectedChannel == .following,
+                refreshGeneration == followRequestGeneration
+            else {
+                return
+            }
+        }
+        if await loadFollowing(reset: true) {
             showToast("关注流已刷新")
         }
     }
@@ -718,19 +907,110 @@ final class FeedViewModel: ObservableObject {
     func logout() {
         let previousScope = cacheScope
         login.logout()
+        accountScopeChangeInvalidatesPresentation = true
+        accountIdentityScope = nil
+        discardAccountScopedMessageCaches(scope: previousScope)
+        pausePlaybackForAccountScopeChange()
+        accountProfileLoading = false
+        if livePlaybackContext != nil {
+            endLivePlayback()
+        }
+        if lifecycle == .detachedAuthorPlayback
+            || authorPlaybackContext != nil
+            || queuePlaybackContext != nil
+            || detachedAuthorPlaybackSession != nil {
+            invalidatePlaybackPresentationForAccountChange()
+        }
         clearProfileLibraryState(removeCache: false)
         followedLiveRooms = []
         followedLiveLoaded = false
         accountProfile = nil
         removeLibraryCache(scope: previousScope)
         removeAccountProfileCache(scope: previousScope)
-        cacheScope = client.sessionCookies.accountCacheScope
+        recommendationSequence = nil
+        recommendationRequestGeneration &+= 1
+        resetFollowingFeedState()
+        sequence = FeedSequencer()
+        initialLoadFinished = false
+        playback.cancelPreloading()
+        cancelUpcomingMediaPrefetch()
+        cacheScope = client.accountScope
+        invalidateSearchForAccountChange()
         activateRecommendationSeenHistory()
         showToast("已退出抖音")
         Task {
             await client.reload()
-            await refresh()
+            if feedPresentationActive {
+                await refresh()
+            }
         }
+    }
+
+    private func invalidatePlaybackPresentationForAccountChange() {
+        detachedAuthorPlaybackSession?
+            .invalidatePlaybackPresentationForAccountChange()
+        pausePlaybackForAccountScopeChange()
+        initialLoadFinished = true
+        channelMessage = "账号已切换，请返回来源页面"
+        sequence = FeedSequencer()
+        accountProfile = nil
+        authorPlaybackInitialLoading = false
+        authorPlaybackLoadingMore = false
+        authorPlaybackUIState.reset()
+    }
+
+    private func pausePlaybackForAccountScopeChange() {
+        playback.pause()
+        playback.cancelPreloading()
+        playerState.playingDidChange(false)
+        hidePlayerProgress()
+        shouldResumeAfterInactivity = false
+    }
+
+    private func discardAccountScopedMessageCaches(scope: String) {
+        TVMessagePrewarm.shared.invalidate(scope: scope)
+        TVMessagesMemory.shared.removeAll(scope: scope)
+        let commentPrefix = "\(scope)|"
+        commentMemory = commentMemory.filter {
+            !$0.key.hasPrefix(commentPrefix)
+        }
+        commentMemoryOrder.removeAll {
+            $0.hasPrefix(commentPrefix)
+        }
+        comments = []
+        commentsItemID = nil
+        commentCursor = 0
+        commentHasMore = false
+        commentLoadError = nil
+        translatedComments.removeAll()
+        translationErrors.removeAll()
+        commentActionLoading.removeAll()
+        commentActionErrors.removeAll()
+        commentLikeOverrides.removeAll()
+        stopLiveChat()
+    }
+
+    private func invalidateSearchForAccountChange() {
+        searchRequestGeneration &+= 1
+        searchRequestScope = cacheScope
+        searchLoading = false
+        searchResults = []
+        generalSearchUsers = []
+        searchVideoResults = []
+        searchUsers = []
+        searchLiveRooms = []
+        searchSuggestions = []
+        searchSuggestionsLoading = false
+        searchCursor = "0"
+        searchVideoCursor = "0"
+        searchUsersCursor = "0"
+        searchLiveCursor = "0"
+        searchHasMore = false
+        searchVideoHasMore = false
+        searchUsersHasMore = false
+        searchLiveHasMore = false
+        loadedSearchScopes.removeAll()
+        searchError = nil
     }
 
     func selectChannel(_ channel: FeedChannel) {
@@ -746,6 +1026,7 @@ final class FeedViewModel: ObservableObject {
         }
         if previous == .following, channel != .following {
             followRequestGeneration &+= 1
+            followingPageLoading = false
             channelLoading = false
         }
         selectedChannel = channel
@@ -780,6 +1061,7 @@ final class FeedViewModel: ObservableObject {
                         loadPlayback(item)
                     }
                     hidePlayerProgress()
+                    requestFollowingPageIfNeeded()
                 } else {
                     Task { await loadFollowing(reset: true) }
                 }
@@ -793,6 +1075,8 @@ final class FeedViewModel: ObservableObject {
             }
             channelMessage = nil
             playback.pause()
+            playback.cancelPreloading()
+            cancelUpcomingMediaPrefetch()
             playerState.playingDidChange(false)
             clearLoadedDanmaku()
         }
@@ -807,6 +1091,21 @@ final class FeedViewModel: ObservableObject {
     func retryFollowing() async {
         guard selectedChannel == .following, client.isLoggedIn else { return }
         await loadFollowing(reset: true)
+    }
+
+    private func requestFollowingPageIfNeeded() {
+        guard
+            selectedChannel == .following,
+            followHasMore,
+            sequence.needsMore(
+                threshold: FollowingFeedPolicy.prefetchThreshold
+            )
+        else {
+            return
+        }
+        Task { [weak self] in
+            _ = await self?.loadFollowing(reset: false)
+        }
     }
 
     func advance(_ direction: FeedDirection) {
@@ -836,12 +1135,14 @@ final class FeedViewModel: ObservableObject {
         )
         persistLikeState()
         Task {
-            if sequence.needsMore {
-                if selectedChannel == .following {
+            if selectedChannel == .following {
+                if sequence.needsMore(
+                    threshold: FollowingFeedPolicy.prefetchThreshold
+                ) {
                     await loadFollowing(reset: false)
-                } else {
-                    await loadMore()
                 }
+            } else if sequence.needsMore {
+                await loadMore()
             }
         }
     }
@@ -889,6 +1190,7 @@ final class FeedViewModel: ObservableObject {
         let requestedCursor = authorPlaybackCursor
         let requestedBoundaryID = current?.id
         let generation = authorPlaybackGeneration
+        let requestedScope = cacheScope
         authorPlaybackLoadingMore = true
         authorPlaybackTask = Task { [weak self] in
             guard let self else { return }
@@ -900,7 +1202,8 @@ final class FeedViewModel: ObservableObject {
                 guard
                     !Task.isCancelled,
                     generation == self.authorPlaybackGeneration,
-                    self.authorPlaybackContext?.isAuthorScoped == true
+                    self.authorPlaybackContext?.isAuthorScoped == true,
+                    requestedScope == self.cacheScope
                 else {
                     return
                 }
@@ -921,6 +1224,12 @@ final class FeedViewModel: ObservableObject {
 
                 self.authorPlaybackHasMore = fill.pager.hasMore
                 self.authorPlaybackCursor = fill.pager.cursor
+                if freshCount > 0 {
+                    self.playback.updateUpcoming(
+                        self.upcomingPlaybackSources()
+                    )
+                    self.prefetchUpcomingMedia()
+                }
 
                 let shouldAdvance =
                     freshCount > 0
@@ -936,8 +1245,10 @@ final class FeedViewModel: ObservableObject {
                 }
             } catch {
                 guard
+                    !Task.isCancelled,
                     generation == self.authorPlaybackGeneration,
-                    self.authorPlaybackContext != nil
+                    self.authorPlaybackContext != nil,
+                    requestedScope == self.cacheScope
                 else {
                     return
                 }
@@ -966,6 +1277,7 @@ final class FeedViewModel: ObservableObject {
         authorPlaybackPendingAdvance = false
         authorPlaybackLoadingMore = false
         let generation = authorPlaybackGeneration
+        let requestedScope = cacheScope
 
         do {
             let fill = try await filledAuthorWorksPager(
@@ -974,7 +1286,8 @@ final class FeedViewModel: ObservableObject {
             )
             guard
                 generation == authorPlaybackGeneration,
-                authorPlaybackContext?.isAuthorScoped == true
+                authorPlaybackContext?.isAuthorScoped == true,
+                requestedScope == cacheScope
             else {
                 return
             }
@@ -992,12 +1305,12 @@ final class FeedViewModel: ObservableObject {
                     .filter { ($0.isCollect ?? 0) == 1 }
                     .map(\.id)
             )
+            authorPlaybackCursor = fill.pager.cursor
+            authorPlaybackHasMore = fill.pager.hasMore
             if freshCount > 0 {
-                authorPlaybackCursor = fill.pager.cursor
-                authorPlaybackHasMore = fill.pager.hasMore
+                playback.updateUpcoming(upcomingPlaybackSources())
+                prefetchUpcomingMedia()
             } else if fill.budgetExhausted {
-                authorPlaybackCursor = fill.pager.cursor
-                authorPlaybackHasMore = fill.pager.hasMore
                 showToast(
                     "连续 \(fill.pagesFetched) 页未找到可播放作品，可再次刷新"
                 )
@@ -1006,7 +1319,8 @@ final class FeedViewModel: ObservableObject {
         } catch {
             guard
                 !Task.isCancelled,
-                generation == authorPlaybackGeneration
+                generation == authorPlaybackGeneration,
+                requestedScope == cacheScope
             else {
                 return
             }
@@ -1435,7 +1749,8 @@ final class FeedViewModel: ObservableObject {
                 sequence: sequence,
                 selectedChannel: selectedChannel,
                 currentTime: playback.currentTime,
-                wasPlaying: playback.isPlaying
+                wasPlaying: playback.isPlaying,
+                scope: cacheScope
             )
         }
         sequence = FeedSequencer(items: [])
@@ -1487,6 +1802,7 @@ final class FeedViewModel: ObservableObject {
         launch: AuthorPlaybackLaunchContext,
         generation: Int
     ) async {
+        let requestedScope = cacheScope
         async let profileRequest: FeedUserProfile? =
             try? fetchAuthorProfile(for: identityItem)
 
@@ -1499,7 +1815,7 @@ final class FeedViewModel: ObservableObject {
             guard isCurrentFollowAuthorPlaybackLaunch(
                 launch,
                 generation: generation
-            ) else {
+            ), requestedScope == cacheScope else {
                 return
             }
             guard !fill.budgetExhausted else {
@@ -1524,7 +1840,7 @@ final class FeedViewModel: ObservableObject {
             guard isCurrentFollowAuthorPlaybackLaunch(
                 launch,
                 generation: generation
-            ) else {
+            ), requestedScope == cacheScope else {
                 return
             }
             failFollowAuthorPlaybackInitialPage(
@@ -1595,6 +1911,8 @@ final class FeedViewModel: ObservableObject {
             sequence = FeedSequencer(items: [])
             authorPlaybackCursor = pager.cursor
             authorPlaybackHasMore = false
+            cache?.errorMessage = "该作者暂时没有可播放作品"
+            cache?.notifyChanged()
             authorPlaybackUIState.authorPanelItem = identityItem
             authorPlaybackUIState.authorPanelActivation &+= 1
             return
@@ -1651,10 +1969,31 @@ final class FeedViewModel: ObservableObject {
         cursor: String,
         hasMore: Bool
     ) -> Bool {
+        presentDetachedAuthorPlayback(
+            seed: TVPlaybackPageSeed(
+                sourcePageInstanceID: playbackPageInstanceID,
+                author: sourceItem.author,
+                authorName: authorName,
+                sourceItem: sourceItem,
+                works: works,
+                currentWorkID: startID,
+                profile: profile,
+                cursor: cursor,
+                hasMore: hasMore,
+                selectedChannel: selectedChannel,
+                accountProfile: accountProfile,
+                accountScope: cacheScope
+            )
+        )
+    }
+
+    @discardableResult
+    func presentDetachedAuthorPlayback(
+        seed: TVPlaybackPageSeed
+    ) -> Bool {
         guard
             detachedAuthorPlaybackSession == nil,
-            livePlaybackContext == nil,
-            authorPlaybackContext == nil
+            livePlaybackContext == nil
         else {
             return false
         }
@@ -1665,17 +2004,7 @@ final class FeedViewModel: ObservableObject {
             lifecycle: .detachedAuthorPlayback
         )
         beginCover()
-        guard session.seedDetachedAuthorPlayback(
-            works: works,
-            startID: startID,
-            authorName: authorName,
-            sourceItem: sourceItem,
-            profile: profile,
-            cursor: cursor,
-            hasMore: hasMore,
-            selectedChannel: selectedChannel,
-            accountProfile: accountProfile
-        ) else {
+        guard session.seedDetachedAuthorPlayback(seed) else {
             endCover()
             return false
         }
@@ -1704,32 +2033,26 @@ final class FeedViewModel: ObservableObject {
     }
 
     private func seedDetachedAuthorPlayback(
-        works: [FeedItem],
-        startID: String,
-        authorName: String,
-        sourceItem: FeedItem,
-        profile: FeedUserProfile?,
-        cursor: String,
-        hasMore: Bool,
-        selectedChannel: FeedChannel,
-        accountProfile: FeedUserProfile?
+        _ seed: TVPlaybackPageSeed
     ) -> Bool {
-        let scopedWorks = works.filter {
-            Self.item($0, belongsTo: sourceItem.author)
+        guard seed.accountScope == nil || seed.accountScope == cacheScope else {
+            return false
         }
+        let scopedWorks = seed.eligibleWorks
         let next = FeedSequencer(
             items: scopedWorks,
-            currentID: startID
+            currentID: seed.resolvedCurrentWorkID
         )
         guard let first = next.current else { return false }
 
-        self.selectedChannel = selectedChannel
-        self.accountProfile = accountProfile
+        self.selectedChannel = seed.selectedChannel
+        self.accountProfile = seed.accountProfile
+        playbackPageParentInstanceID = seed.sourcePageInstanceID
         sequence = next
         initialLoadFinished = true
-        authorPlaybackSourceItem = sourceItem
-        authorPlaybackCursor = cursor
-        authorPlaybackHasMore = hasMore
+        authorPlaybackSourceItem = seed.sourceItem
+        authorPlaybackCursor = seed.cursor
+        authorPlaybackHasMore = seed.hasMore
         authorPlaybackPendingAdvance = false
         authorPlaybackLoadingMore = false
         authorPlaybackInitialLoading = false
@@ -1747,8 +2070,8 @@ final class FeedViewModel: ObservableObject {
             initialFocusControlID: "video"
         )
         authorPlaybackContext = AuthorPlaybackContext(
-            authorName: authorName,
-            originItemID: startID,
+            authorName: seed.authorName,
+            originItemID: first.id,
             isAuthorScoped: true,
             launchContext: nil,
             routeToken: routeToken,
@@ -1757,98 +2080,30 @@ final class FeedViewModel: ObservableObject {
 
         authorPlaybackUIState.reset()
         let cache = TVAuthorPanelCache(
-            item: sourceItem,
+            item: seed.sourceItem,
             initialWorks: scopedWorks,
-            initialCursor: cursor,
-            initialHasMore: hasMore,
-            profile: profile ?? sourceItem.author.profile(),
+            initialCursor: seed.cursor,
+            initialHasMore: seed.hasMore,
+            profile: seed.profile ?? seed.author.profile(),
             accountScope: cacheScope,
             initialWorksComplete: true
         )
-        cache.profileLoaded = profile != nil
-            || sourceItem.author.hasExtendedProfile
+        cache.profileLoaded = seed.profile != nil
+            || seed.author.hasExtendedProfile
         cache.worksLoaded = true
         authorPlaybackUIState.authorPanelItem = first
         authorPlaybackUIState.authorPanelCache = cache
         authorPlaybackUIState.authorPanelActivation &+= 1
 
-        loadPlayback(first)
+        loadPlayback(first, autoplay: seed.autoplay)
+        if seed.initialPlaybackTime > 0 {
+            playback.seek(to: seed.initialPlaybackTime)
+        }
         hidePlayerProgress()
         if authorPlaybackHasMore, sequence.needsMore {
             requestMoreAuthorWorks(autoAdvance: false)
         }
         return true
-    }
-
-    func beginAuthorPlayback(
-        works: [FeedItem],
-        startID: String,
-        authorName: String,
-        sourceItem: FeedItem? = nil,
-        cursor: String = "0",
-        hasMore: Bool = false
-    ) {
-        let previousItem = current
-        let previousItemCompleted = currentPlaybackCompleted(previousItem)
-        followAuthorPlaybackGeneration &+= 1
-        authorPlaybackInitialLoading = false
-        if authorPlaybackContext == nil {
-            authorPlaybackUIState.reset()
-            authorPlaybackQueueInstanceID = UUID()
-        }
-        let scopedWorks = sourceItem.map { source in
-            works.filter { Self.item($0, belongsTo: source.author) }
-        } ?? works
-        let next = FeedSequencer(items: scopedWorks, currentID: startID)
-        guard let item = next.current else { return }
-        authorPlaybackTask?.cancel()
-        authorPlaybackTask = nil
-        followAuthorPlaybackInitialTask?.cancel()
-        followAuthorPlaybackInitialTask = nil
-        authorPlaybackGeneration &+= 1
-        if authorPlaybackSnapshot == nil {
-            authorPlaybackSnapshot = AuthorPlaybackSnapshot(
-                sequence: sequence,
-                selectedChannel: selectedChannel,
-                currentTime: playback.currentTime,
-                wasPlaying: playback.isPlaying
-            )
-        }
-        sequence = next
-        authorPlaybackSourceItem = sourceItem
-        authorPlaybackCursor = cursor
-        authorPlaybackHasMore = sourceItem != nil && hasMore
-        authorPlaybackPendingAdvance = false
-        authorPlaybackLoadingMore = false
-        let routeToken = authorPlaybackContext?.routeToken
-            ?? pushFocusRoute(
-                routeID: "route.author.playback.page",
-                focusScopeID: "author.playback.page.focus",
-                initialFocusControlID: "video"
-            )
-        if authorPlaybackContext == nil {
-            authorPlaybackContext = AuthorPlaybackContext(
-                authorName: authorName,
-                originItemID:
-                    authorPlaybackSnapshot?.sequence.current?.id
-                        ?? startID,
-                isAuthorScoped: sourceItem != nil,
-                launchContext: nil,
-                routeToken: routeToken,
-                ownsModelRoute: true
-            )
-        }
-        liked.formUnion(next.items.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
-        collected.formUnion(next.items.filter { ($0.isCollect ?? 0) == 1 }.map(\.id))
-        loadPlayback(
-            item,
-            previousItem: previousItem,
-            previousItemCompleted: previousItemCompleted
-        )
-        hidePlayerProgress()
-        if authorPlaybackHasMore, sequence.needsMore {
-            requestMoreAuthorWorks(autoAdvance: false)
-        }
     }
 
     func endAuthorPlayback() {
@@ -1886,6 +2141,16 @@ final class FeedViewModel: ObservableObject {
             popFocusRoute(routeToken)
         }
         authorPlaybackSnapshot = nil
+        guard snapshot.scope == cacheScope else {
+            selectedChannel = .recommended
+            currentLiveRoom = nil
+            sequence = FeedSequencer()
+            playback.pause()
+            playerState.playingDidChange(false)
+            hidePlayerProgress()
+            rebuildRecommendationAfterScopeLoss()
+            return
+        }
         selectedChannel = snapshot.selectedChannel
         currentLiveRoom = nil
         sequence = snapshot.sequence
@@ -3133,6 +3398,7 @@ final class FeedViewModel: ObservableObject {
     ) -> Int {
         let startsNewQuery = searchKeyword != keyword
         searchRequestGeneration &+= 1
+        searchRequestScope = cacheScope
         searchLoading = true
         searchError = nil
         searchKeyword = keyword
@@ -3168,12 +3434,18 @@ final class FeedViewModel: ObservableObject {
     }
 
     private func finishSearchRequest(_ generation: Int) {
-        guard generation == searchRequestGeneration else { return }
+        guard
+            generation == searchRequestGeneration,
+            searchRequestScope == cacheScope
+        else {
+            return
+        }
         searchLoading = false
     }
 
     private func isCurrentSearchRequest(_ generation: Int) -> Bool {
         generation == searchRequestGeneration
+            && searchRequestScope == cacheScope
     }
 
     func loadMoreSearch() async {
@@ -3628,7 +3900,8 @@ final class FeedViewModel: ObservableObject {
                 sequence: sequence,
                 selectedChannel: selectedChannel,
                 currentTime: playback.currentTime,
-                wasPlaying: playback.isPlaying
+                wasPlaying: playback.isPlaying,
+                scope: cacheScope
             )
         }
 
@@ -3663,6 +3936,7 @@ final class FeedViewModel: ObservableObject {
         queuePlaybackContext = QueuePlaybackContext(
             source: source,
             sourceItemID: item.id,
+            accountScope: cacheScope,
             routeToken: routeToken,
             ownsModelRoute: ownsModelRoute
         )
@@ -3706,6 +3980,16 @@ final class FeedViewModel: ObservableObject {
             return
         }
         queuePlaybackSnapshot = nil
+        guard snapshot.scope == cacheScope else {
+            selectedChannel = .recommended
+            currentLiveRoom = nil
+            sequence = FeedSequencer()
+            playback.pause()
+            playerState.playingDidChange(false)
+            hidePlayerProgress()
+            rebuildRecommendationAfterScopeLoss()
+            return
+        }
         selectedChannel = snapshot.selectedChannel
         currentLiveRoom = nil
         sequence = snapshot.sequence
@@ -3725,6 +4009,10 @@ final class FeedViewModel: ObservableObject {
 
     private func advanceQueuePlayback(_ direction: FeedDirection) {
         guard let context = queuePlaybackContext else { return }
+        guard context.accountScope == cacheScope else {
+            showToast("账号已切换，请退出当前作品队列")
+            return
+        }
         let previousItem = current
         let previousItemCompleted = currentPlaybackCompleted(previousItem)
         var next = sequence
@@ -3755,7 +4043,8 @@ final class FeedViewModel: ObservableObject {
     private func requestMoreQueuePlayback(autoAdvance: Bool) {
         guard
             let context = queuePlaybackContext,
-            let libraryKind = context.source.libraryKind
+            let libraryKind = context.source.libraryKind,
+            context.accountScope == cacheScope
         else {
             return
         }
@@ -3771,6 +4060,7 @@ final class FeedViewModel: ObservableObject {
 
         let generation = queuePlaybackGeneration
         let requestedBoundaryID = current?.id
+        let requestedScope = cacheScope
         queuePlaybackPendingAdvance =
             queuePlaybackPendingAdvance || autoAdvance
         queuePlaybackLoadingMore = true
@@ -3780,7 +4070,8 @@ final class FeedViewModel: ObservableObject {
             guard
                 !Task.isCancelled,
                 generation == self.queuePlaybackGeneration,
-                self.queuePlaybackContext?.source == context.source
+                self.queuePlaybackContext?.source == context.source,
+                requestedScope == self.cacheScope
             else {
                 return
             }
@@ -3799,6 +4090,11 @@ final class FeedViewModel: ObservableObject {
             self.queuePlaybackTask = nil
             if shouldAdvance {
                 self.advanceQueuePlayback(.next)
+            } else if freshCount > 0 {
+                self.playback.updateUpcoming(
+                    self.upcomingPlaybackSources()
+                )
+                self.prefetchUpcomingMedia()
             } else if freshCount == 0,
                       self.libraryHasMore(libraryKind) {
                 self.showToast(
@@ -3809,7 +4105,11 @@ final class FeedViewModel: ObservableObject {
     }
 
     private func refreshQueuePlaybackPage() async {
-        guard let context = queuePlaybackContext, !refreshing else {
+        guard
+            let context = queuePlaybackContext,
+            context.accountScope == cacheScope,
+            !refreshing
+        else {
             return
         }
         refreshing = true
@@ -3829,6 +4129,8 @@ final class FeedViewModel: ObservableObject {
                 _ = next.select(id: currentID)
             }
             sequence = next
+            playback.updateUpcoming(upcomingPlaybackSources())
+            prefetchUpcomingMedia()
             requestMoreQueuePlayback(autoAdvance: false)
             showToast("内容库队列已刷新")
         case .collection(let kind, let topicID):
@@ -3851,6 +4153,8 @@ final class FeedViewModel: ObservableObject {
                     items: items,
                     currentID: currentID ?? first.id
                 )
+                playback.updateUpcoming(upcomingPlaybackSources())
+                prefetchUpcomingMedia()
                 showToast("收藏队列已刷新")
             } catch {
                 showToast(error.localizedDescription)
@@ -3911,23 +4215,32 @@ final class FeedViewModel: ObservableObject {
         UserDefaults.standard.removeObject(forKey: "doutv.search_history")
     }
 
-    private func loadFollowing(reset: Bool) async {
-        if !reset, !followHasMore {
-            return
+    @discardableResult
+    private func loadFollowing(reset: Bool) async -> Bool {
+        guard
+            selectedChannel == .following,
+            authorPlaybackContext == nil,
+            queuePlaybackContext == nil,
+            livePlaybackContext == nil
+        else {
+            return false
         }
-        guard !channelLoading else { return }
+        if !reset, !followHasMore {
+            return false
+        }
+        guard !followingPageLoading else { return false }
         followRequestGeneration &+= 1
         let generation = followRequestGeneration
-        let preservedID = sequence.currentID
-        var next = reset
-            ? FeedSequencer()
-            : (followingSequence ?? sequence)
+        let hadFollowingQueue = followingSequence?.current != nil
         let requestedCursor = reset ? "0" : followCursor
 
-        channelLoading = true
+        let showsInitialLoading = reset && !hadFollowingQueue
+        followingPageLoading = true
+        channelLoading = showsInitialLoading
         channelMessage = nil
         defer {
             if generation == followRequestGeneration {
+                followingPageLoading = false
                 channelLoading = false
             }
         }
@@ -3938,11 +4251,18 @@ final class FeedViewModel: ObservableObject {
             )
             guard
                 generation == followRequestGeneration,
-                selectedChannel == .following
+                selectedChannel == .following,
+                authorPlaybackContext == nil,
+                queuePlaybackContext == nil,
+                livePlaybackContext == nil
             else {
-                return
+                return false
             }
-            next.append(FeedSequencer.uniquePlayable(page.items))
+            let currentIDBeforeMerge = sequence.currentID
+            var next = reset ? FeedSequencer() : sequence
+            let freshCount = next.append(
+                FeedSequencer.uniquePlayable(page.items)
+            )
             let nextCursor = page.cursor
             let pageHasMore = FollowingFeedPolicy.hasMore(
                 requestedCursor: requestedCursor,
@@ -3951,32 +4271,68 @@ final class FeedViewModel: ObservableObject {
                 serverHasMore: page.hasMore
             )
             if reset,
-               let preservedID,
-               next.select(id: preservedID) {
+               let currentIDBeforeMerge,
+               next.select(id: currentIDBeforeMerge) {
                 // Keep the current followed work when it survives refresh.
             }
             guard next.current != nil else {
                 channelMessage = "关注的人暂时没有新作品"
                 followHasMore = false
-                return
+                return false
             }
             sequence = next
             followingSequence = next
+            liked.formUnion(
+                next.items
+                    .filter { ($0.userDigged ?? 0) == 1 }
+                    .map(\.id)
+            )
+            collected.formUnion(
+                next.items
+                    .filter { ($0.isCollect ?? 0) == 1 }
+                    .map(\.id)
+            )
             followRecoveryItems = next.items
             followRecoveryCurrentID = next.currentID
             followRecoveryScope = cacheScope
             followCursor = nextCursor
             followHasMore = pageHasMore
-            if let item = sequence.current {
-                loadPlayback(item)
+            if next.currentID != currentIDBeforeMerge {
+                if let item = sequence.current {
+                    loadPlayback(item)
+                }
+                hidePlayerProgress()
+            } else if freshCount > 0 {
+                playback.updateUpcoming(upcomingPlaybackSources())
+                prefetchUpcomingMedia()
             }
-            hidePlayerProgress()
+            if showsInitialLoading, pageHasMore {
+                Task { [weak self] in
+                    _ = await self?.loadFollowing(reset: false)
+                }
+            }
+            return true
         } catch {
             guard
                 generation == followRequestGeneration,
-                selectedChannel == .following
+                selectedChannel == .following,
+                authorPlaybackContext == nil,
+                queuePlaybackContext == nil,
+                livePlaybackContext == nil
             else {
-                return
+                return false
+            }
+            if !reset || hadFollowingQueue {
+                if !reset {
+                    followHasMore = false
+                }
+                channelMessage = nil
+                showToast(
+                    reset
+                        ? "关注流刷新失败，继续显示当前作品"
+                        : "关注流分页失败，继续显示当前作品"
+                )
+                return false
             }
             if followRecoveryScope == cacheScope,
                let recoveredID = followRecoveryCurrentID,
@@ -3996,11 +4352,24 @@ final class FeedViewModel: ObservableObject {
                 }
                 hidePlayerProgress()
                 showToast("关注流刷新失败，继续显示上次内容")
-                return
+                return false
             }
             channelMessage = error.localizedDescription
             hidePlayerProgress()
+            return false
         }
+    }
+
+    private func resetFollowingFeedState() {
+        followingSequence = nil
+        followCursor = "0"
+        followHasMore = false
+        followRecoveryItems = []
+        followRecoveryCurrentID = nil
+        followRecoveryScope = ""
+        followRequestGeneration &+= 1
+        followingPageLoading = false
+        channelLoading = false
     }
 
     private func fetchLiveWithRecovery() async throws -> DouyinLivePage {
@@ -4548,8 +4917,12 @@ final class FeedViewModel: ObservableObject {
     }
 
     func beginCover() {
+        let alreadyCovered = presentationCoverDepth > 0
+        presentationCoverDepth += 1
         cancelUpcomingMediaPrefetch()
-        shouldResumeAfterInactivity = playback.isPlaying
+        if !alreadyCovered {
+            shouldResumeAfterInactivity = playback.isPlaying
+        }
         playback.pause()
         playback.cancelPreloading()
         playerState.playingDidChange(false)
@@ -4557,7 +4930,31 @@ final class FeedViewModel: ObservableObject {
     }
 
     func endCover() {
-        resumeIfNeeded()
+        guard presentationCoverDepth > 0 else { return }
+        presentationCoverDepth -= 1
+        let needsRootFeedReload =
+            presentationCoverDepth == 0
+            && detachedAuthorPlaybackSession == nil
+            && rootFeedReloadPendingAfterCover
+        if needsRootFeedReload {
+            rootFeedReloadPendingAfterCover = false
+            shouldResumeAfterInactivity = false
+            playback.pause()
+            playerState.playingDidChange(false)
+        }
+        if presentationCoverDepth == 0 {
+            resumeIfNeeded()
+        }
+        if needsRootFeedReload {
+            if selectedChannel == .following,
+               !client.isLoggedIn {
+                channelMessage = "关注流需要先登录抖音"
+            } else {
+                Task { [weak self] in
+                    await self?.reloadFeedAfterLogin()
+                }
+            }
+        }
     }
 
     func resumeIfNeeded() {
@@ -4606,7 +5003,10 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
-    private func loadRemoteFeed(isRefresh: Bool) async {
+    private func loadRemoteFeed(
+        isRefresh: Bool,
+        autoplay: Bool = true
+    ) async {
         guard !loading else { return }
         recommendationRequestGeneration &+= 1
         let generation = recommendationRequestGeneration
@@ -4620,24 +5020,75 @@ final class FeedViewModel: ObservableObject {
         do {
             let hadCurrentItem = sequence.current != nil
             let excludedIDs = Set(sequence.items.map(\.id))
+            var appliedProgressively = false
             let items = try await freshRecommendationBatch(
                 targetCount: 6,
                 excluding: excludedIDs,
-                generation: generation
+                generation: generation,
+                onFreshItems: isRefresh || hadCurrentItem
+                    ? nil
+                    : { [weak self] fresh in
+                        guard
+                            let self,
+                            generation == self.recommendationRequestGeneration,
+                            self.selectedChannel == .recommended,
+                            requestedScope == self.cacheScope,
+                            self.authorPlaybackContext == nil,
+                            self.queuePlaybackContext == nil,
+                            self.livePlaybackContext == nil
+                        else {
+                            return
+                        }
+                        var next = self.sequence
+                        guard next.append(fresh) > 0 else { return }
+                        self.sequence = next
+                        self.liked.formUnion(
+                            fresh
+                                .filter { ($0.userDigged ?? 0) == 1 }
+                                .map(\.id)
+                        )
+                        self.collected.formUnion(
+                            fresh
+                                .filter { ($0.isCollect ?? 0) == 1 }
+                                .map(\.id)
+                        )
+                        self.initialLoadFinished = true
+                        if !appliedProgressively,
+                           let item = next.current {
+                            appliedProgressively = true
+                            self.loadPlayback(
+                                item,
+                                autoplay: autoplay,
+                                revealingControls: false
+                            )
+                            self.hidePlayerProgress()
+                        }
+                    }
             )
             guard
                 generation == recommendationRequestGeneration,
                 selectedChannel == .recommended,
-                requestedScope == cacheScope
+                requestedScope == cacheScope,
+                authorPlaybackContext == nil,
+                queuePlaybackContext == nil,
+                livePlaybackContext == nil
             else {
                 return
             }
-            if isRefresh || !hadCurrentItem {
-                applyInitialItems(items)
-            } else {
+            if appliedProgressively {
                 var next = sequence
                 next.append(items)
                 sequence = next
+            } else if isRefresh || !hadCurrentItem {
+                applyInitialItems(items, autoplay: autoplay)
+            } else {
+                var next = sequence
+                let freshCount = next.append(items)
+                sequence = next
+                if freshCount > 0 {
+                    playback.updateUpcoming(upcomingPlaybackSources())
+                    prefetchUpcomingMedia()
+                }
             }
             persistStartupSnapshot()
             if isRefresh { showToast("推荐已刷新") }
@@ -4647,7 +5098,10 @@ final class FeedViewModel: ObservableObject {
             guard
                 generation == recommendationRequestGeneration,
                 selectedChannel == .recommended,
-                requestedScope == cacheScope
+                requestedScope == cacheScope,
+                authorPlaybackContext == nil,
+                queuePlaybackContext == nil,
+                livePlaybackContext == nil
             else {
                 return
             }
@@ -4666,8 +5120,10 @@ final class FeedViewModel: ObservableObject {
 
     private func loadMore() async {
         guard
+            selectedChannel == .recommended,
             authorPlaybackContext == nil,
             queuePlaybackContext == nil,
+            livePlaybackContext == nil,
             !usesFixture,
             !loading,
             sequence.needsMore
@@ -4688,7 +5144,10 @@ final class FeedViewModel: ObservableObject {
             guard
                 generation == recommendationRequestGeneration,
                 selectedChannel == .recommended,
-                requestedScope == cacheScope
+                requestedScope == cacheScope,
+                authorPlaybackContext == nil,
+                queuePlaybackContext == nil,
+                livePlaybackContext == nil
             else {
                 return
             }
@@ -4707,7 +5166,10 @@ final class FeedViewModel: ObservableObject {
             guard
                 generation == recommendationRequestGeneration,
                 selectedChannel == .recommended,
-                requestedScope == cacheScope
+                requestedScope == cacheScope,
+                authorPlaybackContext == nil,
+                queuePlaybackContext == nil,
+                livePlaybackContext == nil
             else {
                 return
             }
@@ -4718,7 +5180,8 @@ final class FeedViewModel: ObservableObject {
     private func freshRecommendationBatch(
         targetCount: Int,
         excluding excludedIDs: Set<String>,
-        generation: Int
+        generation: Int,
+        onFreshItems: (([FeedItem]) -> Void)? = nil
     ) async throws -> [FeedItem] {
         var excludedIDs = excludedIDs
         var collected: [FeedItem] = []
@@ -4729,7 +5192,10 @@ final class FeedViewModel: ObservableObject {
             guard
                 !Task.isCancelled,
                 generation == recommendationRequestGeneration,
-                selectedChannel == .recommended
+                selectedChannel == .recommended,
+                authorPlaybackContext == nil,
+                queuePlaybackContext == nil,
+                livePlaybackContext == nil
             else {
                 throw CancellationError()
             }
@@ -4737,7 +5203,10 @@ final class FeedViewModel: ObservableObject {
             guard
                 !Task.isCancelled,
                 generation == recommendationRequestGeneration,
-                selectedChannel == .recommended
+                selectedChannel == .recommended,
+                authorPlaybackContext == nil,
+                queuePlaybackContext == nil,
+                livePlaybackContext == nil
             else {
                 throw CancellationError()
             }
@@ -4753,6 +5222,9 @@ final class FeedViewModel: ObservableObject {
                 freshOnPage.append(item)
             }
             collected.append(contentsOf: freshOnPage)
+            if !freshOnPage.isEmpty {
+                onFreshItems?(freshOnPage)
+            }
             consecutivePagesWithoutFreshItems =
                 freshOnPage.isEmpty
                 ? consecutivePagesWithoutFreshItems + 1
@@ -4791,14 +5263,60 @@ final class FeedViewModel: ObservableObject {
     }
 
     private func reloadFeedAfterLogin() async {
+        guard
+            feedPresentationActive,
+            presentationCoverDepth == 0,
+            authorPlaybackContext == nil,
+            queuePlaybackContext == nil,
+            livePlaybackContext == nil
+        else {
+            return
+        }
         if selectedChannel == .following {
             await loadFollowing(reset: true)
-        } else {
+        } else if selectedChannel == .recommended {
             await refresh()
         }
     }
 
-    private func applyInitialItems(_ items: [FeedItem]) {
+    private func rebuildRecommendationAfterScopeLoss() {
+        Task { [weak self] in
+            guard let self else { return }
+            guard
+                self.selectedChannel == .recommended,
+                self.authorPlaybackContext == nil,
+                self.queuePlaybackContext == nil,
+                self.livePlaybackContext == nil
+            else {
+                return
+            }
+            while self.loading || self.refreshing {
+                do {
+                    try await Task.sleep(for: .milliseconds(50))
+                } catch {
+                    return
+                }
+            }
+            guard
+                self.selectedChannel == .recommended,
+                self.authorPlaybackContext == nil,
+                self.queuePlaybackContext == nil,
+                self.livePlaybackContext == nil
+            else {
+                return
+            }
+            await self.client.reload()
+            await self.loadRemoteFeed(
+                isRefresh: false,
+                autoplay: false
+            )
+        }
+    }
+
+    private func applyInitialItems(
+        _ items: [FeedItem],
+        autoplay: Bool = true
+    ) {
         let filteredItems = preferredFeedItems(items)
         sequence = FeedSequencer(items: filteredItems)
         liked = Set(filteredItems.filter { ($0.userDigged ?? 0) == 1 }.map(\.id))
@@ -4809,7 +5327,7 @@ final class FeedViewModel: ObservableObject {
             )
             return
         }
-        loadPlayback(item)
+        loadPlayback(item, autoplay: autoplay)
         hidePlayerProgress()
     }
 
@@ -4908,6 +5426,12 @@ final class FeedViewModel: ObservableObject {
         )
         let sourceURL = playbackURLs.first
         let upcomingSources = upcomingPlaybackSources()
+        let preloadOwner = currentPlaybackPreloadOwner
+        let preloadOwnerChanged = playbackPreloadOwner != preloadOwner
+        let preloadScopeChanged = playbackPreloadScope != cacheScope
+        if preloadOwnerChanged || preloadScopeChanged {
+            playback.cancelPreloading()
+        }
         prefetchUpcomingMedia()
         playback.load(
             item,
@@ -4918,6 +5442,12 @@ final class FeedViewModel: ObservableObject {
             reusePreparedItem: reusePreparedItem,
             restartPreparedItem: restartPreparedItem
         )
+        if preloadOwnerChanged || preloadScopeChanged {
+            playback.cancelPreloading()
+            playback.updateUpcoming(upcomingSources)
+            playbackPreloadOwner = preloadOwner
+            playbackPreloadScope = cacheScope
+        }
         playback.setMuted(isMuted)
         if autoplay {
             playback.setRate(playbackRate)
@@ -4932,8 +5462,25 @@ final class FeedViewModel: ObservableObject {
             playerState.dismissControls()
         }
         revealFixturePlaybackStatusIfNeeded()
-        Task {
-            await client.reportWatch(
+        let requestedScope = cacheScope
+        let requestedOwner = currentPlaybackPreloadOwner
+        let reportID = UUID()
+        watchReportTasks[reportID] = Task { [weak self] in
+            guard
+                let self,
+                !Task.isCancelled,
+                requestedScope == self.cacheScope,
+                requestedOwner == self.currentPlaybackPreloadOwner
+            else {
+                if let self {
+                    self.watchReportTasks[reportID] = nil
+                }
+                return
+            }
+            defer {
+                self.watchReportTasks[reportID] = nil
+            }
+            await self.client.reportWatch(
                 item,
                 previousItem: previousItem,
                 previousItemCompleted: previousItemCompleted
@@ -4948,6 +5495,19 @@ final class FeedViewModel: ObservableObject {
             duration: playback.duration,
             fallbackDuration: item.duration
         )
+    }
+
+    private var currentPlaybackPreloadOwner: String {
+        if let context = queuePlaybackContext {
+            return "queue:\(context.routeToken.instanceID.uuidString)"
+        }
+        if let context = authorPlaybackContext {
+            return "author:\(context.routeToken.instanceID.uuidString)"
+        }
+        if let context = livePlaybackContext {
+            return "live:\(context.routeToken.instanceID.uuidString)"
+        }
+        return "feed:\(selectedChannel.rawValue):\(playbackPageInstanceID.uuidString)"
     }
 
     private func upcomingPlaybackSources(
@@ -4976,32 +5536,161 @@ final class FeedViewModel: ObservableObject {
         cancelUpcomingMediaPrefetch()
         let items = upcomingItems(limit: 3)
         guard !items.isEmpty else { return }
+        let generation = mediaPrefetchGeneration
+        let requestedScope = cacheScope
+        let requestedChannel = selectedChannel
+        let requestedOwner = currentPlaybackPreloadOwner
+        let requestedCurrentID = sequence.currentID
         mediaPrefetchTask = Task { [weak self] in
             for item in items {
-                guard !Task.isCancelled else { return }
+                guard
+                    let self,
+                    await self.waitForMediaPrefetchSlot(
+                        generation: generation,
+                        scope: requestedScope,
+                        channel: requestedChannel,
+                        owner: requestedOwner,
+                        currentID: requestedCurrentID
+                    )
+                else {
+                    return
+                }
                 if let cover = item.coverURL {
                     _ = await TVImageCache.shared.load(
                         cover,
                         maxPixel: 1_600
                     )
                 }
-                guard !Task.isCancelled else { return }
-                if let avatar = item.author.avatar.flatMap(URL.init(string:)) {
+                guard
+                    await self.waitForMediaPrefetchSlot(
+                        generation: generation,
+                        scope: requestedScope,
+                        channel: requestedChannel,
+                        owner: requestedOwner,
+                        currentID: requestedCurrentID
+                    )
+                else {
+                    return
+                }
+                if let avatar = item.author.avatar.flatMap(URL.init(string:)),
+                   ["http", "https"].contains(
+                       avatar.scheme?.lowercased() ?? ""
+                   ) {
                     _ = await TVImageCache.shared.load(
                         avatar,
                         maxPixel: 480
                     )
                 }
             }
-            if !Task.isCancelled {
-                self?.mediaPrefetchTask = nil
+            if let self,
+               self.mediaPrefetchContextIsCurrent(
+                   generation: generation,
+                   scope: requestedScope,
+                   channel: requestedChannel,
+                   owner: requestedOwner,
+                   currentID: requestedCurrentID
+               ) {
+                self.mediaPrefetchTask = nil
             }
         }
     }
 
     private func cancelUpcomingMediaPrefetch() {
+        mediaPrefetchGeneration &+= 1
         mediaPrefetchTask?.cancel()
         mediaPrefetchTask = nil
+    }
+
+    private func waitForMediaPrefetchSlot(
+        generation: Int,
+        scope: String,
+        channel: FeedChannel,
+        owner: String,
+        currentID: String?
+    ) async -> Bool {
+        while playback.isPlaying,
+              (!playback.hasReadyMedia || playback.isBuffering),
+              playback.playbackError == nil {
+            guard
+                mediaPrefetchContextIsCurrent(
+                    generation: generation,
+                    scope: scope,
+                    channel: channel,
+                    owner: owner,
+                    currentID: currentID
+                )
+            else {
+                return false
+            }
+            do {
+                try await Task.sleep(for: .milliseconds(100))
+            } catch {
+                return false
+            }
+        }
+        return mediaPrefetchContextIsCurrent(
+            generation: generation,
+            scope: scope,
+            channel: channel,
+            owner: owner,
+            currentID: currentID
+        )
+    }
+
+    private func cancelAccountScopedPlaybackPreloads() {
+        playback.cancelPreloading()
+        for task in watchReportTasks.values {
+            task.cancel()
+        }
+        watchReportTasks.removeAll()
+
+        authorPlaybackTask?.cancel()
+        authorPlaybackTask = nil
+        authorPlaybackGeneration &+= 1
+        authorPlaybackLoadingMore = false
+        authorPlaybackPendingAdvance = false
+
+        followAuthorPlaybackInitialTask?.cancel()
+        followAuthorPlaybackInitialTask = nil
+        followAuthorPlaybackGeneration &+= 1
+        authorPlaybackInitialLoading = false
+        if let cache = authorPlaybackUIState.authorPanelCache {
+            cache.worksPrefetchTask?.cancel()
+            cache.profilePrefetchTask?.cancel()
+            cache.imagePrefetchTask?.cancel()
+            cache.worksPrefetchGeneration &+= 1
+            cache.profilePrefetchGeneration &+= 1
+            cache.imagePrefetchGeneration &+= 1
+            cache.worksPrefetchTask = nil
+            cache.profilePrefetchTask = nil
+            cache.imagePrefetchTask = nil
+            cache.initialPlaybackLoading = false
+            if cache.pager.items.isEmpty {
+                cache.errorMessage = "账号已切换，请重新进入作者主页"
+            }
+            cache.notifyChanged()
+        }
+
+        queuePlaybackTask?.cancel()
+        queuePlaybackTask = nil
+        queuePlaybackGeneration &+= 1
+        queuePlaybackLoadingMore = false
+        queuePlaybackPendingAdvance = false
+    }
+
+    private func mediaPrefetchContextIsCurrent(
+        generation: Int,
+        scope: String,
+        channel: FeedChannel,
+        owner: String,
+        currentID: String?
+    ) -> Bool {
+        !Task.isCancelled
+            && generation == mediaPrefetchGeneration
+            && scope == cacheScope
+            && channel == selectedChannel
+            && owner == currentPlaybackPreloadOwner
+            && currentID == sequence.currentID
     }
 
     private func scheduleLiveMetadataPrewarm() {
@@ -5104,6 +5793,8 @@ final class FeedViewModel: ObservableObject {
     private func pauseForChannelTransition() {
         hideControlsTask?.cancel()
         playback.pause()
+        playback.cancelPreloading()
+        cancelUpcomingMediaPrefetch()
         playerState.playingDidChange(false)
     }
 

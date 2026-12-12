@@ -1478,6 +1478,9 @@ final class JavaScriptBridgeTests: XCTestCase {
     }
 
     func testCookieStoreCapturesAnonymousIdentity() throws {
+        let suite = "JavaScriptBridgeTests.cookie-capture.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
         let response = try XCTUnwrap(HTTPURLResponse(
             url: URL(string: "https://www.douyin.com/")!,
             statusCode: 200,
@@ -1487,7 +1490,7 @@ final class JavaScriptBridgeTests: XCTestCase {
                 "X-Ms-Token": "token-from-header"
             ]
         ))
-        let store = DouyinCookieStore()
+        let store = DouyinCookieStore(defaults: defaults)
 
         store.merge(response)
 

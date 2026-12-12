@@ -335,6 +335,7 @@ struct TVRootPage: View {
             activeRouteToken: appRouter.activeToken(for:),
             updateRouteFocus: appRouter.updateFocus(for:controlID:),
             canRemoveFollowers: route.kind == .followers,
+            onAccountScopeChanged: closeFollowPageForAccountChange,
             onOpenUser: { user, returnState in
                 openFollowAuthorPlaybackPage(
                     user,
@@ -358,6 +359,7 @@ struct TVRootPage: View {
                 isCovered
                 || appRouter.activeRouteID != "route.collections.page",
             onClose: closeCollections,
+            onAccountScopeChanged: closeCollectionsForAccountChange,
             onFocusChanged: { controlID in
                 guard let collectionsToken else { return }
                 _ = appRouter.updateFocus(
@@ -410,6 +412,17 @@ struct TVRootPage: View {
         collectionTopicFocusRequest = UUID()
     }
 
+    private func closeCollectionsForAccountChange() {
+        guard
+            appRouter.activeRouteID == "route.collections.page",
+            let token = appRouter.activeToken,
+            appRouter.popRootPage(matching: token.instanceID)
+        else {
+            return
+        }
+        collectionTopicFocusRequest = UUID()
+    }
+
     private func openCollectionsPlayback(
         kind: DouyinCollectionKind,
         topicID: String,
@@ -446,6 +459,19 @@ struct TVRootPage: View {
     private func closeFollowPage() {
         guard
             !appRouter.isMenuInteractionGuarded,
+            let route = appRouter.followPageRoute,
+            appRouter.popFollowPage()
+        else {
+            return
+        }
+        followMetricFocusRequest = TVFollowMetricFocusRequest(
+            kind: route.kind,
+            generation: UUID()
+        )
+    }
+
+    private func closeFollowPageForAccountChange() {
+        guard
             let route = appRouter.followPageRoute,
             appRouter.popFollowPage()
         else {

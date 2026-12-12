@@ -3626,3 +3626,111 @@ ellipsis as source text.
 - Physical Apple TV verification remains unavailable; all visual/behavioral
   evidence is from the tvOS 27.2 simulator.
 
+## 2026-12-12 - v0.4.0 real-network login persistence audit
+
+### Task goal and completion state
+
+- Preserve a real Douyin login across app relaunches and automated test runs,
+  instead of deleting the saved session when fixture initialization or the
+  login dialog starts.
+- The persistence implementation and focused automated verification are
+  complete. A post-fix real-account QR scan followed by a relaunch check still
+  requires the account owner once if no reusable real session remains on the
+  simulator.
+
+### Confirmed interface state from the screenshot
+
+- Captured on the tvOS 27.2 simulator at 1920×1080 with a top-left coordinate
+  origin and a 1.0 screenshot-to-design-point scale.
+- The real-network authenticated journey first loaded Recommendation, then
+  selected Following and displayed the app's login gate instead of the
+  Following feed.
+- The login gate was activated and the QR login surface was visible. The test
+  attached that state before waiting for a real scan.
+- Exact OCR transcription is not recorded here because the screenshot was
+  retained as visual state evidence rather than run through a separate OCR
+  pass. The visible dialog/QR classification is confirmed; exact secondary copy
+  and pixel coordinates are uncertain and should be re-read from the image only
+  if a new visual task explicitly requires them.
+
+### Local screenshot
+
+- `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.4.0-real-network-login-qr.png`
+- PNG, 1920×1080 pixels, RGBA, 8-bit per channel.
+
+### Confirmed root causes and decisions
+
+- `FeedViewModel` fixture startup cleared the same `DouyinCookieStore` used by
+  the real app, so merely launching a UI test erased the saved login before the
+  real-network test relaunched without fixtures.
+- `DouyinLoginCoordinator.start()` also cleared cookies and native ticket state
+  before checking whether a valid persisted login already existed.
+- The fix isolates fixture cookies in an in-memory store, migrates real session
+  cookies and native tickets to Keychain, and reuses an already persisted login
+  without showing QR.
+- Ordinary network failures retain credentials. Explicit authentication
+  failure and manual logout clear cookies, native tickets, HTTP/WebKit cookies,
+  and account-scoped caches.
+
+### Follow-up verification
+
+- Run the authenticated real-network E2E once with a real QR scan, then rerun it
+  with `DOUTV_UI_LIVE_E2E_REQUIRE_PERSISTED_SESSION=1`; the second run must not
+  show the login gate or QR.
+
+## 2026-12-12 - v0.4.0 author-panel automatic positioning motion
+
+### Task goal and completion state
+
+- Confirm why the author panel still appeared to animate its vertical
+  automatic positioning after the initial `scrollTo` animation was removed.
+- Complete on the tvOS 27.2 simulator. The remaining visible motion was the
+  intentional horizontal panel entrance; the profile-to-grid repositioning
+  occurred after that entrance started. The panel now finishes automatic
+  positioning while its frame is still beyond the trailing screen edge, then
+  performs only the established horizontal entrance.
+
+### Confirmed visual evidence
+
+- Before the correction, a 10 fps crop sampled a newly opened author panel
+  showing the profile header and first grid rows, followed by a visibly moving
+  vertical transition to the deeper current-work grid. This confirmed the
+  implicit focus/scroll reposition was visible during panel presentation.
+- After the correction, the first visible panel frames already use the final
+  current-work grid offset. No profile-to-grid vertical travel is present in
+  the sampled frames; the only movement is the panel sliding in horizontally.
+- Automatic `ScrollViewProxy.scrollTo`, focus changes during restoration, and
+  the restoration-anchor handoff now run with animation disabled. The panel's
+  entrance callback starts only after that final positioning state is ready.
+
+### Local videos and derived images
+
+- Before correction:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.4.0-author-panel-positioning.mov`
+  (H.264, 1920×1080, 34.736667 seconds)
+- Before-correction contact sheet:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.4.0-author-panel-positioning-contact.png`
+  (3840×2160)
+- Before-correction trailing-panel detail, sampled at 10 fps:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.4.0-author-panel-positioning-detail.png`
+  (2304×2160)
+- After correction:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.4.0-author-panel-positioning-fixed.mov`
+  (H.264, 1920×1080, 35.138333 seconds)
+- After-correction trailing-panel detail, sampled at 5 fps over the opening
+  sequence:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.4.0-author-panel-positioning-fixed-detail.png`
+  (2304×4320)
+
+### Verification and uncertainty
+
+- `testAuthorPanelScrollsProfileAndFocusesCurrentWork` passed after the fix in
+  27.566 seconds.
+- `testSecondaryAuthorPanelCloseReopenPreservesFocusedWorkPosition` passed in
+  23.570 seconds, including the same panel instance, focused card label, and
+  unchanged focused-card frame after close/reopen.
+- The frame crops establish that vertical automatic positioning is no longer
+  visibly interpolated. Subjective smoothness of the retained 0.24-second
+  horizontal entrance still requires physical Apple TV remote acceptance;
+  XCUITest does not expose a remote touch-surface drag API.
+

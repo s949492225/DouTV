@@ -346,10 +346,12 @@ final class DouyinClient: ObservableObject {
     @Published private(set) var isReady = true
     @Published private(set) var loadError: String?
     @Published private(set) var isLoggedIn = false
+    @Published private(set) var accountScope = "guest"
 
     private var refreshIndex = 1
     private let session: URLSession
-    private let cookieStorage = HTTPCookieStorage.shared
+    private let cookieStorage: HTTPCookieStorage?
+    let usesIsolatedSession: Bool
     private let scriptEngine = DouyinJavaScriptEngine()
     let sessionCookies: DouyinCookieStore
     private var bootstrapTask: Task<Void, Never>?
@@ -360,23 +362,31 @@ final class DouyinClient: ObservableObject {
 
     init(
         session: URLSession? = nil,
-        sessionCookies: DouyinCookieStore? = nil
+        sessionCookies: DouyinCookieStore? = nil,
+        cookieStorage: HTTPCookieStorage? = HTTPCookieStorage.shared,
+        usesIsolatedSession: Bool = false
     ) {
         self.sessionCookies = sessionCookies ?? DouyinCookieStore()
+        self.cookieStorage = cookieStorage
+        self.usesIsolatedSession = usesIsolatedSession
         if let session {
             self.session = session
         } else {
-            let configuration = URLSessionConfiguration.default
+            let configuration = usesIsolatedSession
+                ? URLSessionConfiguration.ephemeral
+                : URLSessionConfiguration.default
             configuration.timeoutIntervalForRequest = 16
             configuration.timeoutIntervalForResource = 30
             configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-            configuration.httpCookieStorage = .shared
-            configuration.httpShouldSetCookies = true
+            configuration.httpCookieStorage =
+                usesIsolatedSession ? nil : cookieStorage
+            configuration.httpShouldSetCookies = !usesIsolatedSession
             configuration.httpMaximumConnectionsPerHost = 6
             configuration.waitsForConnectivity = false
             self.session = URLSession(configuration: configuration)
         }
         isLoggedIn = self.sessionCookies.isLoggedIn
+        accountScope = self.sessionCookies.accountCacheScope
     }
 
     func prepare() async throws {
@@ -409,9 +419,27 @@ final class DouyinClient: ObservableObject {
         if isLoggedIn != next {
             isLoggedIn = next
         }
+        let nextScope = sessionCookies.accountCacheScope
+        if accountScope != nextScope {
+            accountScope = nextScope
+        }
         if !isLoggedIn {
             selfSecUidCache = nil
         }
+    }
+
+    func clearAuthenticationSession() {
+        sessionCookies.clear()
+        if !usesIsolatedSession {
+            DouyinNativeTicket.clear()
+            for cookie in cookieStorage?.cookies ?? []
+                where cookie.domain.contains("douyin.com")
+                    || cookie.name == "ttwid" {
+                cookieStorage?.deleteCookie(cookie)
+            }
+        }
+        selfSecUidCache = nil
+        refreshAuthState()
     }
 
     func fetchFeed() async throws -> FeedPage {
@@ -1678,9 +1706,7 @@ final class DouyinClient: ObservableObject {
     }
 
     private func expireLoginSession() {
-        sessionCookies.clear()
-        DouyinNativeTicket.clear()
-        refreshAuthState()
+        clearAuthenticationSession()
     }
 
     private func decodeSelfSecUid(
@@ -3032,7 +3058,7 @@ final class DouyinClient: ObservableObject {
         let cookieHeader = sessionCookies.header
         if !cookieHeader.isEmpty {
             request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
-        } else if let cookies = cookieStorage.cookies, !cookies.isEmpty {
+        } else if let cookies = cookieStorage?.cookies, !cookies.isEmpty {
             let values = cookies
                 .filter { $0.domain.contains("douyin.com") }
                 .map { "\($0.name)=\($0.value)" }
@@ -3261,7 +3287,8 @@ final class DouyinClient: ObservableObject {
     }
 
     private func identityQueryItems() -> [(String, String)] {
-        let sharedCookies = (cookieStorage.cookies ?? []).filter { $0.domain.contains("douyin.com") }
+        let sharedCookies = (cookieStorage?.cookies ?? [])
+            .filter { $0.domain.contains("douyin.com") }
         var values = Dictionary(
             sharedCookies.map { ($0.name, $0.value) },
             uniquingKeysWith: { first, _ in first }
@@ -3289,7 +3316,8 @@ final class DouyinClient: ObservableObject {
     }
 
     private func cookieValue(named name: String) -> String? {
-        let sharedCookies = (cookieStorage.cookies ?? []).filter { $0.domain.contains("douyin.com") }
+        let sharedCookies = (cookieStorage?.cookies ?? [])
+            .filter { $0.domain.contains("douyin.com") }
         var values = Dictionary(
             sharedCookies.map { ($0.name, $0.value) },
             uniquingKeysWith: { first, _ in first }
@@ -3455,13 +3483,60 @@ final class DouyinClient: ObservableObject {
 }
 
 final class DouyinCookieStore {
-    private static let storageKey = "doutv.session.cookies.v1"
-    private let defaults: UserDefaults
+    private static let storageKey = "doutv.session.cookies.v2"
+    private static let legacyStorageKey = "doutv.session.cookies.v1"
+    private let storage: any DouyinCredentialStorage
+    private let legacyDefaults: UserDefaults?
     private(set) var values: [String: String]
 
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        values = defaults.dictionary(forKey: Self.storageKey) as? [String: String] ?? [:]
+    init(
+        storage: any DouyinCredentialStorage =
+            DouyinKeychainCredentialStorage(),
+        legacyDefaults: UserDefaults? = .standard
+    ) {
+        self.storage = storage
+        self.legacyDefaults = legacyDefaults
+
+        if
+            let data = storage.data(for: Self.storageKey),
+            let decoded = try? JSONDecoder().decode(
+                [String: String].self,
+                from: data
+            )
+        {
+            values = decoded
+        } else if
+            let legacy = legacyDefaults?.dictionary(
+                forKey: Self.legacyStorageKey
+            ) as? [String: String]
+        {
+            values = legacy
+            if save() {
+                legacyDefaults?.removeObject(
+                    forKey: Self.legacyStorageKey
+                )
+            }
+        } else {
+            values = [:]
+        }
+    }
+
+#if DEBUG
+    convenience init(defaults: UserDefaults) {
+        self.init(
+            storage: DouyinUserDefaultsCredentialStorage(
+                defaults: defaults
+            ),
+            legacyDefaults: defaults
+        )
+    }
+#endif
+
+    static func volatile() -> DouyinCookieStore {
+        DouyinCookieStore(
+            storage: DouyinMemoryCredentialStorage(),
+            legacyDefaults: nil
+        )
     }
 
     var isLoggedIn: Bool {
@@ -3487,6 +3562,17 @@ final class DouyinCookieStore {
             .joined(separator: "|")
         guard !identity.isEmpty else { return "guest" }
         return Self.cacheScopeDigest(identity)
+    }
+
+    /// The stable account identity used for scope migrations. A missing
+    /// `uid_tt` means the cookie response is still enriching the session;
+    /// changing only the fallback namespace must not be treated as a switch
+    /// between two known accounts.
+    var accountIdentityScope: String? {
+        guard let stableID = value("uid_tt"), !stableID.isEmpty else {
+            return nil
+        }
+        return Self.cacheScopeDigest("uid_tt=\(stableID)")
     }
 
     private static func cacheScopeDigest(_ identity: String) -> String {
@@ -3526,23 +3612,28 @@ final class DouyinCookieStore {
     }
 
     func set(_ name: String, _ value: String) {
+        updateValue(name, value)
+        _ = save()
+    }
+
+    private func updateValue(_ name: String, _ value: String) {
         if value.isEmpty {
             values.removeValue(forKey: name)
         } else {
             values[name] = value
         }
-        save()
     }
 
     func clear() {
         values = [:]
-        defaults.removeObject(forKey: Self.storageKey)
+        storage.remove(Self.storageKey)
+        legacyDefaults?.removeObject(forKey: Self.legacyStorageKey)
     }
 
     func merge(_ response: HTTPURLResponse) {
         if let token = response.value(forHTTPHeaderField: "X-Ms-Token"), !token.isEmpty {
-            set("msToken", token)
-            set("__dd_ms_captured", "1")
+            updateValue("msToken", token)
+            updateValue("__dd_ms_captured", "1")
         }
 
         var fields: [String: String] = [:]
@@ -3553,9 +3644,9 @@ final class DouyinCookieStore {
             for cookie in HTTPCookie.cookies(withResponseHeaderFields: fields, for: responseURL) {
                 guard cookie.domain.contains("douyin.com") || cookie.name == "ttwid" else { continue }
                 if cookie.value.isEmpty || cookie.value == "deleted" {
-                    values.removeValue(forKey: cookie.name)
+                    updateValue(cookie.name, "")
                 } else {
-                    values[cookie.name] = cookie.value
+                    updateValue(cookie.name, cookie.value)
                 }
             }
         }
@@ -3578,21 +3669,25 @@ final class DouyinCookieStore {
             else {
                 continue
             }
-            set(name, String(rawHeaders[range]))
+            updateValue(name, String(rawHeaders[range]))
         }
-        save()
+        _ = save()
     }
 
     func merge(_ cookies: [HTTPCookie]) {
         for cookie in cookies
             where cookie.domain.contains("douyin.com") && !cookie.value.isEmpty {
-            values[cookie.name] = cookie.value
+            updateValue(cookie.name, cookie.value)
         }
-        save()
+        _ = save()
     }
 
-    private func save() {
-        defaults.set(values, forKey: Self.storageKey)
+    @discardableResult
+    private func save() -> Bool {
+        guard let data = try? JSONEncoder().encode(values) else {
+            return false
+        }
+        return storage.set(data, for: Self.storageKey)
     }
 }
 

@@ -73,6 +73,8 @@ final class PlaybackController: ObservableObject {
     private var videoStartupTask: Task<Void, Never>?
     private var preparedPlayers: [String: PreparedPlayback] = [:]
     private var preferredPreparedSources: [PlaybackSource] = []
+    private var preparedPlayerPreparationTask: Task<Void, Never>?
+    private var preparedPlayerGeneration = 0
     private var memoryWarningCancellable: AnyCancellable?
     private var seekQueue = PlaybackSeekQueue()
     private var seekGeneration = 0
@@ -83,14 +85,15 @@ final class PlaybackController: ObservableObject {
     private var fixtureBufferingOverride = false
     private var fixturePlaybackFailure = false
     private var loadStartedAt: TimeInterval?
+    private let observesPreparedPlaybackFailures: Bool
 
     private struct PreparedPlayback {
         let source: PlaybackSource
         let player: AVPlayer
         let preparedAt: Date
         let retryCount: Int
-        let preferredForwardBufferDuration: TimeInterval
-        let prerollWhenReady: Bool
+        var preferredForwardBufferDuration: TimeInterval
+        var prerollWhenReady: Bool
         var observation: NSKeyValueObservation?
     }
 
@@ -112,7 +115,9 @@ final class PlaybackController: ObservableObject {
     }
     #endif
 
-    init() {
+    init(observesPreparedPlaybackFailures: Bool = true) {
+        self.observesPreparedPlaybackFailures =
+            observesPreparedPlaybackFailures
         player.actionAtItemEnd = .pause
         player.automaticallyWaitsToMinimizeStalling = true
         memoryWarningCancellable = NotificationCenter.default.publisher(
@@ -291,6 +296,10 @@ final class PlaybackController: ObservableObject {
         excluding currentSource: PlaybackSource
     ) {
         guard maximumPreparedPlayers > 0 else { return }
+        preparedPlayerPreparationTask?.cancel()
+        preparedPlayerPreparationTask = nil
+        preparedPlayerGeneration &+= 1
+        let generation = preparedPlayerGeneration
         var seen = Set<String>()
         let candidates = sources.filter {
             $0 != currentSource
@@ -298,36 +307,98 @@ final class PlaybackController: ObservableObject {
                 && seen.insert($0.itemID).inserted
         }
         preferredPreparedSources = candidates
-        for (index, source) in candidates.prefix(maximumPreparedPlayers).enumerated() {
-            if preparedPlayers[source.itemID]?.source == source {
-                continue
-            }
-            discardPreparedPlayer(forItemID: source.itemID)
-            let preferredForwardBufferDuration: TimeInterval =
-                index == 0 ? 0 : 15
-            let prerollWhenReady = index == 0
-            let nextPlayer = makeVideoPlayer(
-                source: source,
-                preferredForwardBufferDuration:
-                    preferredForwardBufferDuration,
-                muted: true
-            )
-            preparedPlayers[source.itemID] = PreparedPlayback(
-                source: source,
-                player: nextPlayer,
-                preparedAt: Date(),
-                retryCount: 0,
-                preferredForwardBufferDuration:
-                    preferredForwardBufferDuration,
-                prerollWhenReady: prerollWhenReady,
-                observation: observePreparedReadiness(
-                    of: nextPlayer,
+        let window = Array(
+            candidates.prefix(maximumPreparedPlayers)
+        )
+        guard let next = window.first else { return }
+        installPreparedPlayer(
+            source: next,
+            index: 0
+        )
+        let deferred = Array(window.dropFirst())
+        guard !deferred.isEmpty else { return }
+        preparedPlayerPreparationTask = Task { @MainActor [weak self] in
+            for (offset, source) in deferred.enumerated() {
+                if offset > 0 {
+                    try? await Task.sleep(for: .milliseconds(16))
+                }
+                guard let self, !Task.isCancelled else { return }
+                while self.isPlaying,
+                      (!self.hasReadyMedia || self.isBuffering),
+                      self.playbackError == nil,
+                      !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    guard generation == self.preparedPlayerGeneration else {
+                        return
+                    }
+                }
+                guard
+                    generation == self.preparedPlayerGeneration,
+                    self.preferredPreparedSources.contains(source),
+                    self.preparedPlayers.count
+                        < self.maximumPreparedPlayers
+                else {
+                    continue
+                }
+                self.installPreparedPlayer(
                     source: source,
-                    retryCount: 0,
-                    prerollWhenReady: prerollWhenReady
+                    index: offset + 1
                 )
-            )
+            }
+            if let self,
+               generation == self.preparedPlayerGeneration {
+                self.preparedPlayerPreparationTask = nil
+            }
         }
+    }
+
+    private func installPreparedPlayer(
+        source: PlaybackSource,
+        index: Int
+    ) {
+        if var prepared = preparedPlayers[source.itemID],
+           prepared.source == source {
+            guard index == 0, !prepared.prerollWhenReady else {
+                return
+            }
+            prepared.observation?.invalidate()
+            prepared.preferredForwardBufferDuration = 0
+            prepared.prerollWhenReady = true
+            prepared.player.currentItem?.preferredForwardBufferDuration = 0
+            prepared.observation = observePreparedReadiness(
+                of: prepared.player,
+                source: source,
+                retryCount: prepared.retryCount,
+                prerollWhenReady: true
+            )
+            preparedPlayers[source.itemID] = prepared
+            return
+        }
+        discardPreparedPlayer(forItemID: source.itemID)
+        let preferredForwardBufferDuration: TimeInterval =
+            index == 0 ? 0 : 15
+        let prerollWhenReady = index == 0
+        let nextPlayer = makeVideoPlayer(
+            source: source,
+            preferredForwardBufferDuration:
+                preferredForwardBufferDuration,
+            muted: true
+        )
+        preparedPlayers[source.itemID] = PreparedPlayback(
+            source: source,
+            player: nextPlayer,
+            preparedAt: Date(),
+            retryCount: 0,
+            preferredForwardBufferDuration:
+                preferredForwardBufferDuration,
+            prerollWhenReady: prerollWhenReady,
+            observation: observePreparedReadiness(
+                of: nextPlayer,
+                source: source,
+                retryCount: 0,
+                prerollWhenReady: prerollWhenReady
+            )
+        )
     }
 
     private func retainForFastReturn(_ current: CurrentVideo) {
@@ -398,6 +469,9 @@ final class PlaybackController: ObservableObject {
                 if item.status == .readyToPlay, prerollWhenReady {
                     player.preroll(atRate: 1) { _ in }
                 } else if item.status == .failed {
+                    guard self.observesPreparedPlaybackFailures else {
+                        return
+                    }
                     self.retryPreparedPlayer(
                         source,
                         previousRetryCount: retryCount
@@ -413,11 +487,14 @@ final class PlaybackController: ObservableObject {
         previousRetryCount: Int
     ) {
         guard
-            previousRetryCount < 1,
             maximumPreparedPlayers > 0,
             let previous = preparedPlayers[source.itemID],
             previous.source == source
         else {
+            return
+        }
+        guard previousRetryCount < 1 else {
+            discardPreparedPlayer(forItemID: source.itemID)
             return
         }
         discardPreparedPlayer(forItemID: source.itemID)
@@ -498,6 +575,9 @@ final class PlaybackController: ObservableObject {
     }
 
     private func clearPreparedPlayers() {
+        preparedPlayerGeneration &+= 1
+        preparedPlayerPreparationTask?.cancel()
+        preparedPlayerPreparationTask = nil
         for prepared in preparedPlayers.values {
             prepared.observation?.invalidate()
             prepared.player.pause()

@@ -5,6 +5,7 @@ struct TVCollectionsPage: View {
     @ObservedObject var model: FeedViewModel
     let isCovered: Bool
     let onClose: () -> Void
+    let onAccountScopeChanged: (() -> Void)?
     let onFocusChanged: (String) -> Void
     let onPlay: (
         DouyinCollectionKind,
@@ -16,6 +17,7 @@ struct TVCollectionsPage: View {
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focused: CollectionFocus?
     @Namespace private var pageFocusScope
+    @State private var activeAccountScope: String
     @State private var selectedKind = DouyinCollectionKind.mix
     @State private var topics: [DouyinCollectionTopic] = []
     @State private var cursor = "0"
@@ -25,6 +27,8 @@ struct TVCollectionsPage: View {
     @State private var openingTopicID: String?
     @State private var lastFocused: CollectionFocus?
     @State private var focusRestorationTask: Task<Void, Never>?
+    @State private var loadGeneration = 0
+    @State private var accountInvalidated = false
 
     private enum CollectionFocus: Hashable {
         case tab(DouyinCollectionKind)
@@ -37,6 +41,30 @@ struct TVCollectionsPage: View {
         GridItem(.flexible(), spacing: 16),
         GridItem(.flexible(), spacing: 16)
     ]
+
+    init(
+        model: FeedViewModel,
+        isCovered: Bool,
+        onClose: @escaping () -> Void,
+        onAccountScopeChanged: (() -> Void)? = nil,
+        onFocusChanged: @escaping (String) -> Void,
+        onPlay: @escaping (
+            DouyinCollectionKind,
+            String,
+            [FeedItem],
+            String
+        ) -> Void
+    ) {
+        self.model = model
+        self.isCovered = isCovered
+        self.onClose = onClose
+        self.onAccountScopeChanged = onAccountScopeChanged
+        self.onFocusChanged = onFocusChanged
+        self.onPlay = onPlay
+        _activeAccountScope = State(
+            initialValue: model.currentAccountCacheScope
+        )
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -102,8 +130,15 @@ struct TVCollectionsPage: View {
                 focusRestorationTask = nil
                 focused = nil
             } else if wasCovered {
+                if accountInvalidated {
+                    onAccountScopeChanged?()
+                    return
+                }
                 restoreFocus()
             }
+        }
+        .onChange(of: model.currentAccountCacheScope) { _, scope in
+            handleAccountScopeChange(scope)
         }
         .task {
             guard !isCovered else { return }
@@ -317,6 +352,8 @@ struct TVCollectionsPage: View {
     }
 
     private func load(reset: Bool) async {
+        let requestedScope = model.currentAccountCacheScope
+        let requestGeneration = loadGeneration
         guard reset || (!loading && hasMore) else { return }
         let requestedKind = selectedKind
         if reset {
@@ -334,7 +371,14 @@ struct TVCollectionsPage: View {
                 requestedKind,
                 cursor: requestedCursor
             )
-            guard !Task.isCancelled else { return }
+            guard
+                !Task.isCancelled,
+                requestGeneration == loadGeneration,
+                requestedScope == model.currentAccountCacheScope,
+                !accountInvalidated
+            else {
+                return
+            }
             guard requestedKind == selectedKind else { return }
             var seen = Set(topics.map(\.id))
             topics.append(contentsOf: page.items.filter { seen.insert($0.id).inserted })
@@ -347,7 +391,14 @@ struct TVCollectionsPage: View {
                 await focusFirstTopic()
             }
         } catch {
-            guard requestedKind == selectedKind else { return }
+            guard
+                requestedKind == selectedKind,
+                requestGeneration == loadGeneration,
+                requestedScope == model.currentAccountCacheScope,
+                !accountInvalidated
+            else {
+                return
+            }
             errorMessage = error.localizedDescription
             if reset {
                 await focusRetry()
@@ -357,6 +408,7 @@ struct TVCollectionsPage: View {
 
     private func open(_ topic: DouyinCollectionTopic) async {
         guard openingTopicID == nil else { return }
+        let requestedScope = model.currentAccountCacheScope
         openingTopicID = topic.id
         defer { openingTopicID = nil }
         do {
@@ -364,6 +416,9 @@ struct TVCollectionsPage: View {
                 selectedKind,
                 topicID: topic.id
             )
+            guard requestedScope == model.currentAccountCacheScope else {
+                return
+            }
             guard let first = page.items.first else {
                 throw DouyinClientError.actionDenied(
                     "这个收藏\(selectedKind.title)暂时没有可播放作品"
@@ -371,7 +426,34 @@ struct TVCollectionsPage: View {
             }
             onPlay(selectedKind, topic.id, page.items, first.id)
         } catch {
+            guard
+                requestedScope == model.currentAccountCacheScope,
+                !accountInvalidated
+            else {
+                return
+            }
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func handleAccountScopeChange(_ scope: String) {
+        guard scope != activeAccountScope else { return }
+        activeAccountScope = scope
+        guard model.accountScopeChangeInvalidatesPresentation else {
+            return
+        }
+        loadGeneration &+= 1
+        accountInvalidated = true
+        topics = []
+        cursor = "0"
+        hasMore = false
+        loading = false
+        openingTopicID = nil
+        errorMessage = "账号已切换，请返回“我的”后重试"
+        focused = nil
+        lastFocused = nil
+        if !isCovered {
+            onAccountScopeChanged?()
         }
     }
 

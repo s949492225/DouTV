@@ -116,6 +116,7 @@ struct TVProfilePage: View {
         }
         .task(id: model.currentAccountCacheScope) {
             if model.isLoggedIn {
+                let previousFocus = focused
                 await model.loadAccountProfile()
                 guard !isCovered else { return }
                 if focused == nil || focused == .login {
@@ -129,6 +130,13 @@ struct TVProfilePage: View {
                 defaultCollectionFocus = false
                 focused = .followPage(.following)
                 libraryFocusArmed = true
+                if let previousFocus {
+                    if case .libraryTab(let kind) = previousFocus {
+                        await model.loadLibrary(kind)
+                    } else if case .libraryItem(let kind, _) = previousFocus {
+                        await model.loadLibrary(kind)
+                    }
+                }
             } else {
                 libraryFocusArmed = false
             }

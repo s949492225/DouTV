@@ -193,6 +193,9 @@ public enum RecommendationFeedPolicy {
 }
 
 public enum FollowingFeedPolicy {
+    /// DouDuo starts a Following refill while six works remain.
+    public static let prefetchThreshold = 6
+
     /// DouDuo proves the account session with `user/profile/self` before the
     /// first Following page. The follow endpoint can otherwise answer HTTP 200
     /// with guest recommendation content when a persisted session has expired.

@@ -566,6 +566,45 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertNotEqual(first, store.accountCacheScope)
     }
 
+    @MainActor
+    func testAccountIdentityEnrichmentDoesNotInvalidateMountedPlayback()
+        async {
+        let suite = "FeedViewModelTests.identity-enrichment.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let cookies = DouyinCookieStore(defaults: defaults)
+        cookies.set("sessionid", "stable-session")
+        let client = DouyinClient(
+            sessionCookies: cookies,
+            cookieStorage: nil,
+            usesIsolatedSession: true
+        )
+        let model = FeedViewModel(
+            usesFixture: true,
+            sharedClient: client
+        )
+        await model.start()
+        let originalID = model.current?.id
+        XCTAssertNotNil(originalID)
+
+        cookies.set("uid_tt", "stable-account")
+        client.refreshAuthState()
+        try? await Task.sleep(for: .milliseconds(150))
+
+        XCTAssertFalse(
+            model.accountScopeChangeInvalidatesPresentation
+        )
+        XCTAssertEqual(model.current?.id, originalID)
+
+        cookies.set("uid_tt", "different-account")
+        client.refreshAuthState()
+        try? await Task.sleep(for: .milliseconds(150))
+
+        XCTAssertTrue(
+            model.accountScopeChangeInvalidatesPresentation
+        )
+    }
+
     func testSessionCookiesPersistAcrossStoreInstancesAndClear() {
         let suite = "FeedViewModelTests.persisted-session.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -582,6 +621,121 @@ final class FeedViewModelTests: XCTestCase {
 
         restored.clear()
         XCTAssertFalse(DouyinCookieStore(defaults: defaults).isLoggedIn)
+    }
+
+    func testSessionCookiesMigrateFromLegacyDefaultsStorage() {
+        let suite = "FeedViewModelTests.legacy-session.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(
+            [
+                "sessionid": "legacy-session",
+                "uid_tt": "legacy-account"
+            ],
+            forKey: "doutv.session.cookies.v1"
+        )
+
+        let migrated = DouyinCookieStore(defaults: defaults)
+
+        XCTAssertTrue(migrated.isLoggedIn)
+        XCTAssertEqual(migrated.value("sessionid"), "legacy-session")
+        XCTAssertNil(
+            defaults.dictionary(forKey: "doutv.session.cookies.v1")
+        )
+        XCTAssertEqual(
+            DouyinCookieStore(defaults: defaults).value("uid_tt"),
+            "legacy-account"
+        )
+    }
+
+    func testKeychainCredentialStoragePersistsAndDeletesIsolatedData()
+        throws {
+        let service = "app.doutv.client.tests.\(UUID().uuidString)"
+        let account = "session-cookies"
+        let payload = Data("isolated-keychain-payload".utf8)
+        let first = DouyinKeychainCredentialStorage(service: service)
+        let second = DouyinKeychainCredentialStorage(service: service)
+        defer { first.remove(account) }
+
+        guard first.set(payload, for: account) else {
+            throw XCTSkip(
+                "Keychain is unavailable in a CODE_SIGNING_ALLOWED=NO host"
+            )
+        }
+        XCTAssertEqual(second.data(for: account), payload)
+
+        first.remove(account)
+        XCTAssertNil(second.data(for: account))
+    }
+
+    func testSessionCookiesPersistAcrossKeychainStoreInstances()
+        throws {
+        let service = "app.doutv.client.tests.\(UUID().uuidString)"
+        let storage = DouyinKeychainCredentialStorage(service: service)
+        defer {
+            DouyinCookieStore(
+                storage: storage,
+                legacyDefaults: nil
+            ).clear()
+        }
+        let availabilityAccount = "availability"
+        guard storage.set(Data([1]), for: availabilityAccount) else {
+            throw XCTSkip(
+                "Keychain is unavailable in a CODE_SIGNING_ALLOWED=NO host"
+            )
+        }
+        storage.remove(availabilityAccount)
+
+        let first = DouyinCookieStore(
+            storage: storage,
+            legacyDefaults: nil
+        )
+        first.set("sessionid", "keychain-session")
+        first.set("uid_tt", "keychain-account")
+
+        let restored = DouyinCookieStore(
+            storage: DouyinKeychainCredentialStorage(service: service),
+            legacyDefaults: nil
+        )
+
+        XCTAssertTrue(restored.isLoggedIn)
+        XCTAssertEqual(restored.value("sessionid"), "keychain-session")
+        XCTAssertEqual(restored.value("uid_tt"), "keychain-account")
+    }
+
+    func testVolatileCookieStoresDoNotShareSessionState() {
+        let first = DouyinCookieStore.volatile()
+        first.set("sessionid", "ephemeral-session")
+
+        XCTAssertTrue(first.isLoggedIn)
+        XCTAssertFalse(DouyinCookieStore.volatile().isLoggedIn)
+    }
+
+    @MainActor
+    func testLoginStartReusesPersistedSessionWithoutClearingCredentials()
+        async {
+        let suite = "FeedViewModelTests.login-reuse.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let cookies = DouyinCookieStore(defaults: defaults)
+        cookies.set("sessionid", "restored-session")
+        cookies.set("uid_tt", "restored-account")
+        let client = DouyinClient(sessionCookies: cookies)
+        let login = DouyinLoginCoordinator(client: client)
+
+        await login.start()
+
+        XCTAssertEqual(login.phase, .done)
+        XCTAssertTrue(cookies.isLoggedIn)
+        XCTAssertEqual(cookies.value("sessionid"), "restored-session")
+        XCTAssertEqual(cookies.value("uid_tt"), "restored-account")
+    }
+
+    @MainActor
+    func testFixtureModelUsesIsolatedGuestSession() {
+        let model = FeedViewModel(usesFixture: true)
+
+        XCTAssertFalse(model.client.sessionCookies.isLoggedIn)
     }
 
     func testFeedStartupCacheIsScopedAndRejectsExpiredSnapshots() async throws {
@@ -2312,8 +2466,10 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
-    func testPreloaderPrefillsThreeUpcomingVideosAndPrerollsOnlyNext() {
-        let playback = PlaybackController()
+    func testPreloaderPrefillsThreeUpcomingVideosAndPrerollsOnlyNext() async {
+        let playback = PlaybackController(
+            observesPreparedPlaybackFailures: false
+        )
         let current = FeedItem(
             id: "preload-current",
             desc: "Current",
@@ -2340,6 +2496,7 @@ final class FeedViewModelTests: XCTestCase {
             autoplay: false,
             upcomingSources: sources
         )
+        try? await Task.sleep(for: .milliseconds(80))
 
         XCTAssertEqual(
             playback.preparedPlaybackItemIDs,
@@ -2747,64 +2904,71 @@ final class FeedViewModelTests: XCTestCase {
             author: FeedAuthor(name: "Other Author")
         )
 
-        model.beginAuthorPlayback(
-            works: page.items + [otherAuthor],
-            startID: start.id,
-            authorName: original.author.name,
-            sourceItem: original,
-            cursor: "10",
-            hasMore: false
+        XCTAssertTrue(
+            model.presentDetachedAuthorPlayback(
+                works: page.items + [otherAuthor],
+                startID: start.id,
+                authorName: original.author.name,
+                sourceItem: original,
+                profile: original.author.profile(),
+                cursor: "10",
+                hasMore: false
+            )
+        )
+        let session = try XCTUnwrap(
+            model.detachedAuthorPlaybackSession
         )
 
-        XCTAssertEqual(model.current?.id, start.id)
-        XCTAssertNotNil(model.authorPlaybackContext)
-        XCTAssertFalse(model.progressVisible)
-        XCTAssertEqual(model.authorPlaybackContext?.isAuthorScoped, true)
+        XCTAssertEqual(model.current?.id, original.id)
+        XCTAssertEqual(session.current?.id, start.id)
+        XCTAssertNotNil(session.authorPlaybackContext)
+        XCTAssertFalse(session.progressVisible)
+        XCTAssertEqual(session.authorPlaybackContext?.isAuthorScoped, true)
         XCTAssertTrue(
-            model.sequence.items.allSatisfy {
+            session.sequence.items.allSatisfy {
                 $0.author.name == original.author.name
             }
         )
         XCTAssertFalse(
-            model.sequence.items.contains(where: { $0.id == otherAuthor.id })
+            session.sequence.items.contains(where: { $0.id == otherAuthor.id })
         )
         XCTAssertEqual(
-            model.authorPlaybackPanelSeed?.items.map(\.id),
-            model.sequence.items.map(\.id)
+            session.authorPlaybackPanelSeed?.items.map(\.id),
+            session.sequence.items.map(\.id)
         )
-        XCTAssertEqual(model.authorPlaybackPanelSeed?.cursor, "10")
-        XCTAssertEqual(model.authorPlaybackPanelSeed?.hasMore, false)
+        XCTAssertEqual(session.authorPlaybackPanelSeed?.cursor, "10")
+        XCTAssertEqual(session.authorPlaybackPanelSeed?.hasMore, false)
 
-        model.advance(.next)
-        let firstNextID = try XCTUnwrap(model.current?.id)
+        session.advance(.next)
+        let firstNextID = try XCTUnwrap(session.current?.id)
         XCTAssertNotEqual(firstNextID, start.id)
         XCTAssertTrue(authorWorkIDs.contains(firstNextID))
 
-        model.advance(.next)
-        let secondNextID = try XCTUnwrap(model.current?.id)
+        session.advance(.next)
+        let secondNextID = try XCTUnwrap(session.current?.id)
         if secondNextID != firstNextID {
             XCTAssertTrue(authorWorkIDs.contains(secondNextID))
         }
 
-        model.advance(.previous)
+        session.advance(.previous)
         if secondNextID != firstNextID {
-            XCTAssertEqual(model.current?.id, firstNextID)
-            model.advance(.previous)
+            XCTAssertEqual(session.current?.id, firstNextID)
+            session.advance(.previous)
         }
-        XCTAssertEqual(model.current?.id, start.id)
+        XCTAssertEqual(session.current?.id, start.id)
 
         // Start is the second fixture work. One additional Up reaches the first
         // author work; another Up remains there instead of escaping the queue.
-        model.advance(.previous)
-        XCTAssertEqual(model.current?.id, firstWorkID)
-        XCTAssertTrue(authorWorkIDs.contains(try XCTUnwrap(model.current?.id)))
-        model.advance(.previous)
-        XCTAssertEqual(model.current?.id, firstWorkID)
-        XCTAssertTrue(authorWorkIDs.contains(try XCTUnwrap(model.current?.id)))
+        session.advance(.previous)
+        XCTAssertEqual(session.current?.id, firstWorkID)
+        XCTAssertTrue(authorWorkIDs.contains(try XCTUnwrap(session.current?.id)))
+        session.advance(.previous)
+        XCTAssertEqual(session.current?.id, firstWorkID)
+        XCTAssertTrue(authorWorkIDs.contains(try XCTUnwrap(session.current?.id)))
 
-        model.endAuthorPlayback()
+        model.endDetachedAuthorPlayback()
 
-        XCTAssertNil(model.authorPlaybackContext)
+        XCTAssertNil(model.detachedAuthorPlaybackSession)
         XCTAssertEqual(model.current?.id, original.id)
         XCTAssertFalse(model.progressVisible)
     }
@@ -2878,6 +3042,89 @@ final class FeedViewModelTests: XCTestCase {
             sourcePlayback
         )
         XCTAssertTrue(source.playback.isPlaying)
+    }
+
+    @MainActor
+    func testNestedAuthorPlaybackPushesIndependentSessions()
+        async throws {
+        let source = FeedViewModel(usesFixture: true)
+        await source.start()
+        let sourceItem = try XCTUnwrap(source.current)
+        let sourceSequenceIDs = source.sequence.items.map(\.id)
+        let firstPage = try await source.fetchAuthorWorks(for: sourceItem)
+        let firstWorks = FeedSequencer.uniquePlayable(firstPage.items)
+        XCTAssertGreaterThanOrEqual(firstWorks.count, 2)
+
+        let pageAWork = firstWorks[0]
+        let pageBWork = firstWorks[1]
+        XCTAssertTrue(
+            source.presentDetachedAuthorPlayback(
+                works: firstWorks,
+                startID: pageAWork.id,
+                authorName: sourceItem.author.name,
+                sourceItem: sourceItem,
+                profile: sourceItem.author.profile(),
+                cursor: firstPage.cursor ?? "0",
+                hasMore: firstPage.hasMore
+            )
+        )
+        let pageA = try XCTUnwrap(
+            source.detachedAuthorPlaybackSession
+        )
+        let pageAInstanceID = pageA.playbackPageInstanceID
+        let pageASequenceIDs = pageA.sequence.items.map(\.id)
+
+        let secondPage = try await pageA.fetchAuthorWorks(
+            for: try XCTUnwrap(pageA.current)
+        )
+        XCTAssertTrue(
+            pageA.presentDetachedAuthorPlayback(
+                works: secondPage.items,
+                startID: pageBWork.id,
+                authorName: sourceItem.author.name,
+                sourceItem: sourceItem,
+                profile: sourceItem.author.profile(),
+                cursor: secondPage.cursor ?? "0",
+                hasMore: secondPage.hasMore
+            )
+        )
+        let pageB = try XCTUnwrap(
+            pageA.detachedAuthorPlaybackSession
+        )
+
+        XCTAssertNotEqual(
+            pageA.playbackPageInstanceID,
+            pageB.playbackPageInstanceID
+        )
+        XCTAssertEqual(
+            pageA.playbackPageParentInstanceID,
+            source.playbackPageInstanceID
+        )
+        XCTAssertEqual(
+            pageB.playbackPageParentInstanceID,
+            pageA.playbackPageInstanceID
+        )
+        XCTAssertTrue(source.detachedAuthorPlaybackSession === pageA)
+        XCTAssertEqual(pageA.current?.id, pageAWork.id)
+        XCTAssertEqual(pageA.sequence.items.map(\.id), pageASequenceIDs)
+        XCTAssertEqual(pageB.current?.id, pageBWork.id)
+        XCTAssertNotEqual(ObjectIdentifier(pageA), ObjectIdentifier(pageB))
+        XCTAssertFalse(pageA.playback.isPlaying)
+
+        pageA.endDetachedAuthorPlayback()
+
+        XCTAssertNil(pageA.detachedAuthorPlaybackSession)
+        XCTAssertEqual(pageA.current?.id, pageAWork.id)
+        XCTAssertEqual(pageA.playbackPageInstanceID, pageAInstanceID)
+        XCTAssertEqual(pageA.playbackPageParentInstanceID, source.playbackPageInstanceID)
+        XCTAssertTrue(pageA.playback.isPlaying)
+        XCTAssertTrue(source.detachedAuthorPlaybackSession === pageA)
+
+        source.endDetachedAuthorPlayback()
+
+        XCTAssertNil(source.detachedAuthorPlaybackSession)
+        XCTAssertEqual(source.current?.id, sourceItem.id)
+        XCTAssertEqual(source.sequence.items.map(\.id), sourceSequenceIDs)
     }
 
     @MainActor

@@ -1,10 +1,129 @@
 import CryptoKit
 import Foundation
+import Security
+
+protocol DouyinCredentialStorage {
+    func data(for account: String) -> Data?
+    @discardableResult
+    func set(_ data: Data, for account: String) -> Bool
+    func remove(_ account: String)
+}
+
+struct DouyinKeychainCredentialStorage: DouyinCredentialStorage {
+    private let service: String
+
+    init(service: String = "app.doutv.client.credentials") {
+        self.service = service
+    }
+
+    func data(for account: String) -> Data? {
+        var query = baseQuery(account: account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+        var item: CFTypeRef?
+        guard
+            SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+            let data = item as? Data
+        else {
+            return nil
+        }
+        return data
+    }
+
+    @discardableResult
+    func set(_ data: Data, for account: String) -> Bool {
+        let query = baseQuery(account: account)
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String:
+                kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let updateStatus = SecItemUpdate(
+            query as CFDictionary,
+            attributes as CFDictionary
+        )
+        if updateStatus == errSecSuccess {
+            return true
+        }
+        guard updateStatus == errSecItemNotFound else { return false }
+
+        var insertion = query
+        for (key, value) in attributes {
+            insertion[key] = value
+        }
+        return SecItemAdd(insertion as CFDictionary, nil) == errSecSuccess
+    }
+
+    func remove(_ account: String) {
+        SecItemDelete(baseQuery(account: account) as CFDictionary)
+    }
+
+    private func baseQuery(account: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: kCFBooleanFalse as Any
+        ]
+    }
+}
+
+#if DEBUG
+final class DouyinUserDefaultsCredentialStorage: DouyinCredentialStorage {
+    private let defaults: UserDefaults
+    private let keyPrefix: String
+
+    init(
+        defaults: UserDefaults,
+        keyPrefix: String = "doutv.keychain-fallback."
+    ) {
+        self.defaults = defaults
+        self.keyPrefix = keyPrefix
+    }
+
+    func data(for account: String) -> Data? {
+        defaults.data(forKey: keyPrefix + account)
+    }
+
+    @discardableResult
+    func set(_ data: Data, for account: String) -> Bool {
+        defaults.set(data, forKey: keyPrefix + account)
+        return true
+    }
+
+    func remove(_ account: String) {
+        defaults.removeObject(forKey: keyPrefix + account)
+    }
+}
+#endif
+
+final class DouyinMemoryCredentialStorage: DouyinCredentialStorage {
+    private var values: [String: Data] = [:]
+
+    func data(for account: String) -> Data? {
+        values[account]
+    }
+
+    @discardableResult
+    func set(_ data: Data, for account: String) -> Bool {
+        values[account] = data
+        return true
+    }
+
+    func remove(_ account: String) {
+        values.removeValue(forKey: account)
+    }
+}
 
 @MainActor
 enum DouyinNativeTicket {
-    private static let keyTag = "doutv.native.ec.v1"
-    private static let ticketTag = "doutv.native.ticket.v1"
+    private static let keyTag = "doutv.native.ec.v2"
+    private static let ticketTag = "doutv.native.ticket.v2"
+    private static let legacyKeyTag = "doutv.native.ec.v1"
+    private static let legacyTicketTag = "doutv.native.ticket.v1"
+    private static let storage: any DouyinCredentialStorage =
+        DouyinKeychainCredentialStorage()
 
     struct Ticket: Codable {
         var ticket: String
@@ -15,14 +134,24 @@ enum DouyinNativeTicket {
 
     static func key() -> P256.Signing.PrivateKey? {
         if let cachedKey { return cachedKey }
-        if let encoded = UserDefaults.standard.string(forKey: keyTag),
-           let data = Data(base64Encoded: encoded),
+        if let data = loadData(account: keyTag),
            let key = try? P256.Signing.PrivateKey(derRepresentation: data) {
             cachedKey = key
             return key
         }
+        if
+            let encoded = UserDefaults.standard.string(forKey: legacyKeyTag),
+            let data = Data(base64Encoded: encoded),
+            let key = try? P256.Signing.PrivateKey(derRepresentation: data)
+        {
+            if storage.set(data, for: keyTag) {
+                UserDefaults.standard.removeObject(forKey: legacyKeyTag)
+            }
+            cachedKey = key
+            return key
+        }
         let key = P256.Signing.PrivateKey()
-        UserDefaults.standard.set(key.derRepresentation.base64EncodedString(), forKey: keyTag)
+        storage.set(key.derRepresentation, for: keyTag)
         cachedKey = key
         return key
     }
@@ -59,13 +188,15 @@ enum DouyinNativeTicket {
     }
 
     static func clear() {
-        UserDefaults.standard.removeObject(forKey: keyTag)
-        UserDefaults.standard.removeObject(forKey: ticketTag)
+        storage.remove(keyTag)
+        storage.remove(ticketTag)
+        UserDefaults.standard.removeObject(forKey: legacyKeyTag)
+        UserDefaults.standard.removeObject(forKey: legacyTicketTag)
         cachedKey = nil
     }
 
     static var saved: Ticket? {
-        guard let data = UserDefaults.standard.data(forKey: ticketTag) else { return nil }
+        guard let data = loadData(account: ticketTag) else { return nil }
         return try? JSONDecoder().decode(Ticket.self, from: data)
     }
 
@@ -108,7 +239,23 @@ enum DouyinNativeTicket {
 
     private static func save(_ ticket: Ticket) {
         guard let data = try? JSONEncoder().encode(ticket) else { return }
-        UserDefaults.standard.set(data, forKey: ticketTag)
+        storage.set(data, for: ticketTag)
+    }
+
+    private static func loadData(account: String) -> Data? {
+        if let data = storage.data(for: account) {
+            return data
+        }
+        if account == ticketTag,
+           let legacy = UserDefaults.standard.data(forKey: legacyTicketTag) {
+            if storage.set(legacy, for: account) {
+                UserDefaults.standard.removeObject(
+                    forKey: legacyTicketTag
+                )
+            }
+            return legacy
+        }
+        return nil
     }
 }
 

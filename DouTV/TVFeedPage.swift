@@ -79,8 +79,11 @@ struct TVFeedPage: View {
     @State private var progressHintTask: Task<Void, Never>?
     @State private var progressFocusTask: Task<Void, Never>?
     @State private var lastHandledExternalMenuCommand = 0
+    @State private var lastStablePlaybackFocus: TVFocusTarget = .playback
     @State private var authorPanelInputActive = false
     @State private var authorPanelSwiping = false
+    @State private var authorPanelEntrancePending = false
+    @State private var authorPanelEntranceFallbackTask: Task<Void, Never>?
     @State private var authorPanelOffset: CGFloat =
         TVDesign.trailingPanelWidth + TVDesign.trailingPanelScreenInset
     @State private var authorSwipeX: CGFloat = 0
@@ -217,6 +220,28 @@ struct TVFeedPage: View {
         // 60 pt overscan margin explicitly here prevents SwiftUI's inherited
         // tvOS safe area from doubling top and bottom offsets.
         .ignoresSafeArea()
+        #if DEBUG
+        .overlay(alignment: .bottomLeading) {
+            Color.clear
+                .frame(width: 1, height: 1)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Feed scope state")
+                .accessibilityValue(
+                    [
+                        "scope:\(model.currentAccountCacheScope)",
+                        "current:\(model.current?.id ?? "none")",
+                        "loading:\(model.loading)",
+                        "initial:\(model.initialLoadFinished)",
+                        "author:\(showAuthor)",
+                        "input:\(authorPanelInputActive)",
+                        "pending:\(authorPanelEntrancePending)",
+                        "offset:\(authorPanelOffset)"
+                    ].joined(separator: ",")
+                )
+                .accessibilityIdentifier("doutv.feed.scope.state")
+                .allowsHitTesting(false)
+        }
+        #endif
         .animation(
             reduceMotion ? nil : .easeOut(duration: 0.18),
             value: showsStartupPage
@@ -481,7 +506,7 @@ struct TVFeedPage: View {
         if presentationMode == .feed {
             return model.isWaitingForInitialFeed
         }
-        return model.current == nil
+        return model.current == nil && model.channelMessage == nil
     }
 
     private var playbackLoadingAccessibilityLabel: String {
@@ -598,7 +623,9 @@ struct TVFeedPage: View {
                     isAuthorPlaybackPanel:
                         presentationMode == .authorPlayback,
                     routeIsActiveOverride: routeIsActiveOverride,
-                    onRouteFocusChanged: onAuthorPanelRouteFocusChanged
+                    onRouteFocusChanged: onAuthorPanelRouteFocusChanged,
+                    onPositioningFinished:
+                        authorPanelPositioningFinished
                 )
                 .id(cache.authorKey)
                 .frame(
@@ -772,6 +799,10 @@ struct TVFeedPage: View {
             updateActiveRouteFocus(target)
             if isActionRailTarget(target) {
                 lastActionRailTarget = target
+                lastStablePlaybackFocus = target
+            }
+            if target == .playback {
+                lastStablePlaybackFocus = .playback
             }
             guard target != .playback else { return }
             model.playerProgressUserInteracted()
@@ -791,8 +822,11 @@ struct TVFeedPage: View {
                 blockNavigationReopen()
                 focused = nil
                 playbackFocusSurfaceGeneration &+= 1
-                requestFeedFocus(preferProgressWhenVisible: false)
+                restoreStableFocusAfterCover()
             } else {
+                if let focused, focused != .progress {
+                    lastStablePlaybackFocus = focused
+                }
                 focused = nil
                 playbackFocusSurfaceGeneration &+= 1
             }
@@ -850,6 +884,9 @@ struct TVFeedPage: View {
             progressFocusTask?.cancel()
             progressHintTask?.cancel()
             seekFeedbackTask?.cancel()
+            authorPanelEntranceFallbackTask?.cancel()
+            authorPanelEntranceFallbackTask = nil
+            authorPanelEntrancePending = false
             cancelScrubInteraction()
         }
     }
@@ -859,7 +896,8 @@ struct TVFeedPage: View {
         .task(id: model.current?.id) {
             guard
                 let item = model.current,
-                model.isFeedContentVisible
+                model.isFeedContentVisible,
+                authorPanelPrefetchIsOwned
             else {
                 return
             }
@@ -872,6 +910,12 @@ struct TVFeedPage: View {
                 return
             }
             prefetchAuthorPanelData(for: item)
+            if let cache = uiState.authorPanelCache {
+                prefetchAuthorPanelImages(
+                    cache: cache,
+                    item: item
+                )
+            }
         }
         .onChange(of: model.current?.id) { oldID, newID in
             if oldID != newID {
@@ -890,6 +934,118 @@ struct TVFeedPage: View {
                 requestFeedFocus()
             }
         }
+        .onChange(of: model.currentAccountCacheScope) { previous, current in
+            guard previous != current else { return }
+            if model.accountScopeChangeInvalidatesPresentation {
+                invalidatePanelStateForAccountChange()
+            } else {
+                uiState.authorPanelCache?.rebindAccountScope(current)
+            }
+            guard
+                let item = model.current,
+                model.isFeedContentVisible,
+                authorPanelPrefetchIsOwned
+            else {
+                return
+            }
+            prefetchAuthorPanelData(for: item)
+            if let cache = uiState.authorPanelCache {
+                prefetchAuthorPanelImages(cache: cache, item: item)
+            }
+        }
+        .onChange(of: model.detachedAuthorPlaybackPresentationID) {
+            previous,
+            current in
+            guard
+                presentationMode == .feed,
+                previous != nil,
+                current == nil,
+                !showAuthor
+            else {
+                return
+            }
+            restoreStableFocusAfterCover()
+        }
+        .onChange(of: model.currentPreloadOwner) { _, _ in
+            uiState.authorPanelCache?.worksPrefetchTask?.cancel()
+            uiState.authorPanelCache?.profilePrefetchTask?.cancel()
+            uiState.authorPanelCache?.imagePrefetchTask?.cancel()
+            uiState.authorPanelCache?.worksPrefetchTask = nil
+            uiState.authorPanelCache?.profilePrefetchTask = nil
+            uiState.authorPanelCache?.imagePrefetchTask = nil
+            guard
+                let item = model.current,
+                model.isFeedContentVisible,
+                authorPanelPrefetchIsOwned
+            else {
+                return
+            }
+            prefetchAuthorPanelData(for: item)
+            if let cache = uiState.authorPanelCache {
+                prefetchAuthorPanelImages(cache: cache, item: item)
+            }
+        }
+        .onChange(of: model.isPresentationCovered) { _, _ in
+            uiState.authorPanelCache?.worksPrefetchTask?.cancel()
+            uiState.authorPanelCache?.profilePrefetchTask?.cancel()
+            uiState.authorPanelCache?.imagePrefetchTask?.cancel()
+            uiState.authorPanelCache?.worksPrefetchTask = nil
+            uiState.authorPanelCache?.profilePrefetchTask = nil
+            uiState.authorPanelCache?.imagePrefetchTask = nil
+            guard
+                let item = model.current,
+                model.isFeedContentVisible,
+                authorPanelPrefetchIsOwned
+            else {
+                return
+            }
+            prefetchAuthorPanelData(for: item)
+            if let cache = uiState.authorPanelCache {
+                prefetchAuthorPanelImages(cache: cache, item: item)
+            }
+        }
+        .onChange(of: model.playback.isBuffering) { _, buffering in
+            guard
+                !buffering,
+                let item = model.current,
+                model.isFeedContentVisible,
+                authorPanelPrefetchIsOwned
+            else {
+                return
+            }
+            prefetchAuthorPanelData(for: item)
+            if let cache = uiState.authorPanelCache {
+                prefetchAuthorPanelImages(cache: cache, item: item)
+            }
+        }
+        .onChange(of: model.playback.hasReadyMedia) { _, ready in
+            guard
+                ready,
+                let item = model.current,
+                model.isFeedContentVisible,
+                authorPanelPrefetchIsOwned
+            else {
+                return
+            }
+            prefetchAuthorPanelData(for: item)
+            if let cache = uiState.authorPanelCache {
+                prefetchAuthorPanelImages(cache: cache, item: item)
+            }
+        }
+        .onChange(of: model.loading) { _, loading in
+            guard
+                !loading,
+                let item = model.current,
+                model.isFeedContentVisible,
+                authorPanelPrefetchIsOwned
+            else {
+                return
+            }
+            prefetchAuthorPanelData(for: item)
+            if let cache = uiState.authorPanelCache {
+                prefetchAuthorPanelImages(cache: cache, item: item)
+            }
+        }
         .onChange(of: model.channelMessage) { _, _ in
             requestFeedFocus()
         }
@@ -901,8 +1057,6 @@ struct TVFeedPage: View {
         .onChange(of: showLogin) { _, shown in
             if shown {
                 model.beginCover()
-            } else {
-                model.endCover()
             }
         }
         .fullScreenCover(
@@ -923,13 +1077,7 @@ struct TVFeedPage: View {
         }
         #if DEBUG
         .task {
-            guard
-                presentationMode == .feed,
-                model.authorPlaybackContext == nil,
-                ProcessInfo.processInfo.environment[
-                    "DOUTV_UI_OPEN_AUTHOR"
-                ] == "1"
-            else {
+            guard opensAuthorForUITestEnvironment else {
                 return
             }
             for _ in 0..<30 {
@@ -942,6 +1090,14 @@ struct TVFeedPage: View {
             }
         }
         #endif
+    }
+
+    private var opensAuthorForUITestEnvironment: Bool {
+        presentationMode == .feed
+            && model.authorPlaybackContext == nil
+            && ProcessInfo.processInfo.environment[
+                "DOUTV_UI_OPEN_AUTHOR"
+            ] == "1"
     }
 
     private var sidePanelLifecycle: some View {
@@ -1844,6 +2000,32 @@ struct TVFeedPage: View {
         }
     }
 
+    private func restoreStableFocusAfterCover() {
+        feedFocusRequestGeneration &+= 1
+        let generation = feedFocusRequestGeneration
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard
+                generation == feedFocusRequestGeneration,
+                routeAllowsPlaybackFocus,
+                !sidePanelVisible,
+                !showLogin,
+                !navigationVisible
+            else {
+                return
+            }
+            guard model.isFeedContentVisible else {
+                requestFeedFocus(preferProgressWhenVisible: false)
+                return
+            }
+            let target = lastStablePlaybackFocus == .progress
+                ? TVFocusTarget.playback
+                : lastStablePlaybackFocus
+            focused = target
+            resetFocus(in: preferredFocusNamespace)
+        }
+    }
+
     private func requestFeedFocus(
         preferProgressWhenVisible: Bool = false
     ) {
@@ -2291,6 +2473,7 @@ struct TVFeedPage: View {
                 withTransaction(transaction) {
                     showAuthor = true
                 }
+                beginAuthorPanelEntranceWait()
                 authorPanelSwiping = true
             }
             authorPanelOffset = max(
@@ -2308,6 +2491,7 @@ struct TVFeedPage: View {
         leftSwipeAbsorbUntil = ProcessInfo.processInfo.systemUptime + 0.45
         authorPanelSwiping = false
         authorPanelInputActive = true
+        guard !authorPanelEntrancePending else { return }
         if reduceMotion {
             authorPanelOffset = 0
         } else {
@@ -2320,6 +2504,9 @@ struct TVFeedPage: View {
     private func cancelAuthorSwipe() {
         authorPanelSwiping = false
         authorPanelInputActive = false
+        authorPanelEntrancePending = false
+        authorPanelEntranceFallbackTask?.cancel()
+        authorPanelEntranceFallbackTask = nil
         let generationID = authorSwipeItemID
         if reduceMotion {
             authorPanelOffset = hiddenAuthorPanelOffset
@@ -2485,7 +2672,20 @@ struct TVFeedPage: View {
         authorPanInFlight = false
         authorPanelOffset = hiddenAuthorPanelOffset
         authorPanelInputActive = true
-        showAuthor = true
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            showAuthor = true
+        }
+        beginAuthorPanelEntranceWait()
+    }
+
+    private func authorPanelPositioningFinished() {
+        guard authorPanelEntrancePending else { return }
+        authorPanelEntrancePending = false
+        authorPanelEntranceFallbackTask?.cancel()
+        authorPanelEntranceFallbackTask = nil
+        guard !authorPanelSwiping else { return }
         if reduceMotion {
             authorPanelOffset = 0
         } else {
@@ -2497,8 +2697,31 @@ struct TVFeedPage: View {
         }
     }
 
+    private func beginAuthorPanelEntranceWait() {
+        authorPanelEntrancePending = true
+        authorPanelEntranceFallbackTask?.cancel()
+        authorPanelEntranceFallbackTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(650))
+            guard
+                !Task.isCancelled,
+                authorPanelEntrancePending,
+                showAuthor
+            else {
+                return
+            }
+            authorPanelPositioningFinished()
+        }
+    }
+
     private func prepareAuthorPanel(_ item: FeedItem) {
-        prefetchAuthorPanelData(for: item)
+        prefetchAuthorPanelData(for: item, force: true)
+        if let cache = uiState.authorPanelCache {
+            prefetchAuthorPanelImages(
+                cache: cache,
+                item: item,
+                force: true
+            )
+        }
         if uiState.authorPanelCache?.matches(
             item,
             accountScope: model.currentAccountCacheScope
@@ -2531,7 +2754,27 @@ struct TVFeedPage: View {
         authorPanelActivation &+= 1
     }
 
-    private func prefetchAuthorPanelData(for item: FeedItem) {
+    private func prefetchAuthorPanelData(
+        for item: FeedItem,
+        force: Bool = false
+    ) {
+        guard authorPanelPrefetchIsOwned else { return }
+        guard
+            force
+                || (
+                    !model.loading
+                        && !(
+                            model.playback.isPlaying
+                                && model.playback.playbackError == nil
+                                && (
+                                    !model.playback.hasReadyMedia
+                                        || model.playback.isBuffering
+                                )
+                        )
+                )
+        else {
+            return
+        }
         let cache: TVAuthorPanelCache
         if let existing = uiState.authorPanelCache,
            existing.matches(
@@ -2553,6 +2796,7 @@ struct TVFeedPage: View {
         } else {
             uiState.authorPanelCache?.worksPrefetchTask?.cancel()
             uiState.authorPanelCache?.profilePrefetchTask?.cancel()
+            uiState.authorPanelCache?.imagePrefetchTask?.cancel()
             let seed = model.authorPanelSeed(for: item)
             cache = TVAuthorPanelCache(
                 item: item,
@@ -2568,7 +2812,15 @@ struct TVFeedPage: View {
             uiState.authorPanelCache = cache
         }
 
-        if !cache.worksLoaded, cache.worksPrefetchTask == nil {
+        let now = Date()
+        let worksCooldownElapsed =
+            cache.worksRetryAfter.map { $0 <= now } ?? true
+        if !cache.worksLoaded,
+           cache.worksPrefetchTask == nil,
+           force || worksCooldownElapsed {
+            let requestedOwner = model.currentPreloadOwner
+            cache.worksPrefetchGeneration &+= 1
+            let worksGeneration = cache.worksPrefetchGeneration
             cache.worksPrefetchTask = Task { @MainActor [weak model, weak cache] in
                 guard let model, let cache else { return }
                 let page = try? await model.fetchAuthorWorks(
@@ -2576,10 +2828,24 @@ struct TVFeedPage: View {
                     cursor: "0"
                 )
                 guard
+                    !Task.isCancelled,
+                    worksGeneration == cache.worksPrefetchGeneration,
                     uiState.authorPanelCache === cache,
-                    let page
+                    model.currentAccountCacheScope == cache.accountScope,
+                    model.currentPreloadOwner == requestedOwner
                 else {
-                    cache.worksPrefetchTask = nil
+                    if worksGeneration == cache.worksPrefetchGeneration {
+                        cache.worksPrefetchTask = nil
+                    }
+                    return
+                }
+                guard let page else {
+                    cache.worksRetryAfter =
+                        Date().addingTimeInterval(30)
+                    if worksGeneration == cache.worksPrefetchGeneration {
+                        cache.worksPrefetchTask = nil
+                    }
+                    cache.notifyChanged()
                     return
                 }
                 cache.pager.accept(
@@ -2595,26 +2861,178 @@ struct TVFeedPage: View {
                 )
                 cache.worksLoaded =
                     !cache.pager.items.isEmpty || !cache.pager.hasMore
-                cache.worksPrefetchTask = nil
+                cache.worksRetryAfter = nil
+                if cache.pager.items.isEmpty, !cache.pager.hasMore {
+                    cache.errorMessage = "该作者暂时没有可播放作品"
+                } else {
+                    cache.errorMessage = nil
+                }
+                if worksGeneration == cache.worksPrefetchGeneration {
+                    cache.worksPrefetchTask = nil
+                }
                 cache.notifyChanged()
+                prefetchAuthorPanelImages(
+                    cache: cache,
+                    item: item,
+                    force: force
+                )
             }
         }
 
-        if !cache.profileLoaded, cache.profilePrefetchTask == nil {
+        let profileCooldownElapsed =
+            cache.profileRetryAfter.map { $0 <= now } ?? true
+        if !cache.profileLoaded,
+           cache.profilePrefetchTask == nil,
+           force || profileCooldownElapsed {
+            let requestedOwner = model.currentPreloadOwner
+            cache.profilePrefetchGeneration &+= 1
+            let profileGeneration = cache.profilePrefetchGeneration
             cache.profilePrefetchTask = Task { @MainActor [weak model, weak cache] in
                 guard let model, let cache else { return }
                 let profile = try? await model.fetchAuthorProfile(for: item)
-                guard uiState.authorPanelCache === cache else {
-                    cache.profilePrefetchTask = nil
+                guard
+                    !Task.isCancelled,
+                    profileGeneration == cache.profilePrefetchGeneration,
+                    uiState.authorPanelCache === cache,
+                    model.currentAccountCacheScope == cache.accountScope,
+                    model.currentPreloadOwner == requestedOwner
+                else {
+                    if profileGeneration == cache.profilePrefetchGeneration {
+                        cache.profilePrefetchTask = nil
+                    }
                     return
                 }
                 if let profile {
                     cache.profile = profile.mergingFallback(item.author)
                     cache.profileLoaded = true
+                    cache.profileRetryAfter = nil
+                } else {
+                    cache.profileRetryAfter =
+                        Date().addingTimeInterval(30)
                 }
-                cache.profilePrefetchTask = nil
+                if profileGeneration == cache.profilePrefetchGeneration {
+                    cache.profilePrefetchTask = nil
+                }
                 cache.notifyChanged()
+                prefetchAuthorPanelImages(
+                    cache: cache,
+                    item: item,
+                    force: force
+                )
             }
+        }
+    }
+
+    private func prefetchAuthorPanelImages(
+        cache: TVAuthorPanelCache,
+        item: FeedItem,
+        force: Bool = false
+    ) {
+        guard authorPanelPrefetchIsOwned else { return }
+        guard cache.accountScope == model.currentAccountCacheScope else {
+            return
+        }
+        guard
+            force
+                || (
+                    !model.loading
+                        && !(
+                            model.playback.isPlaying
+                                && model.playback.playbackError == nil
+                                && (
+                                    !model.playback.hasReadyMedia
+                                        || model.playback.isBuffering
+                                )
+                        )
+                )
+        else {
+            return
+        }
+        cache.imagePrefetchTask?.cancel()
+        cache.imagePrefetchGeneration &+= 1
+        let imageGeneration = cache.imagePrefetchGeneration
+        let requestedScope = model.currentAccountCacheScope
+        let requestedOwner = model.currentPreloadOwner
+        var requests: [(url: URL, maxPixel: Int)] = []
+        var seen = Set<String>()
+        func add(_ raw: String?, maxPixel: Int) {
+            guard
+                let raw,
+                let url = URL(string: raw),
+                ["http", "https"].contains(
+                    url.scheme?.lowercased() ?? ""
+                ),
+                seen.insert(url.absoluteString).inserted
+            else {
+                return
+            }
+            requests.append((url, maxPixel))
+        }
+        add(cache.profile?.avatar, maxPixel: 480)
+        add(cache.profile?.cover, maxPixel: 1_600)
+        add(item.author.avatar, maxPixel: 480)
+        for work in cache.pager.items.prefix(6) {
+            add(work.cover, maxPixel: 1_600)
+        }
+        guard !requests.isEmpty else {
+            cache.imagePrefetchTask = nil
+            return
+        }
+        cache.imagePrefetchTask = Task { @MainActor [weak cache] in
+            guard let cache else { return }
+            for request in requests {
+                if !force {
+                    while model.playback.isPlaying,
+                          model.playback.playbackError == nil,
+                          (
+                              !model.playback.hasReadyMedia
+                                  || model.playback.isBuffering
+                          ) {
+                        do {
+                            try await Task.sleep(
+                                for: .milliseconds(100)
+                            )
+                        } catch {
+                            cache.imagePrefetchTask = nil
+                            return
+                        }
+                    }
+                }
+                guard
+                    !Task.isCancelled,
+                    imageGeneration == cache.imagePrefetchGeneration,
+                    uiState.authorPanelCache === cache,
+                    cache.accountScope == requestedScope,
+                    model.currentAccountCacheScope == requestedScope,
+                    model.currentPreloadOwner == requestedOwner,
+                    authorPanelPrefetchIsOwned
+                else {
+                    if imageGeneration == cache.imagePrefetchGeneration {
+                        cache.imagePrefetchTask = nil
+                    }
+                    return
+                }
+                _ = await TVImageCache.shared.load(
+                    request.url,
+                    maxPixel: request.maxPixel
+                )
+            }
+            if !Task.isCancelled,
+               imageGeneration == cache.imagePrefetchGeneration {
+                cache.imagePrefetchTask = nil
+            }
+        }
+    }
+
+    private var authorPanelPrefetchIsOwned: Bool {
+        guard !model.isPresentationCovered else { return false }
+        switch presentationMode {
+        case .feed:
+            return model.isRootFeedPresentationOwner
+        case .authorPlayback:
+            return model.authorPlaybackContext != nil
+        case .queuePlayback:
+            return model.queuePlaybackContext != nil
         }
     }
 
@@ -2629,6 +3047,9 @@ struct TVFeedPage: View {
         focused = nil
         authorPanelInputActive = false
         authorPanelSwiping = false
+        authorPanelEntrancePending = false
+        authorPanelEntranceFallbackTask?.cancel()
+        authorPanelEntranceFallbackTask = nil
         authorPanInFlight = false
         showAuthor = false
         authorPanelOffset = hiddenAuthorPanelOffset
@@ -2658,6 +3079,27 @@ struct TVFeedPage: View {
             focused = .playback
             resetFocus(in: preferredFocusNamespace)
         }
+    }
+
+    private func invalidatePanelStateForAccountChange() {
+        uiState.authorPanelCache?.worksPrefetchTask?.cancel()
+        uiState.authorPanelCache?.profilePrefetchTask?.cancel()
+        uiState.authorPanelCache?.imagePrefetchTask?.cancel()
+        uiState.authorPanelCache?.worksPrefetchTask = nil
+        uiState.authorPanelCache?.profilePrefetchTask = nil
+        uiState.authorPanelCache?.imagePrefetchTask = nil
+        if showAuthor {
+            closeAuthorPanel()
+        }
+        if showComments {
+            closeCommentsPanel()
+        }
+        if showMore {
+            closeMorePanel()
+        }
+        uiState.authorPanelItem = nil
+        uiState.authorPanelCache = nil
+        uiState.authorPanelActivation &+= 1
     }
 
     private func closeMorePanel() {

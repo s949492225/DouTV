@@ -11,10 +11,12 @@ struct TVFollowListPage: View {
     let activeRouteToken: (UUID) -> TVRouteFocusToken?
     let updateRouteFocus: (TVRouteFocusToken, String?) -> Bool
     let canRemoveFollowers: Bool
+    let onAccountScopeChanged: (() -> Void)?
     let onOpenUser: (FeedRelationUser, FeedRelationListReturnState) -> Void
 
     @FocusState private var focused: FollowPageFocus?
     @Namespace private var pageFocusScope
+    @State private var activeAccountScope: String
     @State private var pager = FeedRelationsPager()
     @State private var loading = false
     @State private var hasCompletedInitialLoad = false
@@ -26,6 +28,8 @@ struct TVFollowListPage: View {
     @State private var resetLoadCount = 0
     @State private var focusGeneration = 0
     @State private var focusTask: Task<Void, Never>?
+    @State private var loadGeneration = 0
+    @State private var accountInvalidated = false
     private enum FollowPageFocus: Hashable {
         case page
         case loading
@@ -47,6 +51,7 @@ struct TVFollowListPage: View {
             String?
         ) -> Bool,
         canRemoveFollowers: Bool = false,
+        onAccountScopeChanged: (() -> Void)? = nil,
         onOpenUser: @escaping (
             FeedRelationUser,
             FeedRelationListReturnState
@@ -61,7 +66,11 @@ struct TVFollowListPage: View {
         self.activeRouteToken = activeRouteToken
         self.updateRouteFocus = updateRouteFocus
         self.canRemoveFollowers = canRemoveFollowers
+        self.onAccountScopeChanged = onAccountScopeChanged
         self.onOpenUser = onOpenUser
+        _activeAccountScope = State(
+            initialValue: model.currentAccountCacheScope
+        )
     }
 
     var body: some View {
@@ -134,7 +143,14 @@ struct TVFollowListPage: View {
             guard wasCovered, !covered else {
                 return
             }
+            if accountInvalidated {
+                onAccountScopeChanged?()
+                return
+            }
             scheduleCurrentFocus(delay: .milliseconds(260))
+        }
+        .onChange(of: model.currentAccountCacheScope) { _, scope in
+            handleAccountScopeChange(scope)
         }
         .task {
             await load(
@@ -453,6 +469,8 @@ struct TVFollowListPage: View {
         reset: Bool,
         initialLoadAlreadyMarked: Bool = false
     ) async {
+        let requestedScope = model.currentAccountCacheScope
+        let requestGeneration = loadGeneration
         if reset {
             guard initialLoadAlreadyMarked || !loading else { return }
             resetLoadCount += 1
@@ -475,7 +493,14 @@ struct TVFollowListPage: View {
                 for: profile,
                 cursor: reset ? FeedRelationCursor() : pager.cursor
             )
-            guard !Task.isCancelled else { return }
+            guard
+                !Task.isCancelled,
+                requestGeneration == loadGeneration,
+                requestedScope == model.currentAccountCacheScope,
+                !accountInvalidated
+            else {
+                return
+            }
             pager.accept(page)
             errorMessage = nil
             if reset {
@@ -486,6 +511,13 @@ struct TVFollowListPage: View {
                 }
             }
         } catch {
+            guard
+                requestGeneration == loadGeneration,
+                requestedScope == model.currentAccountCacheScope,
+                !accountInvalidated
+            else {
+                return
+            }
             errorMessage = error.localizedDescription
             if reset {
                 scheduleFocus(.retry)
@@ -493,12 +525,41 @@ struct TVFollowListPage: View {
         }
     }
 
+    private func handleAccountScopeChange(_ scope: String) {
+        guard scope != activeAccountScope else { return }
+        activeAccountScope = scope
+        guard model.accountScopeChangeInvalidatesPresentation else {
+            return
+        }
+        loadGeneration &+= 1
+        accountInvalidated = true
+        pager.reset()
+        loading = false
+        hasCompletedInitialLoad = false
+        errorMessage = "账号已切换，请返回“我的”后重试"
+        focused = nil
+        lastFocused = nil
+        pendingRemove = nil
+        removeBusy = false
+        removeError = nil
+        if !isCovered, isRouteActive(routeInstanceID) {
+            onAccountScopeChanged?()
+        }
+    }
+
     private func removeFollower(_ user: FeedRelationUser) async {
         guard !removeBusy else { return }
+        let requestedScope = model.currentAccountCacheScope
         removeBusy = true
         defer { removeBusy = false }
         do {
             try await model.removeFollower(secUid: user.secUid)
+            guard
+                requestedScope == model.currentAccountCacheScope,
+                !accountInvalidated
+            else {
+                return
+            }
             let removedIndex = pager.items.firstIndex {
                 $0.id == user.id
             }
@@ -515,6 +576,12 @@ struct TVFollowListPage: View {
                 scheduleFocus(.retry)
             }
         } catch {
+            guard
+                requestedScope == model.currentAccountCacheScope,
+                !accountInvalidated
+            else {
+                return
+            }
             removeError = error.localizedDescription
         }
     }

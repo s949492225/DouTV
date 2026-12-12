@@ -44,7 +44,7 @@ struct TVLivePlayerPage: View {
         case footer(String)
     }
 
-    private enum LivePlayerDialog: String, Identifiable {
+    private enum LivePlayerDialog: String, Equatable, Identifiable {
         case chatComposer
         case login
 
@@ -234,6 +234,9 @@ struct TVLivePlayerPage: View {
             }
         }
         .onDisappear {
+            if activeDialog != nil {
+                model.endCover()
+            }
             cancelFocusRequest()
             model.stopLiveChat()
         }
@@ -242,6 +245,13 @@ struct TVLivePlayerPage: View {
                 pendingQualityControlFocus = false
             }
             onFocusChanged?(liveFocusControlID(target))
+        }
+        .onChange(of: activeDialog?.id) { previous, current in
+            if previous == nil, current != nil {
+                model.beginCover()
+            } else if previous != nil, current == nil {
+                model.endCover()
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("直播播放页")

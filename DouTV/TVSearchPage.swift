@@ -218,6 +218,23 @@ struct TVSearchPage: View {
             suppressDefaultSearchFocus = true
             restoreLiveResultFocus()
         }
+        .onChange(of: model.currentAccountCacheScope) { previous, current in
+            guard previous != current else { return }
+            guard model.accountScopeChangeInvalidatesPresentation else {
+                return
+            }
+            pendingResultFocusScope = nil
+            suppressDefaultSearchFocus = true
+            resultsFocusGeneration &+= 1
+            focused = nil
+            Task { @MainActor in
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                focused = .field
+                suppressDefaultSearchFocus = false
+                resetFocus(in: searchFocusScope)
+            }
+        }
         .onChange(of: model.searchLoading) { _, loading in
             guard !loading else { return }
             focusPendingSearchResultIfReady()

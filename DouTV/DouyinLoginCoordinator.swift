@@ -71,9 +71,11 @@ final class DouyinLoginCoordinator: ObservableObject {
         busy = true
         defer { busy = false }
 
-        cookies.clear()
-        DouyinNativeTicket.clear()
         client.refreshAuthState()
+        if cookies.isLoggedIn {
+            phase = .done
+            return
+        }
         if usesFixture {
             qrImageData = Data(
                 base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zt9kAAAAASUVORK5CYII="
@@ -169,9 +171,14 @@ final class DouyinLoginCoordinator: ObservableObject {
     func logout() {
         pollTask?.cancel()
         pollTask = nil
-        cookies.clear()
-        DouyinNativeTicket.clear()
-        client.refreshAuthState()
+        client.clearAuthenticationSession()
+        #if os(tvOS)
+        if !client.usesIsolatedSession {
+            Task { @MainActor in
+                await DouyinWebKitCrawler.shared.clearSessionCookies()
+            }
+        }
+        #endif
         phase = .idle
     }
 

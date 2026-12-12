@@ -134,6 +134,7 @@ struct TVCommentsPanel: View {
             Text("删除后无法恢复。")
         }
         .fullScreenCover(isPresented: $showCommentComposerDialog, onDismiss: {
+            model.endCover()
             menuGuardUntil =
                 ProcessInfo.processInfo.systemUptime + 0.35
             replyTarget = nil
@@ -155,6 +156,7 @@ struct TVCommentsPanel: View {
         .fullScreenCover(
             isPresented: $showDanmakuComposerDialog,
             onDismiss: {
+                model.endCover()
                 menuGuardUntil =
                     ProcessInfo.processInfo.systemUptime + 0.35
                 Task { @MainActor in
@@ -167,7 +169,18 @@ struct TVCommentsPanel: View {
                 isPresented: $showDanmakuComposerDialog
             )
         }
+        .onChange(of: showCommentComposerDialog) { _, shown in
+            if shown {
+                model.beginCover()
+            }
+        }
+        .onChange(of: showDanmakuComposerDialog) { _, shown in
+            if shown {
+                model.beginCover()
+            }
+        }
         .fullScreenCover(isPresented: $showLogin, onDismiss: {
+            model.endCover()
             menuGuardUntil =
                 ProcessInfo.processInfo.systemUptime + 0.35
             Task { await model.reloadAfterLoginIfNeeded() }
@@ -176,6 +189,11 @@ struct TVCommentsPanel: View {
             }
         }) {
             TVLoginDialog(model: model, login: model.login)
+        }
+        .onChange(of: showLogin) { _, shown in
+            if shown {
+                model.beginCover()
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("doutv.comments.panel")

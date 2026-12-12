@@ -157,11 +157,17 @@ struct TVCommentComposerDialog: View {
             Task { await emojiStore.load(catalog: emojis) }
         }
         .fullScreenCover(isPresented: $showLogin, onDismiss: {
+            model.endCover()
             menuGuardUntil =
                 ProcessInfo.processInfo.systemUptime + 0.35
             Task { await model.reloadAfterLoginIfNeeded() }
         }) {
             TVLoginDialog(model: model, login: model.login)
+        }
+        .onChange(of: showLogin) { _, shown in
+            if shown {
+                model.beginCover()
+            }
         }
         .fullScreenCover(
             isPresented: $showPhoneContinuation,

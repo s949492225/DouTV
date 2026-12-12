@@ -210,6 +210,13 @@ final class DouyinWebKitCrawler {
         releaseCachedPage()
     }
 
+    func clearSessionCookies() async {
+        await acquireReadLease()
+        defer { releaseReadLease() }
+        await clearBrowserCookies()
+        releaseCachedPage()
+    }
+
     private func acquireReadLease() async {
         if !isReadLeaseHeld {
             isReadLeaseHeld = true

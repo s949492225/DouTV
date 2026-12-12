@@ -103,6 +103,7 @@ struct TVMessagesPageContent: View {
     @State private var focusTreeGeneration = 0
     @State private var preferredFriendRestoreID: String?
     @State private var usedPrefetchedCache = false
+    @State private var activeAccountScope = ""
     private let columns = [
         GridItem(.flexible(), spacing: TVDesign.controlSpacing),
         GridItem(.flexible(), spacing: TVDesign.controlSpacing)
@@ -169,10 +170,27 @@ struct TVMessagesPageContent: View {
                 focusCurrentControl()
             }
         }
-        .task {
-            await load(reset: true)
-        }
         .task(id: model.currentAccountCacheScope) {
+            let scope = model.currentAccountCacheScope
+            if !activeAccountScope.isEmpty,
+               activeAccountScope != scope,
+               !model.accountScopeChangeInvalidatesPresentation {
+                activeAccountScope = scope
+                return
+            }
+            activeAccountScope = scope
+            items = []
+            friends = []
+            maxTime = 0
+            hasMore = false
+            loading = false
+            usedPrefetchedCache = false
+            errorMessage = nil
+            focused = nil
+            lastFocused = nil
+            preferredFriendRestoreID = nil
+            focusTreeGeneration &+= 1
+            await load(reset: true)
             await loadFriends()
         }
         .accessibilityElement(children: .contain)
@@ -535,13 +553,20 @@ struct TVMessagesPageContent: View {
 
     private func open(_ notice: DouyinNoticeItem) async {
         guard openingNoticeID == nil else { return }
+        let requestedScope = model.currentAccountCacheScope
         openingNoticeID = notice.id
         defer { openingNoticeID = nil }
         do {
             let item = try await model.fetchNoticeVideo(notice)
+            guard requestedScope == model.currentAccountCacheScope else {
+                return
+            }
             model.playSingleNoticeVideo(item)
             onPlay()
         } catch {
+            guard requestedScope == model.currentAccountCacheScope else {
+                return
+            }
             errorMessage = error.localizedDescription
         }
     }
@@ -557,7 +582,16 @@ struct TVMessagesPageContent: View {
             loading = true
             errorMessage = nil
             await TVMessagePrewarm.shared.prefetch(model: model)
-            guard !Task.isCancelled else { return }
+            guard
+                !Task.isCancelled,
+                cacheScope == (
+                    model.isLoggedIn
+                        ? model.currentAccountCacheScope
+                        : "guest"
+                )
+            else {
+                return
+            }
             if let cached = TVMessagesMemory.shared.entry(
                 scope: cacheScope,
                 group: requestedGroup
@@ -667,6 +701,9 @@ struct TVMessagesPageContent: View {
                 scope: scope
             )
         } catch {
+            guard model.currentAccountCacheScope == scope else {
+                return
+            }
             friends = []
         }
     }
@@ -710,6 +747,7 @@ struct TVMessagesPageContent: View {
 
     private func markAllRead() async {
         guard !markingRead else { return }
+        let requestedScope = model.currentAccountCacheScope
         markingRead = true
         defer { markingRead = false }
         do {
@@ -717,6 +755,9 @@ struct TVMessagesPageContent: View {
                 group: selectedGroup,
                 markRead: true
             )
+            guard requestedScope == model.currentAccountCacheScope else {
+                return
+            }
             var seen = Set<String>()
             items = page.items.filter {
                 seen.insert($0.id).inserted
@@ -726,6 +767,9 @@ struct TVMessagesPageContent: View {
             errorMessage = nil
             model.showToast("当前消息已标为已读")
         } catch {
+            guard requestedScope == model.currentAccountCacheScope else {
+                return
+            }
             errorMessage = error.localizedDescription
         }
     }
@@ -807,6 +851,15 @@ final class TVMessagesMemory {
         order.removeAll { $0 == key }
     }
 
+    func removeAll(scope: String) {
+        let prefix = "\(scope)|"
+        let keys = entries.keys.filter { $0.hasPrefix(prefix) }
+        for key in keys {
+            entries[key] = nil
+        }
+        order.removeAll { $0.hasPrefix(prefix) }
+    }
+
     private func key(
         scope: String,
         group: DouyinNoticeGroup
@@ -856,6 +909,12 @@ final class TVMessagePrewarm {
         }
     }
 
+    func invalidate(scope: String) {
+        tasks[scope]?.cancel()
+        tasks[scope] = nil
+        friendsByScope[scope] = nil
+    }
+
     func prefetch(model: FeedViewModel) async {
         let scope = model.currentAccountCacheScope
         if let running = tasks[scope] {
@@ -875,6 +934,12 @@ final class TVMessagePrewarm {
         do {
             let page = try await model.fetchNotices(group: .all)
             guard !Task.isCancelled else { return }
+            guard
+                model.currentAccountCacheScope == scope
+                    || (scope == "guest" && !model.isLoggedIn)
+            else {
+                return
+            }
             TVMessagesMemory.shared.store(
                 scope: scope,
                 group: .all,
@@ -891,12 +956,19 @@ final class TVMessagePrewarm {
             // Friends can still be useful when the notice feed is unavailable.
         }
 
-        guard model.isLoggedIn, !Task.isCancelled else { return }
+        guard
+            model.isLoggedIn,
+            !Task.isCancelled,
+            model.currentAccountCacheScope == scope
+        else {
+            return
+        }
         if model.accountProfile == nil {
             await model.loadAccountProfile()
         }
         guard
             !Task.isCancelled,
+            model.currentAccountCacheScope == scope,
             let profile = model.accountProfile
         else {
             return
@@ -906,7 +978,12 @@ final class TVMessagePrewarm {
                 .following,
                 for: profile
             )
-            guard !Task.isCancelled else { return }
+            guard
+                !Task.isCancelled,
+                model.currentAccountCacheScope == scope
+            else {
+                return
+            }
             let friends = Array(page.items.prefix(20))
             storeFriends(friends, scope: scope)
             await preloadArtwork(friends.map(\.avatar))

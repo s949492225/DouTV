@@ -63,8 +63,12 @@ public struct FeedSequencer: Equatable, Sendable {
     }
 
     public var needsMore: Bool {
+        needsMore(threshold: Self.prefetchThreshold)
+    }
+
+    public func needsMore(threshold: Int) -> Bool {
         guard let index = currentIndex else { return true }
-        return items.count - index - 1 < Self.prefetchThreshold
+        return items.count - index - 1 < threshold
     }
 
     public static func uniquePlayable(_ items: [FeedItem]) -> [FeedItem] {

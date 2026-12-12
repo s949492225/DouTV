@@ -8,7 +8,6 @@ struct TVAppRootView: View {
     @Namespace private var queuePlaybackFocusScope
     @StateObject private var queuePlaybackUIState = TVFeedUIState()
     @StateObject private var appRouter = TVAppRootRouter()
-    @State private var detachedAuthorRouteInstanceID: UUID?
 
     var body: some View {
         #if DEBUG
@@ -40,72 +39,15 @@ struct TVAppRootView: View {
             )
 
             if let authorSession = model.detachedAuthorPlaybackSession {
-                TVAuthorPlaybackPage(
-                    model: authorSession,
-                    uiState: authorSession.authorPlaybackUIState,
-                    focusScope: authorPlaybackFocusScope,
-                    routeIsActive: {
-                        guard let instanceID = detachedAuthorRouteInstanceID
-                        else {
-                            return false
-                        }
-                        return appRouter.isActive(instanceID: instanceID)
-                    },
-                    onRouteFocusChanged: { target in
-                        guard
-                            let instanceID = detachedAuthorRouteInstanceID,
-                            let token = appRouter.activeToken(
-                                for: instanceID
-                            )
-                        else {
-                            return
-                        }
-                        appRouter.updateFocus(
-                            for: token,
-                            controlID: target == .playback
-                                ? "video"
-                                : String(describing: target)
-                        )
-                    },
-                    onAuthorPanelRouteFocusChanged: { controlID in
-                        guard
-                            let instanceID = detachedAuthorRouteInstanceID,
-                            let token = appRouter.activeToken(
-                                for: instanceID
-                            )
-                        else {
-                            return
-                        }
-                        appRouter.updateFocus(
-                            for: token,
-                            controlID: controlID
-                        )
-                    },
-                    onClose: closeDetachedAuthorPlayback
+                TVDetachedAuthorPlaybackRoute(
+                    sourceModel: model,
+                    session: authorSession,
+                    appRouter: appRouter,
+                    depth: 1
                 )
+                .id(authorSession.playbackPageInstanceID)
                 .transition(playbackPageTransition)
                 .zIndex(20)
-                .onAppear {
-                    ensureDetachedAuthorRoute()
-                }
-                .task(id: detachedAuthorRouteInstanceID) {
-                    guard let instanceID = detachedAuthorRouteInstanceID else {
-                        return
-                    }
-                    for attempt in 0..<3 {
-                        try? await Task.sleep(
-                            for: .milliseconds(attempt == 0 ? 40 : 120)
-                        )
-                        guard
-                            !Task.isCancelled,
-                            model.detachedAuthorPlaybackSession != nil,
-                            appRouter.isActive(instanceID: instanceID)
-                        else {
-                            return
-                        }
-                        resetFocus(in: authorPlaybackFocusScope)
-                    }
-                }
             }
 
             if let livePlaybackContext = model.livePlaybackContext {
@@ -286,6 +228,12 @@ struct TVAppRootView: View {
                 }
             }
         }
+        .onChange(of: model.currentAccountCacheScope) { previous, current in
+            guard previous != current else { return }
+            if model.accountScopeChangeInvalidatesPresentation {
+                queuePlaybackUIState.reset()
+            }
+        }
         .onChange(of: model.livePlaybackContext) { previous, current in
             if let previous, current == nil, !previous.ownsModelRoute {
                 _ = appRouter.popRootPage(
@@ -299,18 +247,6 @@ struct TVAppRootView: View {
                !previous.ownsModelRoute,
                appRouter.authorPlaybackPageRoute != nil {
                 _ = appRouter.popAuthorPlaybackPage()
-            }
-        }
-        .onChange(of: model.detachedAuthorPlaybackPresentationID) {
-            previous,
-            current in
-            if current != nil, previous == nil {
-                ensureDetachedAuthorRoute()
-            } else if previous != nil, current == nil {
-                if let instanceID = detachedAuthorRouteInstanceID {
-                    _ = appRouter.popRootPage(matching: instanceID)
-                }
-                detachedAuthorRouteInstanceID = nil
             }
         }
         #if DEBUG
@@ -391,26 +327,6 @@ struct TVAppRootView: View {
                 return
             }
             _ = appRouter.popAuthorPlaybackPage()
-        }
-    }
-
-    private func ensureDetachedAuthorRoute() {
-        guard detachedAuthorRouteInstanceID == nil else { return }
-        let routeToken = appRouter.pushRootPage(
-            routeID: "route.author.playback.page.detached",
-            focusScopeID: "author.detached.focus",
-            initialFocusControlID: "video",
-            allowNested: true
-        )
-        detachedAuthorRouteInstanceID = routeToken?.instanceID
-    }
-
-    private func closeDetachedAuthorPlayback() {
-        let instanceID = detachedAuthorRouteInstanceID
-        model.endDetachedAuthorPlayback()
-        if let instanceID {
-            _ = appRouter.popRootPage(matching: instanceID)
-            detachedAuthorRouteInstanceID = nil
         }
     }
 
