@@ -313,7 +313,6 @@ final class FocusAndFormattingTests: XCTestCase {
 
     func testLiveControlRailMovesThroughQualityToChat() {
         let controls: [LivePlaybackControl] = [
-            .playPause,
             .followHost,
             .quality,
             .chat,
@@ -350,29 +349,37 @@ final class FocusAndFormattingTests: XCTestCase {
                 direction: .down,
                 available: controls
             ),
-            .playPause
+            .browse
+        )
+        XCTAssertEqual(
+            LivePlaybackControlFocusRouter.move(
+                from: .quality,
+                direction: .left,
+                available: controls
+            ),
+            .quality
         )
         XCTAssertEqual(
             LivePlaybackControlFocusRouter.move(
                 from: .followHost,
-                direction: .left,
-                available: controls
-            ),
-            .playPause
-        )
-        XCTAssertEqual(
-            LivePlaybackControlFocusRouter.move(
-                from: .playPause,
-                direction: .right,
+                direction: .up,
                 available: controls
             ),
             .followHost
         )
-        XCTAssertNil(
+        XCTAssertEqual(
             LivePlaybackControlFocusRouter.move(
                 from: .chat,
                 direction: .right,
                 available: controls
+            ),
+            .chat
+        )
+        XCTAssertNil(
+            LivePlaybackControlFocusRouter.move(
+                from: .quality,
+                direction: .down,
+                available: []
             )
         )
     }

@@ -3734,3 +3734,160 @@ ellipsis as source text.
   horizontal entrance still requires physical Apple TV remote acceptance;
   XCUITest does not expose a remote touch-surface drag API.
 
+## v0.4.3 menu motion, control centering, live controls, and author panel
+
+### Task goal and completion state
+
+- Goal: verify the menu uses restrained tvOS-style insertion motion, short-video
+  and live right-side controls are horizontally centered, Live has no
+  focusable Play/Pause button, and playback author panels no longer jump to the
+  current work.
+- State: complete. Static layout and focus changes were accepted. A 30 fps
+  recording was used to inspect the menu transition. No Critical or High visual
+  issue remains in the sampled simulator surfaces.
+
+### Confirmed interface state and OCR
+
+Main short-video surface, `.codex-handoff/v0.4.3/feed-action-rail.png`:
+
+```text
+@城市漫游
+在城市的夜色里慢下来，看看晚风经过的地方。
+♪  DouTV · 原声
+12.8万
+8600
+1240
+更多
+```
+
+- The author avatar and the four action controls share one visual vertical
+  center axis. Each circular symbol is centered over its count or label.
+- The action rail remains unframed and lightweight over the media.
+
+Expanded leading navigation,
+`.codex-handoff/v0.4.3/sidebar-expanded-ui-test.png`:
+
+```text
+登录抖音
+关注
+推荐
+直播
+搜索
+消息
+工具
+设置
+关于
+这个镜头太舒服了
+看看晚风经过的地方。
+12.8万
+8600
+1240
+更多
+```
+
+- The recommended row owns the complete white capsule. The panel is a narrow
+  leading glass surface, not a centered dialog, and the underlying video stays
+  visible.
+- UI-test geometry confirms the outer panel at x=40, y=40, width=320 and
+  height=1000 on the 1920×1080 logical canvas.
+
+Live control surface, `.codex-handoff/v0.4.3/live-controls.png`:
+
+```text
+山海之间
+海边的落日直播
+2.4万
+18.6万
+已暂停
+关注主播
+清晰度  自动
+聊天
+浏览频道
+```
+
+- The left transport state is a passive capsule with no focus ring.
+- The focus ring is on the real Chat control. No focusable play button exists.
+- Follow, Quality, Chat, and Browse keep their symbol-and-label groups on one
+  centered axis inside the fixed control width.
+
+Playback author panel,
+`.codex-handoff/v0.4.3/author-panel-first-work.png`:
+
+```text
+城市漫游
+抖音号 doutv_demo-city
+关注
+128万 获赞
+128 关注
+18.6万 粉丝
+记录城市、海岸与日常光影。
+IP 属地：上海
+播放中
+在城市的夜色里慢下来，看看晚风经过…
+12.8万 赞
+沿着海岸线开一整…
+8.6万 赞
+深夜食堂：一碗热气腾腾的番茄牛腩面。
+3.3万 赞
+用最简单的节奏，记录今天的工作室。
+1.3万 赞
+```
+
+- The profile cover and first work rows are visible. The first work owns focus;
+  there is no automatic scroll to a deeper current work.
+- UI-test geometry confirms the author panel at x=1280, y=40, width=600 and
+  height=1000 on the same 1920×1080 canvas.
+
+### Menu animation evidence
+
+- Source recording:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.4.3/sidebar-animation.mov`
+- Container: H.264, 1920×1080, 11.198333 seconds.
+- 5×5 contact sheet sampled at 30 fps over the transition:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.4.3/sidebar-animation-30fps.png`
+  - Dimensions: 2400×1350.
+  - Each tile: 480×270.
+- Wider 4 fps overview:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.4.3/sidebar-animation-contact.png`
+  - Dimensions: 1920×1080.
+- Confirmed frames show the menu moving only a short distance from leading,
+  fading in and scaling slightly before settling. The full 320 pt panel does
+  not travel from completely offscreen.
+- Code tokens matching the observation: 0.24-second ease-out insertion,
+  maximum 36 pt leading travel, scale 0.985 anchored at leading midpoint;
+  0.18-second removal; Reduce Motion uses identity.
+
+### Coordinates, scale, and crop regions
+
+- Coordinate origin is top-left. All captures are 1920×1080 at 1× logical scale.
+- The 30 fps contact sheet uses a 5-column × 5-row crop layout beginning around
+  6.25 seconds in the recording. The final tile is blank because the transition
+  window exceeds the recording tail.
+- The sidebar static frame can be inspected directly. The useful focus capsule
+  is the 推荐 row; the panel border and list remain fully inside the 40 pt
+  screen inset.
+- `.codex-handoff/v0.4.3/sidebar-final.png` was captured after the XCUITest app
+  process had returned to the system surface. It is not app UI evidence and
+  should not be used.
+
+### Decisions and uncertainty
+
+- Accepted: the short menu travel/fade/scale reads as restrained feedback and
+  preserves the TV app-like floating panel geometry.
+- Accepted: centered action groups no longer drift toward the screen edge.
+- Accepted: physical Play/Pause-only behavior is visually unambiguous because
+  the on-screen transport capsule has no focus treatment.
+- Accepted: the author panel opens on the first work with the profile visible;
+  selecting another work in the author player switches in place and closes the
+  panel.
+- Remaining manual check: subjective physical Siri Remote animation feel.
+  XCUITest cannot reproduce the exact touch-surface gesture timing, although
+  the simulator recording verifies the rendered transition frames.
+
+### Relocation
+
+- Workspace directory:
+  `/Users/songlintao/Documents/appleProjects/DouTV/.codex-handoff/v0.4.3/`
+- Reopen the source `.mov` for animation review or the 1920×1080 PNGs for
+  layout review. The textual notes above are sufficient for continued work.
+

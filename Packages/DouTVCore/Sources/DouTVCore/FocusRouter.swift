@@ -1,6 +1,6 @@
 import Foundation
 
-public enum FeedChannel: Int, CaseIterable, Codable, Sendable {
+public enum FeedChannel: Int, CaseIterable, Codable, Hashable, Sendable {
     case following
     case recommended
     case live
@@ -222,7 +222,6 @@ public enum LivePlayerRemoteRouter {
 }
 
 public enum LivePlaybackControl: Hashable, Sendable {
-    case playPause
     case followHost
     case quality
     case chat
@@ -240,34 +239,17 @@ public enum LivePlaybackControlFocusRouter {
                 $0.append($1)
             }
         }
-        guard controls.contains(current) else {
+        guard !controls.isEmpty else { return nil }
+        guard let index = controls.firstIndex(of: current) else {
             return controls.first
         }
-
-        let rail = controls.filter { $0 != .playPause }
-        switch (current, direction) {
-        case (.playPause, .left):
-            return nil
-        case (.playPause, .right), (.playPause, .up):
-            return rail.first
-        case (.playPause, .down):
-            return rail.last
-        case (_, .left):
-            return .playPause
-        case (_, .right):
-            return nil
-        case (_, .up):
-            guard let index = rail.firstIndex(of: current), index > 0 else {
-                return .playPause
-            }
-            return rail[index - 1]
-        case (_, .down):
-            guard let index = rail.firstIndex(of: current) else {
-                return controls.first
-            }
-            return index + 1 < rail.count
-                ? rail[index + 1]
-                : .playPause
+        switch direction {
+        case .up:
+            return controls[max(0, index - 1)]
+        case .down:
+            return controls[min(controls.count - 1, index + 1)]
+        case .left, .right:
+            return controls[index]
         }
     }
 }

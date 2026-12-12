@@ -199,7 +199,7 @@ struct TVLivePlayerPage: View {
                     }
                     return
                 }
-                requestFocus(.control(.playPause), after: 40)
+                requestFocus(firstControlFocus, after: 40)
             } else if !visible {
                 requestFocus(.player, after: 40)
             }
@@ -227,7 +227,7 @@ struct TVLivePlayerPage: View {
             } else if focused == .retry {
                 requestFocus(
                     model.controlsVisible
-                        ? .control(.playPause)
+                        ? firstControlFocus
                         : .player,
                     after: 80
                 )
@@ -520,60 +520,41 @@ struct TVLivePlayerPage: View {
         VStack {
             Spacer()
             HStack(alignment: .bottom, spacing: 32) {
-                if model.playback.playbackError == nil {
-                    HStack(spacing: 14) {
-                        Button {
-                            model.togglePlayback()
-                        } label: {
-                            Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 30, weight: .bold))
-                                .frame(width: 76, height: 76)
-                                .background {
-                                    TVAdaptiveGlassFill(shape: Circle())
-                                }
-                                .overlay {
-                                    Circle().tvStrokeInside(
-                                        Color.white.opacity(0.5),
-                                        lineWidth: 2
-                                    )
-                                }
-                        }
-                        .buttonStyle(TVLiveControlButtonStyle())
-                        .focused($focused, equals: .control(.playPause))
-                        .onMoveCommand {
-                            handleLiveControlMove($0, from: .playPause)
-                        }
-                        .accessibilityLabel(
-                            model.isPlaying ? "暂停直播" : "继续播放直播"
+                if model.playback.playbackError == nil,
+                   !showsLiveInitialLoading {
+                    HStack(spacing: 12) {
+                        Image(
+                            systemName: model.isPlaying
+                                ? "play.fill"
+                                : "pause.fill"
                         )
-                        .accessibilityIdentifier("doutv.live.playpause")
-
-                        if !showsLiveInitialLoading {
-                            Text(model.isPlaying ? "播放中" : "已暂停")
-                                .font(
-                                    .system(
-                                        size: TVDesign.secondarySize,
-                                        weight: .semibold
-                                    )
+                        .font(.system(size: 24, weight: .bold))
+                        Text(model.isPlaying ? "播放中" : "已暂停")
+                            .font(
+                                .system(
+                                    size: TVDesign.secondarySize,
+                                    weight: .semibold
                                 )
-                                .foregroundStyle(.white.opacity(0.86))
-                                .padding(.horizontal, 16)
-                                .frame(minHeight: 48)
-                                .background {
-                                    TVAdaptiveGlassFill(shape: Capsule())
-                                }
-                                .overlay {
-                                    Capsule().tvStrokeInside(
-                                        Color.white.opacity(0.12),
-                                        lineWidth: 1
-                                    )
-                                }
-                                .accessibilityIdentifier(
-                                    "doutv.live.playback.state"
-                                )
-                        }
+                            )
                     }
-                    .focusSection()
+                    .foregroundStyle(.white.opacity(0.86))
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 54)
+                    .background {
+                        TVAdaptiveGlassFill(shape: Capsule())
+                    }
+                    .overlay {
+                        Capsule().tvStrokeInside(
+                            Color.white.opacity(0.12),
+                            lineWidth: 1
+                        )
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(
+                        model.isPlaying ? "直播播放中" : "直播已暂停"
+                    )
+                    .accessibilityHint("使用遥控器播放暂停键切换")
+                    .accessibilityIdentifier("doutv.live.playback.state")
                 }
 
                 Spacer()
@@ -656,7 +637,6 @@ struct TVLivePlayerPage: View {
                         )
                     )
                     .lineLimit(1)
-                Spacer(minLength: 0)
                 if let detail {
                     Text(detail)
                         .font(
@@ -669,15 +649,16 @@ struct TVLivePlayerPage: View {
                         .lineLimit(1)
                 }
             }
-                .padding(.horizontal, 20)
-                .frame(
-                    width: 220,
-                    height: 64,
-                    alignment: .leading
-                )
-                .background {
-                    TVAdaptiveGlassFill(shape: Capsule())
-                }
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.horizontal, 20)
+            .frame(
+                width: 220,
+                height: 64,
+                alignment: .center
+            )
+            .background {
+                TVAdaptiveGlassFill(shape: Capsule())
+            }
         }
         .buttonStyle(TVLiveControlButtonStyle())
         .focused($focused, equals: .control(control))
@@ -966,7 +947,7 @@ struct TVLivePlayerPage: View {
     }
 
     private var availableLiveControls: [LivePlaybackControl] {
-        var controls: [LivePlaybackControl] = [.playPause]
+        var controls: [LivePlaybackControl] = []
         if canFollowHost {
             controls.append(.followHost)
         }
@@ -975,6 +956,13 @@ struct TVLivePlayerPage: View {
         }
         controls.append(contentsOf: [.chat, .browse])
         return controls
+    }
+
+    private var firstControlFocus: LivePlayerFocus {
+        guard let first = availableLiveControls.first else {
+            return .player
+        }
+        return .control(first)
     }
 
     private var footerTargetID: String {
@@ -1029,7 +1017,7 @@ struct TVLivePlayerPage: View {
         }
         model.revealControls()
         model.registerPlaybackInteraction()
-        requestFocus(.control(.playPause), after: 40) {
+        requestFocus(firstControlFocus, after: 40) {
             model.controlsVisible
                 && !footerVisible
                 && !chatVisible
@@ -1184,8 +1172,6 @@ struct TVLivePlayerPage: View {
 
     private func liveControlIdentifier(_ control: LivePlaybackControl) -> String {
         switch control {
-        case .playPause:
-            "play-pause"
         case .followHost:
             "follow-host"
         case .quality:
@@ -1208,7 +1194,7 @@ struct TVLivePlayerPage: View {
         if model.playback.playbackError != nil {
             requestFocus(.retry, after: 60)
         } else if model.controlsVisible {
-            requestFocus(.control(.playPause), after: 60) {
+            requestFocus(firstControlFocus, after: 60) {
                 model.controlsVisible
                     && !footerVisible
                     && !chatVisible

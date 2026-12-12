@@ -103,6 +103,7 @@ struct TVAuthorPanel: View {
     let isPresented: Bool
     let isVisible: Bool
     let isAuthorPlaybackPanel: Bool
+    let positionsCurrentWorkOnOpen: Bool
     let routeIsActiveOverride: Bool?
     let onRouteFocusChanged: ((String) -> Void)?
     let onPositioningFinished: (() -> Void)?
@@ -167,6 +168,7 @@ struct TVAuthorPanel: View {
         isPresented: Bool = true,
         isVisible: Bool = true,
         isAuthorPlaybackPanel: Bool = false,
+        positionsCurrentWorkOnOpen: Bool = true,
         routeIsActiveOverride: Bool? = nil,
         onRouteFocusChanged: ((String) -> Void)? = nil,
         onPositioningFinished: (() -> Void)? = nil,
@@ -189,6 +191,7 @@ struct TVAuthorPanel: View {
         self.isPresented = isPresented
         self.isVisible = isVisible
         self.isAuthorPlaybackPanel = isAuthorPlaybackPanel
+        self.positionsCurrentWorkOnOpen = positionsCurrentWorkOnOpen
         self.routeIsActiveOverride = routeIsActiveOverride
         self.onRouteFocusChanged = onRouteFocusChanged
         self.onPositioningFinished = onPositioningFinished
@@ -566,11 +569,14 @@ struct TVAuthorPanel: View {
            case .work(let workID) = retained {
             return workID
         }
-        if let currentID = model.current?.id,
+        if positionsCurrentWorkOnOpen,
+           let currentID = model.current?.id,
            works.contains(where: { $0.id == currentID }) {
             return currentID
         }
-        if cache.worksLoaded, let firstID = works.first?.id {
+        if positionsCurrentWorkOnOpen,
+           cache.worksLoaded,
+           let firstID = works.first?.id {
             return firstID
         }
         return nil
@@ -1038,7 +1044,9 @@ struct TVAuthorPanel: View {
                 ProgressView().controlSize(.large)
                 Button(action: {}) {
                     Label(
-                        "正在定位当前作品",
+                        positionsCurrentWorkOnOpen
+                            ? "正在定位当前作品"
+                            : "正在加载作品",
                         systemImage: "scope"
                     )
                     .font(.system(size: TVDesign.bodySize, weight: .semibold))
@@ -1057,8 +1065,16 @@ struct TVAuthorPanel: View {
                     true,
                     in: panelFocusScope
                 )
-                .accessibilityLabel("正在定位当前播放作品")
-                .accessibilityHint("加载完成后焦点会移动到当前作品")
+                .accessibilityLabel(
+                    positionsCurrentWorkOnOpen
+                        ? "正在定位当前播放作品"
+                        : "正在加载作者作品"
+                )
+                .accessibilityHint(
+                    positionsCurrentWorkOnOpen
+                        ? "加载完成后焦点会移动到当前作品"
+                        : "加载完成后焦点会移动到第一件作品"
+                )
                 .accessibilityIdentifier(
                     panelIdentifier("doutv.author.current.loading")
                 )
@@ -1340,7 +1356,9 @@ struct TVAuthorPanel: View {
     }
 
     private var preferredWorkID: String? {
-        model.current?.id
+        positionsCurrentWorkOnOpen
+            ? model.current?.id
+            : works.first?.id
     }
 
     private func focusInitialWork(reset: Bool) async {
@@ -1716,6 +1734,10 @@ struct TVAuthorPanel: View {
         token: Int? = nil
     ) async {
         guard !hasBlockingHomePlaybackReturnFocus else { return }
+        guard positionsCurrentWorkOnOpen else {
+            await focusInitialWork(reset: reset)
+            return
+        }
         if reset {
             withTransaction(panelPositioningTransaction) {
                 focused = .loading
@@ -1945,6 +1967,18 @@ struct TVAuthorPanel: View {
            previousCurrentID != work.id {
             cache.recentWorkID = previousCurrentID
             cache.notifyChanged()
+        }
+        if isAuthorPlaybackPanel {
+            guard model.sequence.items.contains(where: { $0.id == work.id })
+            else {
+                return
+            }
+            cache.retainedFocus = .work(work.id)
+            cache.retainedFocusCurrentWorkID = work.id
+            cache.pendingAuthorPlaybackReturnFocus = nil
+            model.select(id: work.id)
+            onClose()
+            return
         }
         cache.pendingAuthorPlaybackReturnFocus = .work(work.id)
         activationFocusTask?.cancel()

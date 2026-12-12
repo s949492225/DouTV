@@ -2723,6 +2723,8 @@ final class FeedViewModelTests: XCTestCase {
         let model = FeedViewModel(usesFixture: true)
         await model.start()
         let recommendationID = model.current?.id
+        model.seek(by: 4)
+        let recommendationTime = model.playback.currentTime
 
         model.selectChannel(.following)
 
@@ -2737,6 +2739,11 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertTrue(model.isFeedContentVisible)
         XCTAssertFalse(model.requiresFollowingLogin)
         XCTAssertEqual(model.current?.id, recommendationID)
+        XCTAssertEqual(
+            model.playback.currentTime,
+            recommendationTime,
+            accuracy: 0.1
+        )
     }
 
     @MainActor
@@ -2748,6 +2755,34 @@ final class FeedViewModelTests: XCTestCase {
         model.select(id: target)
 
         XCTAssertEqual(model.current?.id, target)
+    }
+
+    @MainActor
+    func testReturningToFeedResumesTheSameWorkAtItsStoredTime() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        let itemID = try! XCTUnwrap(model.current?.id)
+        model.seek(by: 4)
+        let storedTime = model.playback.currentTime
+        XCTAssertGreaterThan(storedTime, 0)
+
+        model.setFeedPresentationActive(false)
+        model.pauseForInactivity()
+        XCTAssertFalse(model.playback.isPlaying)
+
+        model.selectChannel(.recommended)
+        model.setFeedPresentationActive(true)
+        model.showPlayerProgress(autoHide: false)
+
+        XCTAssertEqual(model.current?.id, itemID)
+        XCTAssertEqual(model.playback.currentTime, storedTime, accuracy: 0.1)
+        XCTAssertEqual(
+            model.playback.displayTime,
+            storedTime,
+            accuracy: 0.1
+        )
+        XCTAssertTrue(model.playback.isPlaying)
+        XCTAssertTrue(model.progressVisible)
     }
 
     @MainActor

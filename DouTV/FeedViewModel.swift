@@ -238,6 +238,7 @@ final class FeedViewModel: ObservableObject {
     private var recommendationSequence: FeedSequencer?
     private var recommendationRequestGeneration = 0
     private var followingSequence: FeedSequencer?
+    private var feedPlaybackCheckpoints = FeedPlaybackCheckpointStore()
     private var followCursor = "0"
     private var followHasMore = false
     private var followingPageLoading = false
@@ -788,6 +789,26 @@ final class FeedViewModel: ObservableObject {
         return min(max(playback.currentTime / playback.duration, 0), 1)
     }
 
+    var playbackRecoveryDebugValue: String {
+        let itemID = current?.id
+        let checkpoint = itemID.flatMap {
+            feedPlaybackCheckpoints.checkpoint(
+                for: selectedChannel,
+                itemID: $0
+            )
+        }
+        return [
+            "item:\(itemID ?? "none")",
+            "loaded:\(playback.currentVideoItemID ?? "none")",
+            "time:\(String(format: "%.2f", playback.currentTime))",
+            "display:\(String(format: "%.2f", playback.displayTime))",
+            "checkpoint:\(checkpoint.map { String(format: "%.2f", $0.time) } ?? "none")",
+            "checkpointPlay:\(checkpoint.map(\.wasPlaying).map(String.init) ?? "none")",
+            "playing:\(playback.isPlaying)",
+            "active:\(feedPresentationActive)"
+        ].joined(separator: ",")
+    }
+
     func start() async {
         guard !started else { return }
         started = true
@@ -906,6 +927,7 @@ final class FeedViewModel: ObservableObject {
 
     func logout() {
         let previousScope = cacheScope
+        feedPlaybackCheckpoints.removeAll()
         login.logout()
         accountScopeChangeInvalidatesPresentation = true
         accountIdentityScope = nil
@@ -947,6 +969,7 @@ final class FeedViewModel: ObservableObject {
     }
 
     private func invalidatePlaybackPresentationForAccountChange() {
+        feedPlaybackCheckpoints.removeAll()
         detachedAuthorPlaybackSession?
             .invalidatePlaybackPresentationForAccountChange()
         pausePlaybackForAccountScopeChange()
@@ -1015,13 +1038,20 @@ final class FeedViewModel: ObservableObject {
 
     func selectChannel(_ channel: FeedChannel) {
         let previous = selectedChannel
+        let channelChanged = channel != previous
+        if channelChanged, previous != .live, feedPresentationActive {
+            captureFeedPlaybackCheckpoint(for: previous)
+        }
         if channel != .live {
             TVLiveWarmController.shared.release(reason: "leave-live")
         }
-        if channel != previous {
+        if channelChanged {
             recommendationRequestGeneration &+= 1
         }
-        if previous == .following {
+        if channelChanged, previous == .recommended {
+            recommendationSequence = sequence
+        }
+        if channelChanged, previous == .following {
             followingSequence = sequence
         }
         if previous == .following, channel != .following {
@@ -1029,28 +1059,41 @@ final class FeedViewModel: ObservableObject {
             followingPageLoading = false
             channelLoading = false
         }
+        guard channelChanged else {
+            if channel == .recommended,
+               preserveSequenceOnNextRecommendationSelection {
+                preserveSequenceOnNextRecommendationSelection = false
+                return
+            }
+            if channel != .live,
+               let item = current,
+               feedPlaybackCheckpoints.checkpoint(
+                    for: channel,
+                    itemID: item.id
+               ) != nil {
+                activateFeedPlayback(item, channel: channel)
+            } else if channel != .live {
+                resumeIfNeeded()
+            }
+            return
+        }
         selectedChannel = channel
         switch channel {
         case .recommended:
             channelMessage = nil
             currentLiveRoom = nil
-            if preserveSequenceOnNextRecommendationSelection {
-                preserveSequenceOnNextRecommendationSelection = false
-                return
-            }
             if let recommendationSequence {
                 sequence = recommendationSequence
                 if let item = sequence.current {
-                    loadPlayback(item)
+                    activateFeedPlayback(item, channel: .recommended)
                 }
-            } else if current == nil {
+            } else if let item = current {
+                activateFeedPlayback(item, channel: .recommended)
+            } else {
                 Task { await refresh() }
             }
         case .following:
             currentLiveRoom = nil
-            if previous == .recommended {
-                recommendationSequence = sequence
-            }
             pauseForChannelTransition()
             if client.isLoggedIn {
                 channelMessage = nil
@@ -1058,9 +1101,8 @@ final class FeedViewModel: ObservableObject {
                    followingSequence.current != nil {
                     sequence = followingSequence
                     if let item = sequence.current {
-                        loadPlayback(item)
+                        activateFeedPlayback(item, channel: .following)
                     }
-                    hidePlayerProgress()
                     requestFollowingPageIfNeeded()
                 } else {
                     Task { await loadFollowing(reset: true) }
@@ -1070,9 +1112,6 @@ final class FeedViewModel: ObservableObject {
                 hidePlayerProgress()
             }
         case .live:
-            if previous == .recommended {
-                recommendationSequence = sequence
-            }
             channelMessage = nil
             playback.pause()
             playback.cancelPreloading()
@@ -4907,6 +4946,9 @@ final class FeedViewModel: ObservableObject {
             detachedAuthorPlaybackSession.pauseForInactivity()
             return
         }
+        if feedPresentationActive {
+            captureFeedPlaybackCheckpoint(for: selectedChannel)
+        }
         recommendationSeenHistory.flush()
         cancelUpcomingMediaPrefetch()
         shouldResumeAfterInactivity = playback.isPlaying
@@ -4980,6 +5022,9 @@ final class FeedViewModel: ObservableObject {
     }
 
     func setFeedPresentationActive(_ active: Bool) {
+        if feedPresentationActive, !active {
+            captureFeedPlaybackCheckpoint(for: selectedChannel)
+        }
         feedPresentationActive = active
         if active {
             scheduleLiveMetadataPrewarm()
@@ -5790,12 +5835,65 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
+    private func captureFeedPlaybackCheckpoint(for channel: FeedChannel) {
+        guard
+            channel == .recommended || channel == .following,
+            selectedChannel == channel,
+            let item = current,
+            playback.currentVideoItemID == item.id
+        else {
+            return
+        }
+        feedPlaybackCheckpoints.save(
+            channel: channel,
+            itemID: item.id,
+            time: playback.currentTime,
+            wasPlaying: playback.isPlaying
+        )
+    }
+
     private func pauseForChannelTransition() {
         hideControlsTask?.cancel()
         playback.pause()
         playback.cancelPreloading()
         cancelUpcomingMediaPrefetch()
         playerState.playingDidChange(false)
+    }
+
+    private func activateFeedPlayback(
+        _ item: FeedItem,
+        channel: FeedChannel
+    ) {
+        let checkpoint = feedPlaybackCheckpoints.checkpoint(
+            for: channel,
+            itemID: item.id
+        )
+        if playback.currentVideoItemID == item.id {
+            if let checkpoint {
+                if abs(playback.currentTime - checkpoint.time) > 0.2 {
+                    playback.seek(to: checkpoint.time)
+                }
+                if checkpoint.wasPlaying {
+                    playback.resume()
+                } else {
+                    playback.pause()
+                }
+                feedPlaybackCheckpoints.remove(channel: channel)
+            }
+            playerState.playingDidChange(playback.isPlaying)
+            hidePlayerProgress()
+            return
+        }
+
+        loadPlayback(
+            item,
+            autoplay: checkpoint?.wasPlaying ?? true
+        )
+        if let checkpoint, checkpoint.time > 0 {
+            playback.seek(to: checkpoint.time)
+        }
+        feedPlaybackCheckpoints.remove(channel: channel)
+        hidePlayerProgress()
     }
 
     private func restoreLibraryCache() {

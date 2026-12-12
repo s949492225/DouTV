@@ -255,7 +255,8 @@ struct TVFeedPage: View {
                         "input:\(authorPanelInputActive)",
                         "pending:\(authorPanelEntrancePending)",
                         "prewarmed:\(authorPanelPrewarmedAuthorKey != nil)",
-                        "offset:\(authorPanelMotion.offset)"
+                        "offset:\(authorPanelMotion.offset)",
+                        model.playbackRecoveryDebugValue
                     ].joined(separator: ",")
                 )
                 .accessibilityIdentifier("doutv.feed.scope.state")
@@ -642,6 +643,7 @@ struct TVFeedPage: View {
                     isVisible: showAuthor,
                     isAuthorPlaybackPanel:
                         presentationMode == .authorPlayback,
+                    positionsCurrentWorkOnOpen: false,
                     routeIsActiveOverride: routeIsActiveOverride,
                     onRouteFocusChanged: onAuthorPanelRouteFocusChanged,
                     onPositioningFinished:
@@ -1398,7 +1400,7 @@ struct TVFeedPage: View {
                 Circle().stroke(Color.white.opacity(0.72), lineWidth: 2)
             }
             .foregroundStyle(.white)
-            .frame(width: TVDesign.actionRailWidth, alignment: .trailing)
+            .frame(width: TVDesign.actionRailWidth, alignment: .center)
             .frame(minHeight: TVDesign.actionRailTargetHeight)
             .contentShape(Rectangle())
         }
@@ -1437,7 +1439,7 @@ struct TVFeedPage: View {
                     .lineLimit(1)
             }
             .foregroundStyle(tint)
-            .frame(width: buttonWidth, alignment: .trailing)
+            .frame(width: buttonWidth, alignment: .center)
             .frame(minHeight: minHeight)
             .contentShape(Rectangle())
         }

@@ -131,12 +131,13 @@ case "$scope" in
         run_tv_tests \
             "DouTVUITests/DouTVUITests/testAuthorPanelPrewarmsBeforeSelection" \
             "DouTVUITests/DouTVUITests/testAuthorPanelUsesWorkGridAndMenuReturnsToVideo" \
-            "DouTVUITests/DouTVUITests/testAuthorPanelReopensAtCurrentVideoAfterPaging" \
+            "DouTVUITests/DouTVUITests/testAuthorPanelReopensOnUpdatedAuthorWithoutCurrentWorkPositioning" \
             "DouTVUITests/DouTVUITests/testSecondaryAuthorPanelCloseReopenPreservesFocusedWorkPosition" \
             "DouTVUITests/DouTVUITests/testSecondaryAuthorSelectionKeepsHomePanelFocusAndPosition" \
             "DouTVUITests/DouTVUITests/testAuthorMetricsAreStaticAndWorksOnlySurfaceRemainsIndependent" \
             "DouTVUITests/DouTVUITests/testAuthorPanelScrollHandlesDirectionalBoundaries" \
             "DouTVUITests/DouTVUITests/testAuthorPanelMenuClosesWithoutLeavingApp" \
+            "DouTVUITests/DouTVUITests/testAuthorPanelOpensAtFirstWorkAndSwitchesInsideAuthorPlayer" \
             "DouTVUITests/DouTVUITests/testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage"
         ;;
     tv-profile-guest-ui)
@@ -177,6 +178,7 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testActiveFeedIsImmersiveFullScreen" \
             "DouTVUITests/DouTVUITests/testVerticalDirectionsSwitchVideos" \
             "DouTVUITests/DouTVUITests/testVerticalPagingStillWorksWhenControlsAreHidden" \
+            "DouTVUITests/DouTVUITests/testMenuSectionRoundTripResumesTheSameShortAtItsStoredTime" \
             "DouTVUITests/DouTVUITests/testRemotePlayTogglesPlaybackAndShowsState" \
             "DouTVUITests/DouTVUITests/testRemotePlayDoublePressRefreshesCurrentFeed" \
             "DouTVUITests/DouTVUITests/testVideoLeftOpensAuthorAndRightRestoresActionRail" \

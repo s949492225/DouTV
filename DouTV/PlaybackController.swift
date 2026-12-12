@@ -32,10 +32,15 @@ final class PlaybackController: ObservableObject {
             && displayTime > 0.25
     }
 
+    var currentVideoItemID: String? {
+        loadedLiveRoom == nil ? loadedItemID : nil
+    }
+
     var displayTime: Double {
-        transport.displayTime.isFinite
-            ? transport.displayTime
-            : currentTime
+        if transport.isVisible, transport.displayTime.isFinite {
+            return transport.displayTime
+        }
+        return currentTime.isFinite ? currentTime : 0
     }
 
     var transportPhase: PlaybackTransportPhase {

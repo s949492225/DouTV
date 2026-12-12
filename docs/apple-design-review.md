@@ -102,6 +102,8 @@ Library data is a network product with an account-scoped stale-while-revalidate 
 
 **Applied:** a runtime comparison against Apple's current TV app artwork removed the redundant “观看” heading and restored the TV app's direct profile-to-navigation flow. The official 2416×1360 marketing capture maps to a 1920×1080 logical canvas at 1.258×; its sidebar edge is about 49–50 pixels inside the screen, which rounds to 40 pt. The navigation panel therefore uses 320 pt width with 40 pt outer spacing on every side; its internal horizontal, top, and bottom insets are 30/28/24 pt. The 80 pt profile entry is followed by a 24 pt break; the four 64 pt rows use 10 pt spacing. Navigation symbols sit in 34 pt dark circular badges, and the focus surface is a complete capsule rather than a small-radius rounded rectangle. Content and utility groups are separated by 24 pt, a divider, and another 18 pt gap. The panel samples the video directly through `ultraThinMaterial`; the previous independent black fill was removed because it suppressed the blur and made the panel read as opaque. A weak diagonal highlight and a 6% outside scrim preserve legibility without flattening the glass. Focus capsules grow inward at a smaller 1.02 scale so the added spacing remains stable.
 
+The menu now follows Apple's brief, precise feedback-motion guidance: insertion combines a 0.24-second fade, no more than 36 pt of leading travel, and a 1.5% scale anchored at the leading midpoint. It no longer travels its full width from offscreen like a generic drawer. Removal uses a shorter 0.18-second fade, and Reduce Motion resolves directly to the final state. The short-video and live right-side controls also share one centered internal axis so symbols, counts, and labels no longer drift toward a trailing or leading edge.
+
 ### Medium: spacing and type scale were normalized
 
 The playback overlay now uses one 30 pt horizontal baseline for the passive leading glyph, bottom metadata, progress strip, and trailing action rail. The timeline and elapsed/duration labels sit 60 pt above the bottom edge, with only their gradient continuing to the edge so the transport row reads inside the screen. Comments, live chat, leading navigation, and author detail share one 40 pt screen-clearance rule. Author detail remains a trailing panel; Following, Followers, Messages, and Collections are plain pages, while any cards inside them belong to their content layer. Focus scaling is anchored toward the screen interior so growth never collides with page or panel boundaries.
@@ -200,7 +202,7 @@ The reference app groups settings by purpose and exposes version, release notes,
 
 The live player still mapped Left/Right to Seek, exposed timeshift semantics, left the full-screen player focus surface active under visible controls, and only handled Up/Left from action-rail buttons. Visible controls could therefore open without owning a stable focus target, and Follow-down could fall through to geometry instead of reaching Chat.
 
-**Applied:** live playback is now real-time only. Left/Right are inert, the timeshift feedback and Return to Live action are removed, and the full-screen player surface leaves the focus tree whenever controls, footer, chat, or failure owns the screen. Play/Pause, optional Follow, Chat, and Browse form an explicit focus loop using the shared `LivePlaybackControlFocusRouter`; Follow-down deterministically reaches Chat and Chat-down reaches Browse.
+**Applied:** live playback is now real-time only. Left/Right are inert, the timeshift feedback and Return to Live action are removed, and the full-screen player surface leaves the focus tree whenever controls, footer, chat, or failure owns the screen. The physical Play/Pause key is the only playback toggle. The control layer exposes a passive “播放中/已暂停” capsule and an action rail containing optional Follow, optional Quality, Chat, and Browse; the first available action owns focus and the shared router moves deterministically through the rail.
 
 Live Browser shelves and grids now reserve 32 pt horizontal and 24 pt vertical
 focus clearance around each card. The focused 1.055-scaled card keeps at least
@@ -247,7 +249,7 @@ The overlay container now explicitly fills the physical screen and ignores the t
 
 `loading.md > Best practices` favors immediate context and feedback rather than making a new surface wait for avoidable work. The author panel only created its profile/works cache when selected, delaying content and default focus.
 
-**Applied:** the current video now prefetches author profile and first-page works into the page-scoped cache. Every author-panel activation starts in Works mode, seeds the grid from the active playback queue, and focuses the currently playing work across the main feed, author playback, and root library playback. A focusable loading placeholder covers the gap before the current work card is available.
+**Applied:** the current video now prefetches author profile and first-page works into the page-scoped cache. Every playback-page author panel starts in Works mode, seeds the grid from the active playback queue, and focuses the first available work without automatically relocating to the current video. Closing and reopening restores the user's retained work. Selecting another work inside an author-playback panel switches the current page video and closes the panel without creating a nested route or second playback session. A focusable loading placeholder covers the gap before the first card is available.
 
 ### Medium: live and Messages still performed avoidable cold work
 
@@ -784,3 +786,60 @@ The final focused review found no critical or high visual issue:
   isolation, Menu layering, Reduce Motion, Reduce Transparency structure, and
   preserved scroll state. Physical Siri Remote follow-finger smoothness remains
   the manual acceptance item.
+
+### v0.4.3 playback continuity, menu motion, and centered controls
+
+**Summary: Good.** The revision resolves the visible and interaction
+regressions without adding a new visual system. The signature remains the
+edge-to-edge short-video field with quiet metadata, a lightweight trailing
+action rail, and smoked-glass navigation.
+
+`motion.md › Providing feedback` asks feedback motion to be brief, precise, and
+faithful to the initiating action. The menu now combines a 0.24-second fade,
+36 pt maximum leading travel, and a 1.5% leading-anchored scale instead of
+moving the complete panel from offscreen. Removal is a shorter 0.18-second
+fade, and Reduce Motion resolves directly. A 30 fps simulator recording showed
+intermediate opacity/position frames and the final four-corner glass panel at
+40 pt inset.
+
+`layout.md › Visual hierarchy` calls for aligned groups. Both short-video and
+live right-side controls now center the complete symbol plus count/label group
+inside their fixed target. The live action rail uses a shared 220 pt control
+width, while the short-video rail uses its established 160×96 pt target.
+
+`playing-video.md › Best practices` asks custom playback to support the
+interactions people expect. Recommendation and Following now retain the active
+item, actual time, and play intent across Menu section changes. A directed UI
+journey moved to `00:10`, visited Search, returned to Recommendation, and
+reopened progress at the same item and time rather than restarting.
+
+`live-viewing-apps.md › Best practices` prioritizes playback while keeping
+secondary actions compact. Live Play/Pause is now controlled only by the
+physical play/pause input. The screen exposes an unfocusable state capsule, and
+Select moves focus to the first available action instead of a playback button.
+This preserves a simple rail while keeping the primary transport universally
+available on the remote.
+
+Playback-scoped author panels now open on the first available work instead of
+automatically scrolling to the active item. In the independent author player,
+selecting another work performs one in-place queue change and closes the panel;
+the existing route and playback session remain. This removes nested-page
+disorientation and keeps the source panel state independent.
+
+Verification passed:
+
+- Core checkpoint and focus suites: 21/21.
+- Direct tvOS unit cases: 2/2.
+- Final clean affected UI run: 10/10 in 393.644 seconds.
+- Post-review channel-ownership guard: 2 direct unit cases plus the menu
+  round-trip UI case passed in 39.093 seconds.
+- Generic tvOS Debug and Release builds: success. XcodeGen-generated Release
+  app: version `0.4.3`, build `65`.
+- Visual evidence: feed rail, live controls, author panel, sidebar static
+  geometry, and 30 fps menu transition contact sheet, archived in
+  `.codex-handoff/VISUAL-NOTES.md`.
+
+The final focused review found no Critical, High, or unresolved Medium issue in
+the changed surfaces. Physical Siri Remote feel remains a manual acceptance
+item, while simulator timing, focus targets, alignment, and reduced-motion
+behavior are covered.

@@ -117,6 +117,7 @@ struct TVRootPage: View {
 
             if navigationVisible, !isCovered {
                 navigationOverlay
+                    .transition(navigationTransition)
                     .zIndex(20)
             }
 
@@ -156,17 +157,17 @@ struct TVRootPage: View {
         }
         .onChange(of: selection) { _, section in
             activateRootFocusRoute(section)
-            model.setFeedPresentationActive(
-                section == .following || section == .recommended
-            )
             switch section {
             case .following, .recommended:
                 if let channel = section.channel {
                     model.selectChannel(channel)
                 }
+                model.setFeedPresentationActive(true)
             case .live:
+                model.setFeedPresentationActive(false)
                 model.selectChannel(.live)
             case .search, .messages, .profile, .settings, .about:
+                model.setFeedPresentationActive(false)
                 model.pauseForInactivity()
             }
         }
@@ -207,6 +208,21 @@ struct TVRootPage: View {
 
     private var rootPageTransition: AnyTransition {
         reduceMotion ? .identity : .opacity
+    }
+
+    private var navigationTransition: AnyTransition {
+        guard !reduceMotion else { return .identity }
+        let insertion = AnyTransition.opacity
+            .combined(with: .offset(x: -36, y: 0))
+            .combined(
+                with: .scale(
+                    scale: 0.985,
+                    anchor: UnitPoint(x: 0, y: 0.5)
+                )
+            )
+        let removal = AnyTransition.opacity
+            .combined(with: .offset(x: -18, y: 0))
+        return .asymmetric(insertion: insertion, removal: removal)
     }
 
     private var rootContent: some View {
@@ -591,7 +607,6 @@ struct TVRootPage: View {
                     }
                 }
                 .onExitCommand(perform: closeNavigation)
-                .transition(.move(edge: .leading).combined(with: .opacity))
                 .padding(TVDesign.sidebarScreenInset)
 
                 Spacer()
@@ -786,11 +801,11 @@ struct TVRootPage: View {
         // The sidebar is a higher presentation layer. Playback chrome must
         // disappear before focus moves instead of remaining behind the panel.
         model.dismissControls()
-        withAnimation(.easeInOut(duration: 0.2)) {
+        withAnimation(.easeOut(duration: 0.24)) {
             navigationVisible = true
         }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(80))
+            try? await Task.sleep(for: .milliseconds(110))
             navigationFocus = lastNavigationFocus ?? navigationFocusTarget(for: selection)
             resetFocus(in: rootFocusScope)
         }
@@ -812,7 +827,7 @@ struct TVRootPage: View {
     private func closeNavigation() {
         suppressNavigationReopen = true
         navigationFocus = nil
-        withAnimation(.easeInOut(duration: 0.2)) {
+        withAnimation(.easeInOut(duration: 0.18)) {
             navigationVisible = false
         }
         Task { @MainActor in
