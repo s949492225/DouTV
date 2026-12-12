@@ -2178,6 +2178,23 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testProgressSelectionTogglesPlaybackWithoutHidingTimeline() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        model.showPlayerProgress(pausingPlayback: true)
+
+        model.togglePlayback()
+
+        XCTAssertTrue(model.playback.isPlaying)
+        XCTAssertTrue(model.progressVisible)
+
+        model.togglePlayback()
+
+        XCTAssertFalse(model.playback.isPlaying)
+        XCTAssertTrue(model.progressVisible)
+    }
+
+    @MainActor
     func testDanmakuLoadsAutomaticallyAndCanBeDisabled() async {
         let defaults = UserDefaults.standard
         let previous = defaults.object(forKey: "doutv.danmaku_enabled")

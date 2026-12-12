@@ -12,13 +12,13 @@ The target is a TV short-video surface rather than an iPhone page translated to 
 | Down | Previous short | Move within the focused group |
 | Left | Open current author panel; a horizontal-dominant left swipe previews and commits the same panel | Return to video |
 | Right | Focus the last-used action-rail button, default Author | Stay pinned at the right boundary |
-| Select | Pause the current short, reveal the progress track, and focus it | Activate focused control |
+| Select | Pause the current short, reveal the progress track, and focus it | Activate focused control; on the progress track, toggle playback |
 | Play/Pause | Tap toggles playback with visible state; double press refreshes the current feed | Tap toggles playback with visible state; double press refreshes the current feed |
 | Menu | Return progress/navigation/action focus to video; a later Menu opens navigation | Return to video; a later Menu opens navigation or exits author playback |
 
-The video remains a full-screen stable focus target for paging. Left opens the current author panel on both the home feed and author playback; Right enters the persistent action rail's last-used target. Select pauses the current short before revealing and focusing the progress track. The former feed-position ornament is removed because the native TabView navigation surface no longer exists.
+The video remains a full-screen stable focus target for paging. Left opens the current author panel on both the home feed and author playback; Right enters the persistent action rail's last-used target. Select pauses the current short before revealing and focusing the progress track. Once the track owns focus, Select toggles playback while keeping the track visible and focused. The former feed-position ornament is removed because the native TabView navigation surface no longer exists.
 
-While the progress track owns focus, Up and Down are an explicit focus-trap exception: both presses are consumed and focus stays on the track. The action rail is entered from video-focus Right, never from the timeline. Left and Right update the target immediately with a duration-aware step; holding creates a continuous accelerated scrub without changing playback rate. One seek may be in flight, newer targets supersede pending targets, and generation checks discard callbacks after paging or source replacement.
+While the progress track owns focus, Up and Down are an explicit focus-trap exception: both presses are consumed and focus stays on the track. The action rail is entered from video-focus Right, never from the timeline. Left and Right update the target immediately with a duration-aware step; holding creates a continuous accelerated scrub without changing playback rate. The window press recognizer is the sole short/hold seek source, while SwiftUI directional handling only consumes focus movement, so one physical press cannot advance two steps. One seek may be in flight, newer targets supersede pending targets, and generation checks discard callbacks after paging or source replacement.
 
 On shorts screens, a single Play/Pause press toggles playback and shows an accessible “播放中” or “已暂停” badge. A second press within 0.38 seconds restores the prior play state and refreshes recommendations or the following feed. The transient state badge is cleared first, leaving only one top refresh badge to confirm network progress. Live playback retains its separate play/pause semantic.
 
@@ -91,7 +91,7 @@ Relation fallback stays inside the author/profile context and retries after re-s
 - Closing any panel restores focus to the layer below it; only closing the final side panel returns focus to the video surface.
 - Menu closes the topmost system sheet or app panel before it can close the leading navigation layer or reach the system.
 - When progress, navigation, or an action-rail button owns focus, one Menu returns focus to video and shows “上下键切换视频”; a short reopen guard absorbs duplicate events. The sidebar opens only on a later Menu from video. Author playback exits to author detail on that later Menu.
-- Selecting the video pauses the current short, reveals only the progress layer, and focuses the track. Up and Down are both consumed on the track and cannot page the feed or enter More. Progress left/right owns an immediate duration-aware seek, continuous accelerated hold scrubbing, and touch-surface panning.
+- Selecting the video pauses the current short, reveals only the progress layer, and focuses the track. Up and Down are both consumed on the track and cannot page the feed or enter More. Progress left/right owns an immediate duration-aware seek, continuous accelerated hold scrubbing, and touch-surface panning. Select on the focused track toggles playback without hiding the track or moving focus.
 - Five seconds without interaction while playing first restores video focus, then removes the progress layer, then shows a non-focusable 1.8-second “上下键切换视频” hint. Paused progress never starts auto-hide; drags, holds, panels, login covers, and system overlays cancel or suspend it.
 - Focused progress supports Siri Remote touch-surface horizontal panning through a horizontal-only `UIPanGestureRecognizer` attached to the window input bridge. Translation maps through a nonlinear acceleration curve against the effective track width, with a 90-second maximum span and no fixed 50% factor. Tap seeking and directional paging are suppressed for the duration of the drag.
 - Horizontal taps update the preview target and current-time label immediately. The duration tiers are 1, 2, 3, 5, 10, and 15 seconds; there is no 310 ms first-response wait. Holding continuously advances the target, while the seek queue keeps only one AVPlayer seek in flight and retains the latest pending target.
@@ -114,7 +114,7 @@ Relation fallback stays inside the author/profile context and retries after re-s
 - macOS integration tests cover JavaScriptCore, request mapping, live Douyin feed/media, login QR generation, and live room discovery.
 - tvOS unit tests cover fixture feed, HTTP(S)-only cover/avatar URL contracts, login QR, search, likes, script execution, and crypto vectors.
 - Tests are selected by the directly changed surface. Relevant cases cover the five-item action rail and right-side More panel, full-screen Settings/About pages, My metric alignment and six-column library tabs, top-level Messages, search scopes, comment actions, search, live surfaces, and presentation ordering. Routine incremental work does not replay the complete regression.
-- `testVideoSelectFocusesProgressAndPausesPlayback` verifies progress is hidden initially, Select pauses the current short without changing content, the timeline owns focus, paused progress does not auto-hide, Play/Pause resumes before the 5-second hide, Menu returns metadata exactly to its lower anchor, and Up preserves a full-screen focused player surface without revealing progress. `testProgressAutoHidesAfterFiveSecondsAndRestoresVideoFocus` verifies paused progress remains visible indefinitely until Play/Pause resumes, then the 5-second timer, video-focus restoration, hidden layout, and 1.8-second hint run. `testProgressConsumesVerticalInputAndActionRailRemainsSeparate` proves Up, Down, and Select remain on the timeline without paging, while Right produces an immediate seek and the separate action rail still returns to video with one Menu. `PlaybackTransportState` and `PlaybackSeekQueue` tests cover frozen preview time, settling, latest-target supersession, and stale-preview rejection.
+- `testVideoSelectFocusesProgressAndPausesPlayback` verifies progress is hidden initially, Select pauses the current short without changing content, the timeline owns focus, paused progress does not auto-hide, Play/Pause resumes before the 5-second hide, Menu returns metadata exactly to its lower anchor, and Up preserves a full-screen focused player surface without revealing progress. `testProgressAutoHidesAfterFiveSecondsAndRestoresVideoFocus` verifies paused progress remains visible indefinitely until Play/Pause resumes, then the 5-second timer, video-focus restoration, hidden layout, and 1.8-second hint run. `testProgressConsumesVerticalInputAndActionRailRemainsSeparate` proves Up and Down remain on the timeline; Select toggles playback while keeping the track visible and focused; one Right press advances exactly one five-second fixture step; and the separate action rail still returns to video with one Menu. `testProgressHoldScrubsWithoutLeavingTimeline` and `testRepeatedHorizontalPressUpdatesTargetImmediately` preserve hold and independent repeated-press accumulation. `PlaybackTransportState` and `PlaybackSeekQueue` tests cover frozen preview time, settling, latest-target supersession, and stale-preview rejection.
 - `testLiveRoomOrdersDistinctHLSFallbacks` verifies preferred ordering and de-duplicates backup HLS URLs.
 - `testDanmakuScriptMapsTimedItems` verifies the 30-second window parameters; `testLiveDanmakuWindowsReadWhenEnabled` accepted and returned non-empty danmaku for all six sampled real feed items.
 - `testWebKitCommentsAndDanmakuWhenEnabled` verifies the private WebKit page context returns a successful comment JSON response and non-empty danmaku for a real feed item on the tvOS simulator.
@@ -956,3 +956,47 @@ recommendation paging, search loading/error focus, persistent chrome, and
 single-layer Menu ownership. No visual hierarchy, glass, typography, spacing,
 or accessibility-label treatment changed. The private-WebKit sideload risk is
 unchanged and remains covered by the tvOS simulator integration evidence.
+
+### v0.4.6 progress-track Select and single-step directional seek
+
+**Summary: Good.** The focused progress track now supports the expected
+play/pause Select action, and a physical Left or Right press advances exactly
+one duration-aware seek step. The timeline stays visible and owns focus across
+both playback transitions; pausing cancels auto-hide and resuming starts the
+five-second timer again.
+
+`focus-and-selection.md > Best practices` favors predictable focus and
+interaction feedback. Select on the timeline now calls the same shared
+shorts-playback toggle used by the physical Play/Pause single press. It keeps
+the focused track in place, preserves persistent chrome, and does not refresh
+or change the current work. The timeline's accessibility hint includes the
+Select action while retaining the existing horizontal Seek and vertical focus
+constraints.
+
+The duplicate seek path was a real event-ownership defect rather than a visual
+animation issue. The window-level arrow recognizer and SwiftUI
+`onMoveCommand` both called `seekImmediately`; a 60 ms timestamp guard masked
+the duplicate in some simulator presses, but real-remote callbacks separated by
+more than 60 ms could execute both. The window recognizer is now the sole
+short/hold seek source. SwiftUI directional handling consumes focus only, so a
+single physical press cannot add two steps while independent repeated presses
+still accumulate immediately.
+
+Verification:
+
+- `PlayerStateTests` passed 19/19.
+- Three directly affected tvOS unit tests passed, including both directions of
+  progress-track Select toggling with the timeline remaining visible.
+- Mixed UI runs covered Select resume/pause, one Right press moving exactly five
+  fixture seconds, two independent Right presses moving exactly ten seconds,
+  continuous hold scrubbing, vertical focus consumption, and Menu return.
+- The final directly affected UI run passed 7/7 in 120.889 seconds, including
+  pause/resume Select, auto-hide, exact one-step and two-step Seek, hold
+  scrubbing, video-focus Select, and Play/Pause single/double-press behavior.
+- Generic tvOS Debug and Release builds passed; the Release app reports
+  version `0.4.6` and build `68`.
+
+Section 10 was reviewed for progress Select state, auto-hide ownership,
+single-press directional Seek, repeated-press accumulation, hold scrubbing,
+focus retention, accessibility wording, and Menu layering. No layout, glass,
+typography, panel geometry, or non-playback control treatment changed.

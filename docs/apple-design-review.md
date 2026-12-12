@@ -928,3 +928,48 @@ surfaces. Glass, color, typography, spacing, motion, focus dimensions, and
 accessibility labels are unchanged. Physical Siri Remote feel remains the
 manual acceptance item; private WebKit remains the previously documented
 sideload-only exception.
+
+### v0.4.6 progress-track Select and single-step seeking
+
+**Summary: Good.** The focused timeline now behaves like a complete transport
+control: Select toggles playback while retaining timeline visibility and focus,
+while each Left or Right press moves exactly one duration-aware step. The
+change fixes an event-ownership defect without altering the content-first
+visual hierarchy.
+
+`playing-video.md > Best practices` asks custom playback to support familiar
+transport interactions. Select on the focused progress track now shares the
+same playback toggle used by a single Play/Pause press. Pausing keeps the
+timeline onscreen and cancels auto-hide; resuming restarts the existing
+five-second inactivity timer. The persistent author/title/music band and action
+rail remain unchanged.
+
+`focus-and-selection.md > Best practices` calls for predictable focus and
+consistent interaction. The progress track retains the only playback focus in
+both states, and its accessibility hint now names Select before the horizontal
+seek and vertical focus rules.
+
+The double-step bug came from two owners executing the same physical arrow
+press: the window press recognizer and SwiftUI `onMoveCommand` both called the
+seek routine. A 60 ms guard only hid the duplicate under ideal simulator
+timing. The window recognizer is now the sole short/hold seek executor;
+SwiftUI consumes the focus move without seeking. This preserves immediate
+independent repeated presses and continuous accelerated holds.
+
+Verification:
+
+- Core player state passed 19/19.
+- Direct tvOS unit coverage passed for timeline visibility across Select
+  pause/resume and existing Play/Pause behavior.
+- UI coverage passed for resume-then-pause Select, exact one-step short Seek,
+  exact two-step repeated input, hold scrubbing, vertical focus isolation, and
+  Menu return.
+- The final directly affected UI run passed 7/7 in 120.889 seconds.
+- Generic tvOS Debug and Release builds passed; the Release app reports
+  version `0.4.6` and build `68`.
+
+No Critical, High, or unresolved Medium design issue remains in the changed
+surface. Visual tokens, focus geometry, materials, typography, and panel layout
+are unchanged. Physical Siri Remote feel remains the final manual acceptance
+item; the event-ownership correction removes the code path that could create a
+hardware double step.

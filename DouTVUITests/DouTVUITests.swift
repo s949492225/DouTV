@@ -3344,12 +3344,12 @@ final class DouTVUITests: XCTestCase {
         let currentTimeMinX = currentTime.frame.minX
         let statusMinX = status.frame.minX
 
-        for input in [XCUIRemote.Button.up, .down, .select] {
+        for input in [XCUIRemote.Button.up, .down] {
             press(input)
             pause()
             XCTAssertTrue(
                 waitUntilFocused(progress, timeout: 3),
-                "Vertical and Select input must not move focus off progress"
+                "Vertical input must not move focus off progress"
             )
             XCTAssertEqual(title.label, originalTitle)
             XCTAssertEqual(
@@ -3360,8 +3360,31 @@ final class DouTVUITests: XCTestCase {
         }
         attach("progress-vertical-consumed")
 
-        press(.right)
+        press(.select)
         pause()
+        XCTAssertTrue(
+            waitUntilFocused(progress, timeout: 3),
+            "Select must toggle playback without moving focus"
+        )
+        XCTAssertEqual(title.label, originalTitle)
+        XCTAssertTrue(
+            (playback.value as? String ?? "").contains("播放中"),
+            playback.value as? String ?? ""
+        )
+        XCTAssertTrue(progress.exists)
+
+        press(.select)
+        pause()
+        XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
+        XCTAssertTrue(
+            (playback.value as? String ?? "").contains("已暂停"),
+            playback.value as? String ?? ""
+        )
+        XCTAssertTrue(progress.exists)
+
+        let beforeSingleStep = currentTime.label
+        press(.right)
+        pause(0.75)
         let feedback = app.descendants(matching: .any)[
             "doutv.seek.feedback"
         ]
@@ -3371,6 +3394,13 @@ final class DouTVUITests: XCTestCase {
         XCTAssertNotEqual(
             currentTime.label,
             originalTime
+        )
+        XCTAssertEqual(
+            durationSeconds(currentTime.label)
+                - durationSeconds(beforeSingleStep),
+            5,
+            accuracy: 1,
+            "One Right press must seek exactly one five-second step"
         )
         XCTAssertEqual(
             currentTime.frame.minX,
@@ -4778,7 +4808,7 @@ final class DouTVUITests: XCTestCase {
         let currentTime = app.staticTexts[
             "doutv.progress.current-time"
         ]
-        let originalTime = currentTime.label
+        let beforeRepeatedPresses = currentTime.label
         press(.right)
         press(.right)
         pause(0.4)
@@ -4786,7 +4816,13 @@ final class DouTVUITests: XCTestCase {
         let feedback = app.descendants(matching: .any)["doutv.seek.feedback"]
         XCTAssertTrue(feedback.waitForExistence(timeout: 2))
         XCTAssertTrue(feedback.label.contains("快进 5 秒"), feedback.label)
-        XCTAssertNotEqual(currentTime.label, originalTime)
+        XCTAssertEqual(
+            durationSeconds(currentTime.label)
+                - durationSeconds(beforeRepeatedPresses),
+            10,
+            accuracy: 1,
+            "Two independent Right presses must advance exactly two steps"
+        )
         XCTAssertTrue(app.descendants(matching: .any)["doutv.progress"].hasFocus)
     }
 
@@ -6516,6 +6552,16 @@ final class DouTVUITests: XCTestCase {
 
     private func pause(_ duration: TimeInterval = 0.25) {
         Thread.sleep(forTimeInterval: duration)
+    }
+
+    private func durationSeconds(_ label: String) -> Double {
+        let parts = label.split(separator: ":").compactMap {
+            Double($0)
+        }
+        guard parts.count >= 2, parts.count <= 3 else { return 0 }
+        return parts.reduce(0) { partial, component in
+            partial * 60 + component
+        }
     }
 
     private func croppedPixelData(
