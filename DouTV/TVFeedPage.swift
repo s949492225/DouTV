@@ -25,6 +25,22 @@ final class TVFeedUIState: ObservableObject {
     }
 }
 
+final class TVAuthorPanelMotionState: ObservableObject {
+    @Published var offset: CGFloat
+
+    init(offset: CGFloat) {
+        self.offset = offset
+    }
+}
+
+private struct TVAuthorPanelMotionModifier: ViewModifier {
+    @ObservedObject var state: TVAuthorPanelMotionState
+
+    func body(content: Content) -> some View {
+        content.offset(x: state.offset)
+    }
+}
+
 enum TVFeedPresentationMode {
     case feed
     case authorPlayback
@@ -84,10 +100,11 @@ struct TVFeedPage: View {
     @State private var authorPanelSwiping = false
     @State private var authorPanelEntrancePending = false
     @State private var authorPanelEntranceFallbackTask: Task<Void, Never>?
-    @State private var authorPanelOffset: CGFloat =
-        TVDesign.trailingPanelWidth + TVDesign.trailingPanelScreenInset
-    @State private var authorSwipeX: CGFloat = 0
-    @State private var authorSwipeY: CGFloat = 0
+    @State private var authorPanelMotion = TVAuthorPanelMotionState(
+        offset: TVDesign.trailingPanelWidth
+            + TVDesign.trailingPanelScreenInset
+    )
+    @State private var authorPanelPrewarmedAuthorKey: String?
     @State private var authorPanInFlight = false
     @State private var authorSwipeItemID: String?
     @State private var leftSwipeAbsorbUntil: TimeInterval = 0
@@ -144,11 +161,13 @@ struct TVFeedPage: View {
         _authorPanelInputActive = State(
             initialValue: startsWithAuthorPanel
         )
-        _authorPanelOffset = State(
-            initialValue: startsWithAuthorPanel
-                ? 0
-                : TVDesign.trailingPanelWidth
-                    + TVDesign.trailingPanelScreenInset
+        _authorPanelMotion = State(
+            initialValue: TVAuthorPanelMotionState(
+                offset: startsWithAuthorPanel
+                    ? 0
+                    : TVDesign.trailingPanelWidth
+                        + TVDesign.trailingPanelScreenInset
+            )
         )
     }
 
@@ -235,7 +254,8 @@ struct TVFeedPage: View {
                         "author:\(showAuthor)",
                         "input:\(authorPanelInputActive)",
                         "pending:\(authorPanelEntrancePending)",
-                        "offset:\(authorPanelOffset)"
+                        "prewarmed:\(authorPanelPrewarmedAuthorKey != nil)",
+                        "offset:\(authorPanelMotion.offset)"
                     ].joined(separator: ",")
                 )
                 .accessibilityIdentifier("doutv.feed.scope.state")
@@ -625,7 +645,19 @@ struct TVFeedPage: View {
                     routeIsActiveOverride: routeIsActiveOverride,
                     onRouteFocusChanged: onAuthorPanelRouteFocusChanged,
                     onPositioningFinished:
-                        authorPanelPositioningFinished
+                        authorPanelPositioningFinished,
+                    isPrewarming:
+                        !showAuthor
+                        && !authorPanelInputActive
+                        && !showComments
+                        && !showMore
+                        && !showLogin
+                        && model.detachedAuthorPlaybackPresentationID == nil
+                        && !model.isPresentationCovered
+                        && routeIsActiveOverride != false,
+                    onPrewarmPositioned: {
+                        authorPanelPrewarmedAuthorKey = cache.authorKey
+                    }
                 )
                 .id(cache.authorKey)
                 .frame(
@@ -648,7 +680,9 @@ struct TVFeedPage: View {
             alignment: .trailing
         )
         .ignoresSafeArea()
-        .offset(x: authorPanelOffset)
+        .modifier(
+            TVAuthorPanelMotionModifier(state: authorPanelMotion)
+        )
         .allowsHitTesting(
             showAuthor
                 && authorPanelInputActive
@@ -818,6 +852,7 @@ struct TVFeedPage: View {
         }
         .onChange(of: routeIsActiveOverride) { wasActive, isActive in
             guard wasActive != isActive else { return }
+            authorPanelPrewarmedAuthorKey = nil
             if isActive == true {
                 blockNavigationReopen()
                 focused = nil
@@ -909,18 +944,13 @@ struct TVFeedPage: View {
             else {
                 return
             }
-            prefetchAuthorPanelData(for: item)
-            if let cache = uiState.authorPanelCache {
-                prefetchAuthorPanelImages(
-                    cache: cache,
-                    item: item
-                )
-            }
+            prewarmAuthorPanelView(for: item)
         }
         .onChange(of: model.current?.id) { oldID, newID in
             if oldID != newID {
                 cancelScrubInteraction()
                 model.hidePlayerProgress()
+                authorPanelPrewarmedAuthorKey = nil
             }
             guard
                 !showAuthor,
@@ -948,14 +978,12 @@ struct TVFeedPage: View {
             else {
                 return
             }
-            prefetchAuthorPanelData(for: item)
-            if let cache = uiState.authorPanelCache {
-                prefetchAuthorPanelImages(cache: cache, item: item)
-            }
+            prewarmAuthorPanelView(for: item)
         }
         .onChange(of: model.detachedAuthorPlaybackPresentationID) {
             previous,
             current in
+            authorPanelPrewarmedAuthorKey = nil
             guard
                 presentationMode == .feed,
                 previous != nil,
@@ -980,10 +1008,7 @@ struct TVFeedPage: View {
             else {
                 return
             }
-            prefetchAuthorPanelData(for: item)
-            if let cache = uiState.authorPanelCache {
-                prefetchAuthorPanelImages(cache: cache, item: item)
-            }
+            prewarmAuthorPanelView(for: item)
         }
         .onChange(of: model.isPresentationCovered) { _, _ in
             uiState.authorPanelCache?.worksPrefetchTask?.cancel()
@@ -999,10 +1024,7 @@ struct TVFeedPage: View {
             else {
                 return
             }
-            prefetchAuthorPanelData(for: item)
-            if let cache = uiState.authorPanelCache {
-                prefetchAuthorPanelImages(cache: cache, item: item)
-            }
+            prewarmAuthorPanelView(for: item)
         }
         .onChange(of: model.playback.isBuffering) { _, buffering in
             guard
@@ -1013,10 +1035,7 @@ struct TVFeedPage: View {
             else {
                 return
             }
-            prefetchAuthorPanelData(for: item)
-            if let cache = uiState.authorPanelCache {
-                prefetchAuthorPanelImages(cache: cache, item: item)
-            }
+            prewarmAuthorPanelView(for: item)
         }
         .onChange(of: model.playback.hasReadyMedia) { _, ready in
             guard
@@ -1027,10 +1046,7 @@ struct TVFeedPage: View {
             else {
                 return
             }
-            prefetchAuthorPanelData(for: item)
-            if let cache = uiState.authorPanelCache {
-                prefetchAuthorPanelImages(cache: cache, item: item)
-            }
+            prewarmAuthorPanelView(for: item)
         }
         .onChange(of: model.loading) { _, loading in
             guard
@@ -1041,10 +1057,7 @@ struct TVFeedPage: View {
             else {
                 return
             }
-            prefetchAuthorPanelData(for: item)
-            if let cache = uiState.authorPanelCache {
-                prefetchAuthorPanelImages(cache: cache, item: item)
-            }
+            prewarmAuthorPanelView(for: item)
         }
         .onChange(of: model.channelMessage) { _, _ in
             requestFeedFocus()
@@ -2406,8 +2419,6 @@ struct TVFeedPage: View {
             handleProgressPanBegan()
         } else if canStartAuthorSwipe {
             authorPanInFlight = true
-            authorSwipeX = 0
-            authorSwipeY = 0
         }
     }
 
@@ -2431,9 +2442,6 @@ struct TVFeedPage: View {
         }
         guard authorPanInFlight else { return }
         authorPanInFlight = false
-        authorSwipeX = translation.x
-        authorSwipeY = translation.y
-
         guard authorPanelSwiping else { return }
         let decision = commit
             ? TVAuthorSwipePolicy.end(
@@ -2451,8 +2459,6 @@ struct TVFeedPage: View {
     }
 
     private func authorSwipeChanged(to translation: CGPoint) {
-        authorSwipeX = translation.x
-        authorSwipeY = translation.y
         let decision = TVAuthorSwipePolicy.update(
             isTracking: authorPanelSwiping,
             translationX: Double(translation.x),
@@ -2476,12 +2482,12 @@ struct TVFeedPage: View {
                 beginAuthorPanelEntranceWait()
                 authorPanelSwiping = true
             }
-            authorPanelOffset = max(
+            authorPanelMotion.offset = max(
                 0,
                 hiddenAuthorPanelOffset + min(0, translation.x)
             )
         case .cancel:
-            authorPanelOffset = hiddenAuthorPanelOffset
+            authorPanelMotion.offset = hiddenAuthorPanelOffset
         case .commit:
             break
         }
@@ -2493,10 +2499,10 @@ struct TVFeedPage: View {
         authorPanelInputActive = true
         guard !authorPanelEntrancePending else { return }
         if reduceMotion {
-            authorPanelOffset = 0
+            authorPanelMotion.offset = 0
         } else {
             withAnimation(.easeOut(duration: 0.24)) {
-                authorPanelOffset = 0
+                authorPanelMotion.offset = 0
             }
         }
     }
@@ -2509,13 +2515,13 @@ struct TVFeedPage: View {
         authorPanelEntranceFallbackTask = nil
         let generationID = authorSwipeItemID
         if reduceMotion {
-            authorPanelOffset = hiddenAuthorPanelOffset
+            authorPanelMotion.offset = hiddenAuthorPanelOffset
             showAuthor = false
             authorSwipeItemID = nil
             return
         }
         withAnimation(.easeOut(duration: 0.18)) {
-            authorPanelOffset = hiddenAuthorPanelOffset
+            authorPanelMotion.offset = hiddenAuthorPanelOffset
         }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(190))
@@ -2666,11 +2672,14 @@ struct TVFeedPage: View {
     private func openAuthorPanel(_ item: FeedItem) {
         model.hidePlayerProgress()
         prepareAuthorPanel(item)
+        let prewarmed = uiState.authorPanelCache.map {
+            $0.authorKey == authorPanelPrewarmedAuthorKey
+        } ?? false
         leftSwipeAbsorbUntil = ProcessInfo.processInfo.systemUptime + 0.45
         authorSwipeItemID = item.id
         authorPanelSwiping = false
         authorPanInFlight = false
-        authorPanelOffset = hiddenAuthorPanelOffset
+        authorPanelMotion.offset = hiddenAuthorPanelOffset
         authorPanelInputActive = true
         var transaction = Transaction()
         transaction.disablesAnimations = true
@@ -2678,6 +2687,11 @@ struct TVFeedPage: View {
             showAuthor = true
         }
         beginAuthorPanelEntranceWait()
+        if prewarmed {
+            DispatchQueue.main.async {
+                authorPanelPositioningFinished()
+            }
+        }
     }
 
     private func authorPanelPositioningFinished() {
@@ -2687,11 +2701,11 @@ struct TVFeedPage: View {
         authorPanelEntranceFallbackTask = nil
         guard !authorPanelSwiping else { return }
         if reduceMotion {
-            authorPanelOffset = 0
+            authorPanelMotion.offset = 0
         } else {
             DispatchQueue.main.async {
                 withAnimation(.easeOut(duration: 0.24)) {
-                    authorPanelOffset = 0
+                    authorPanelMotion.offset = 0
                 }
             }
         }
@@ -2701,7 +2715,7 @@ struct TVFeedPage: View {
         authorPanelEntrancePending = true
         authorPanelEntranceFallbackTask?.cancel()
         authorPanelEntranceFallbackTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(650))
+            try? await Task.sleep(for: .milliseconds(1_200))
             guard
                 !Task.isCancelled,
                 authorPanelEntrancePending,
@@ -2714,13 +2728,21 @@ struct TVFeedPage: View {
     }
 
     private func prepareAuthorPanel(_ item: FeedItem) {
-        prefetchAuthorPanelData(for: item, force: true)
-        if let cache = uiState.authorPanelCache {
-            prefetchAuthorPanelImages(
-                cache: cache,
-                item: item,
-                force: true
-            )
+        let wasPrewarmed = uiState.authorPanelCache.map {
+            $0.matches(
+                item,
+                accountScope: model.currentAccountCacheScope
+            ) && $0.authorKey == authorPanelPrewarmedAuthorKey
+        } ?? false
+        if !wasPrewarmed {
+            prefetchAuthorPanelData(for: item, force: true)
+            if let cache = uiState.authorPanelCache {
+                prefetchAuthorPanelImages(
+                    cache: cache,
+                    item: item,
+                    force: true
+                )
+            }
         }
         if uiState.authorPanelCache?.matches(
             item,
@@ -2750,8 +2772,40 @@ struct TVFeedPage: View {
             }
             cache.notifyChanged()
         }
-        authorPanelItem = item
+        if authorPanelItem?.id != item.id {
+            authorPanelItem = item
+        }
         authorPanelActivation &+= 1
+    }
+
+    private func prewarmAuthorPanelView(for item: FeedItem) {
+        guard
+            !showAuthor,
+            !showComments,
+            !showMore,
+            authorPanelPrefetchIsOwned
+        else {
+            return
+        }
+        prefetchAuthorPanelData(for: item)
+        guard
+            let cache = uiState.authorPanelCache,
+            cache.matches(
+                item,
+                accountScope: model.currentAccountCacheScope
+            )
+        else {
+            return
+        }
+        prefetchAuthorPanelImages(cache: cache, item: item)
+        if let readyKey = authorPanelPrewarmedAuthorKey,
+           readyKey != cache.authorKey {
+            authorPanelPrewarmedAuthorKey = nil
+        }
+        if authorPanelItem?.id != item.id {
+            authorPanelPrewarmedAuthorKey = nil
+            authorPanelItem = item
+        }
     }
 
     private func prefetchAuthorPanelData(
@@ -2968,11 +3022,23 @@ struct TVFeedPage: View {
             }
             requests.append((url, maxPixel))
         }
-        add(cache.profile?.avatar, maxPixel: 480)
-        add(cache.profile?.cover, maxPixel: 1_600)
-        add(item.author.avatar, maxPixel: 480)
-        for work in cache.pager.items.prefix(6) {
-            add(work.cover, maxPixel: 1_600)
+        add(
+            cache.profile?.avatar,
+            maxPixel: TVDesign.authorAvatarImageMaxPixel
+        )
+        add(
+            cache.profile?.cover,
+            maxPixel: TVDesign.authorCoverImageMaxPixel
+        )
+        add(
+            item.author.avatar,
+            maxPixel: TVDesign.authorAvatarImageMaxPixel
+        )
+        for work in cache.pager.items.prefix(8) {
+            add(
+                work.cover,
+                maxPixel: TVDesign.authorWorkCoverImageMaxPixel
+            )
         }
         guard !requests.isEmpty else {
             cache.imagePrefetchTask = nil
@@ -3052,7 +3118,7 @@ struct TVFeedPage: View {
         authorPanelEntranceFallbackTask = nil
         authorPanInFlight = false
         showAuthor = false
-        authorPanelOffset = hiddenAuthorPanelOffset
+        authorPanelMotion.offset = hiddenAuthorPanelOffset
         authorSwipeItemID = nil
         Task { @MainActor in
             await Task.yield()

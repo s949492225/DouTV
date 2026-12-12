@@ -73,6 +73,9 @@ enum TVDesign {
         authorPanelContentWidth / 2 / 0.90 + panelContentInset
     }
     static let authorProfileAvatarSize: CGFloat = 128
+    static let authorAvatarImageMaxPixel: Int = 320
+    static let authorCoverImageMaxPixel: Int = 1_200
+    static let authorWorkCoverImageMaxPixel: Int = 640
     static let sidebarWidth: CGFloat = 320
     static let sidebarRowHeight: CGFloat = 64
     static let sidebarProfileHeight: CGFloat = 80

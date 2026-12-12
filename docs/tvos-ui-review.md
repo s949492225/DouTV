@@ -721,3 +721,66 @@ builds passed with version `0.4.1` and build `63`. Section 10 was reviewed for
 the affected paging mapping, route focus restoration, input isolation,
 single-layer Menu behavior, and preserved scroll position. Visual treatment and
 panel geometry were unchanged.
+
+### v0.4.2 author-panel warmup and single-anchor positioning
+
+**Summary: Good.** The current author panel now exists as a real but
+non-interactive view instance before first presentation. Its cache, layout,
+current-work anchor, and first visible images are prepared while the panel is
+outside the screen and the video retains focus. Opening the panel reuses that
+instance and performs only the established horizontal entrance.
+
+`scroll-views.md › Best practices` supports scrolling hidden content until a
+selected destination is visible. The previous deep-work flow first scrolled to
+the tail spacer and then to the current card, while a 650 ms entrance fallback
+could reveal the panel before that work completed. v0.4.2 waits for the real
+work anchor to appear and resolves the final `anchor: .center` once. The normal
+opening no longer changes the vertical viewport after the first visible frame;
+the fallback is limited to exceptional unresolved states.
+
+`focus-and-selection.md › Best practices` requires focus to remain predictable
+and every control to remain reachable through directional input. A prewarmed
+panel is now disabled whenever `isVisible` or `isPresented` is false, in
+addition to its existing opacity, hit-testing, and accessibility isolation. The
+prewarm is also suspended while another playback page covers the source or
+while comments, More, or login own the screen. The focused playback surface
+therefore retains Up/Down paging before the author panel is opened.
+
+The author cover, avatar, and work-card images use bounded decode sizes that
+match their 10-foot display geometry instead of decoding every cover at
+1,600 px. The first eight relevant images are warmed at the same cache keys used
+by the visible cards. Current/recent badges moved into each work card, removing
+a second full-grid layout tree that previously duplicated the entire works
+collection. Horizontal follow-finger movement updates only the panel-motion
+observable rather than the whole feed page state.
+
+Warmup surfaces enter no accessibility or interaction tree and never set
+`FocusState`. When activated, the same instance follows the established focus
+matrix: current work by default, retained work/Follow/Retry on a later
+activation, loading or Retry when content is unavailable, and video focus on
+Menu dismissal. Background account-scope, pagination, and stale-result guards
+remain unchanged.
+
+Focused verification passed:
+
+- `testAuthorPanelPrewarmsBeforeSelection` verifies that the hidden panel is
+  absent from accessibility, does not consume video Up input, reports warmup
+  completion, and opens directly on the current work.
+- `testAuthorPanelUsesWorkGridAndMenuReturnsToVideo` verifies the unchanged
+  600 pt geometry, embedded current-work badge, focus boundaries, and Menu
+  return.
+- `testAuthorPanelScrollsProfileAndFocusesCurrentWork` verifies one-pass deep
+  positioning and the complete focused card inside the panel.
+- `testAuthorPanelReopensAtCurrentVideoAfterPaging` verifies that a changed
+  current work is re-warmed and focused on the next opening.
+- `testSecondaryAuthorPanelCloseReopenPreservesFocusedWorkPosition` verifies
+  retained secondary-panel focus and viewport after close/reopen.
+
+The five UI cases passed together in 121.869 seconds.
+`AuthorPanelScrollPolicyTests` passed 3/3. Generic tvOS Debug and Release builds
+passed with version `0.4.2` and build `64`. Section 10 was reviewed for
+current-work focus, hidden-panel input isolation, single-layer Menu return,
+scroll restoration, panel material, embedded status badges, focus clearance,
+and Reduce Motion entrance behavior. Physical Siri Remote follow-finger feel
+remains the documented manual acceptance item because XCUITest exposes no
+touch-surface coordinate drag.

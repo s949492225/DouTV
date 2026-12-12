@@ -722,3 +722,65 @@ generic tvOS Debug/Release builds with version `0.4.1` and build `63`. The
 changed surfaces add no new visual hierarchy, material, typography, or
 accessibility target. Physical remote touch-surface feel remains a manual
 acceptance item.
+
+### v0.4.2 author-panel view warmup and direct positioning
+
+**Summary: Good.** The author panel's visual system is unchanged. The
+optimization moves avoidable construction, decoding, and current-work scrolling
+out of the first visible presentation while preserving the 600 pt floating
+glass panel, embedded work status, and focus hierarchy.
+
+`loading.md › Best practices` advises completing loading before people become
+aware of it. The current author panel now mounts as a real non-interactive
+instance outside the screen after the video becomes stable. It prepares its
+layout, cache, bounded artwork, and final current-work viewport before the user
+opens it. This is view/layout warmup rather than a bitmap replacement, so the
+panel retains live `ultraThinMaterial`, focus, accessibility, and video-derived
+background behavior.
+
+`scroll-views.md › Best practices` recommends automatic scrolling that brings a
+selected item into view without unnecessary extra travel. Deep current work now
+uses one final centered anchor instead of a visible tail-to-center sequence.
+The entrance waits for that target to exist; its 1.2 s fallback is reserved for
+unresolved states rather than normal prefetched content.
+
+`focus-and-selection.md › Best practices` requires predictable focus and enough
+spacing for every directional target. A hidden warmup panel is disabled in
+addition to being outside the screen and accessibility tree. It therefore
+cannot absorb video Up/Down or become the first responder before presentation.
+After activation, the same panel instance assigns focus to the current,
+retained, loading, or Retry target defined by the existing focus matrix. Menu
+dismissal still restores video focus in one layer.
+
+`motion.md › Best practices` favors brief, purposeful motion and an alternative
+to motion. The implementation keeps the existing 0.24 s horizontal-only
+entrance and Reduce Motion final-position behavior. Horizontal pan translation
+is isolated to a panel-motion observable, so follow-finger movement no longer
+invalidates the entire playback page on each update.
+
+`liquid-glass.md › Review checklist` and `materials.md › Liquid Glass` continue
+to limit material to the floating functional panel. The warmup uses the same
+single system `ultraThinMaterial`/smoke treatment and does not stack glass or
+replace it with an opaque snapshot. Work badges remain inside the content-card
+surface and the duplicate status grid was removed.
+
+`accessibility.md › Vision` and `color.md › Best practices` remain satisfied:
+hidden warmup surfaces are removed from accessibility, focus status still uses
+scale, stroke, glow, and brightness rather than color alone, and visible type
+and target geometry are unchanged. The smaller image decode dimensions are
+selected from actual card point sizes and do not change rendered text or
+control targets.
+
+The final focused review found no critical or high visual issue:
+
+- Five author-panel UI cases passed together in 121.869 seconds, including
+  hidden-prewarm direction isolation, first-open current-work focus, deep
+  positioning, changed-current re-warmup, and secondary retained-position
+  restoration.
+- `AuthorPanelScrollPolicyTests` passed 3/3.
+- Generic tvOS Debug and Release builds passed with version `0.4.2` and build
+  `64`.
+- Section 10 was reviewed for panel geometry, current-work positioning, focus
+  isolation, Menu layering, Reduce Motion, Reduce Transparency structure, and
+  preserved scroll state. Physical Siri Remote follow-finger smoothness remains
+  the manual acceptance item.

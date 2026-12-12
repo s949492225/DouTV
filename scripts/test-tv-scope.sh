@@ -129,6 +129,7 @@ case "$scope" in
         ;;
     tv-author-ui)
         run_tv_tests \
+            "DouTVUITests/DouTVUITests/testAuthorPanelPrewarmsBeforeSelection" \
             "DouTVUITests/DouTVUITests/testAuthorPanelUsesWorkGridAndMenuReturnsToVideo" \
             "DouTVUITests/DouTVUITests/testAuthorPanelReopensAtCurrentVideoAfterPaging" \
             "DouTVUITests/DouTVUITests/testSecondaryAuthorPanelCloseReopenPreservesFocusedWorkPosition" \

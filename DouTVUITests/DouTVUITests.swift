@@ -3708,6 +3708,55 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
+    func testAuthorPanelPrewarmsBeforeSelection() {
+        enterVideo()
+        let scopeState = app.descendants(matching: .any)[
+            "doutv.feed.scope.state"
+        ]
+        XCTAssertTrue(scopeState.waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            waitUntilValueContains(
+                scopeState,
+                "prewarmed:true",
+                timeout: 4
+            ),
+            "The current author panel must finish layout prewarming " +
+            "before its first presentation"
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)["doutv.author.panel"].exists,
+            "A hidden prewarm surface must stay outside the accessibility tree"
+        )
+
+        let playback = app.buttons["doutv.playback"]
+        let title = app.staticTexts["doutv.title"]
+        let firstTitle = title.label
+        press(.up)
+        pause(0.8)
+        XCTAssertNotEqual(
+            title.label,
+            firstTitle,
+            "A hidden prewarm panel must not consume video direction input"
+        )
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+        pause(0.8)
+
+        focusAuthorFromPlaybackControls()
+        press(.select)
+
+        let panel = app.descendants(matching: .any)["doutv.author.panel"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 4))
+        let currentWork = panel.buttons.matching(
+            NSPredicate(format: "value == %@", "正在播放")
+        ).firstMatch
+        XCTAssertTrue(currentWork.waitForExistence(timeout: 4))
+        XCTAssertTrue(
+            waitUntilFocused(currentWork, timeout: 4),
+            "The prewarmed panel must open directly on the current work"
+        )
+    }
+
+    @MainActor
     func testAuthorPanelReopensAtCurrentVideoAfterPaging() {
         enterVideo()
         let title = app.staticTexts["doutv.title"]
@@ -3730,7 +3779,7 @@ final class DouTVUITests: XCTestCase {
 
         press(.menu)
         XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
-        press(.down)
+        press(.up)
         pause(0.8)
         let secondTitle = title.label
         XCTAssertNotEqual(secondTitle, firstTitle)
