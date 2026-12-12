@@ -669,14 +669,14 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(playback.waitForExistence(timeout: 8))
         XCTAssertTrue(waitUntilFocused(playback, timeout: 5))
 
-        press(.down)
+        press(.up)
         pause()
         XCTAssertTrue(
             waitUntilValueContains(playback, "海岸线", timeout: 4)
         )
         XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
 
-        press(.up)
+        press(.down)
         pause()
         XCTAssertTrue(
             waitUntilValueContains(playback, "城市的夜色", timeout: 4)
@@ -2231,7 +2231,7 @@ final class DouTVUITests: XCTestCase {
         )
         XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
 
-        press(.down)
+        press(.up)
         pause()
         XCTAssertTrue(
             waitUntilValueContains(playback, "海岸线", timeout: 3)
@@ -2242,7 +2242,7 @@ final class DouTVUITests: XCTestCase {
         )
         XCTAssertTrue(app.buttons["doutv.action.author"].exists)
 
-        press(.up)
+        press(.down)
         pause()
         XCTAssertTrue(
             waitUntilValueContains(playback, "城市的夜色", timeout: 3)
@@ -2260,7 +2260,7 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["doutv.title"].waitForExistence(timeout: 8))
         let playback = app.buttons["doutv.playback"]
 
-        press(.down)
+        press(.up)
         pause()
         XCTAssertTrue(
             waitUntilValueContains(playback, "海岸线", timeout: 3)
@@ -2271,7 +2271,7 @@ final class DouTVUITests: XCTestCase {
         )
         XCTAssertTrue(app.buttons["doutv.action.author"].exists)
 
-        press(.up)
+        press(.down)
         pause()
         XCTAssertTrue(
             waitUntilValueContains(playback, "城市的夜色", timeout: 3)
@@ -6115,17 +6115,34 @@ final class DouTVUITests: XCTestCase {
             "doutv.follow.state"
         ]
         XCTAssertTrue(followState.waitForExistence(timeout: 3))
+        let followRows = app.buttons.matching(
+            identifier: "doutv.follow.user"
+        )
+        XCTAssertTrue(followRows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(followRows.count, 3)
+        let followUser = followRows.element(boundBy: 2)
+        for _ in 0..<8 where !followUser.hasFocus {
+            press(.down)
+            pause()
+        }
+        XCTAssertTrue(
+            waitUntilFocused(followUser, timeout: 3),
+            "The third relation row must receive focus before playback"
+        )
+        XCTAssertFalse(
+            followRows.element(boundBy: 0).hasFocus,
+            "The third row must not collapse back to the first row"
+        )
+        let focusedReturnFrame = followUser.frame
         let stateBeforePlayback = followState.value as? String
+        XCTAssertTrue(
+            stateBeforePlayback?.contains("focus:user.") == true
+        )
         let followPageInstance = routeField(
             stateBeforePlayback,
             "instance"
         )
         XCTAssertNotEqual(followPageInstance, nil)
-        let followUser = app.buttons
-            .matching(identifier: "doutv.follow.user")
-            .firstMatch
-        XCTAssertTrue(followUser.waitForExistence(timeout: 5))
-        XCTAssertTrue(waitUntilFocused(followUser, timeout: 3))
         press(.select)
 
         let authorPlayer = app.descendants(matching: .any)[
@@ -6227,6 +6244,17 @@ final class DouTVUITests: XCTestCase {
             followPageInstance
         )
         XCTAssertTrue(waitUntilFocused(followUser, timeout: 3))
+        XCTAssertEqual(
+            followUser.frame.minX,
+            focusedReturnFrame.minX,
+            accuracy: 2
+        )
+        XCTAssertEqual(
+            followUser.frame.minY,
+            focusedReturnFrame.minY,
+            accuracy: 2,
+            "Returning from playback must preserve the third row and scroll position"
+        )
 
         press(.menu)
         pause(0.5)

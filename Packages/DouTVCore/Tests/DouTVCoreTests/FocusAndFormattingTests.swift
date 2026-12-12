@@ -144,8 +144,8 @@ final class FocusAndFormattingTests: XCTestCase {
     }
 
     func testVideoDirectionsPageVerticallyAndMoveFocusHorizontally() {
-        XCTAssertEqual(ShortsRemoteRouter.command(for: .up), .previousShort)
-        XCTAssertEqual(ShortsRemoteRouter.command(for: .down), .nextShort)
+        XCTAssertEqual(ShortsRemoteRouter.command(for: .up), .nextShort)
+        XCTAssertEqual(ShortsRemoteRouter.command(for: .down), .previousShort)
         XCTAssertEqual(ShortsRemoteRouter.command(for: .left), .openAuthor)
         XCTAssertEqual(ShortsRemoteRouter.command(for: .right), .focusTrailing)
     }

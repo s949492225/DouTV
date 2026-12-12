@@ -4,8 +4,8 @@ import XCTest
 final class PlayerStateTests: XCTestCase {
     func testRemoteMapUsesVerticalPagingAndHorizontalFocusNavigation() {
         let map = RemoteCommandMap()
-        XCTAssertEqual(map.command(for: .up), .previous)
-        XCTAssertEqual(map.command(for: .down), .next)
+        XCTAssertEqual(map.command(for: .up), .next)
+        XCTAssertEqual(map.command(for: .down), .previous)
         XCTAssertNil(map.command(for: .left))
         XCTAssertEqual(map.command(for: .right), .focusTrailing)
         XCTAssertEqual(map.command(for: .select), .revealControls)

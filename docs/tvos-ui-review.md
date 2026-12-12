@@ -8,8 +8,8 @@ The target is a TV short-video surface rather than an iPhone page translated to 
 
 | Input | Main video focus | Channel/action focus |
 | --- | --- | --- |
-| Up | Previous short | Move within the focused group |
-| Down | Next short | Move within the focused group |
+| Up | Next short | Move within the focused group |
+| Down | Previous short | Move within the focused group |
 | Left | Open current author panel; a horizontal-dominant left swipe previews and commits the same panel | Return to video |
 | Right | Focus the last-used action-rail button, default Author | Stay pinned at the right boundary |
 | Select | Reveal only the progress track and focus it | Activate focused control |
@@ -687,3 +687,37 @@ explicit live/private-WebKit/account skips; DouTVUITests passed 81 tests with 6
 opt-in real-network/system-reference skips in 1,786.092 seconds. Section 10 was
 reviewed for route ownership, focus restoration, plain-page treatment,
 panel/dialog separation, Menu layering, and accessibility identifiers.
+
+### v0.4.1 vertical paging direction and relation-row restoration
+
+**Summary: Good.** The short-video feed now follows the intended upward vertical
+progression: Up advances to the next short and Down returns to the previous
+short. The remote mapping, Core command map, runtime handler, UI test, and
+canonical specification now agree.
+
+Returning from relation-originated author playback no longer lets the system's
+temporary first-row focus overwrite the list page's saved row. Opening a user
+locks that user's row as the return target before pushing the route. The list
+page protects that target while covered, re-enters its focus scope after the
+route is active again, prefers the saved row as the default focus, and verifies
+the row remains focused before releasing protection. The existing
+`FeedRelationsPager`, list instance, and ScrollView identity remain mounted.
+
+`focus-and-selection.md > Best practices` states that focus should not change
+without people's interaction, especially when a previous target is restored.
+The focused test now selects the third row, opens author playback, closes the
+author panel, returns from the playback route, and verifies the same third row,
+route focus value, and frame position.
+
+`playing-video.md > Best practices` asks custom playback to support the
+interactions people expect. The user-requested vertical-feed convention is now
+recorded as an explicit product decision in `tvos-design-spec.md`, replacing the
+earlier Up/Down interpretation without changing one-step paging, persistent
+video focus, progress behavior, or horizontal action semantics.
+
+Verification passed: 36 Core remote/player tests and 5 directly affected UI
+tests. The UI set executed in 106.622 seconds. Generic tvOS Debug and Release
+builds passed with version `0.4.1` and build `63`. Section 10 was reviewed for
+the affected paging mapping, route focus restoration, input isolation,
+single-layer Menu behavior, and preserved scroll position. Visual treatment and
+panel geometry were unchanged.
