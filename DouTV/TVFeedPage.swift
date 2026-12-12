@@ -3336,9 +3336,9 @@ struct TVFeedPage: View {
         guard !model.progressVisible else { return }
         switch direction {
         case .up:
-            advanceShort(.previous)
-        case .down:
             advanceShort(.next)
+        case .down:
+            advanceShort(.previous)
         case .left, .right:
             if direction == .left,
                authorPanInFlight

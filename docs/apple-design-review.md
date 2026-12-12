@@ -32,7 +32,7 @@ Several utility labels were 13-22 pt, including action counts, comment metadata,
 
 ### High: focus geometry could escape to the system sidebar
 
-On a full-screen video surface, an upward move could select the TabView sidebar before the previous-video command. `focus-and-selection.md > Best practices` says tvOS reliance on directional focus makes every on-screen target important and recommends predictable system focus.
+On a full-screen video surface, an upward move could select the TabView sidebar before the next-video command. `focus-and-selection.md > Best practices` says tvOS reliance on directional focus makes every on-screen target important and recommends predictable system focus.
 
 **Applied:** top-level navigation no longer uses the native TabView sidebar, so the video-position focus guard is unnecessary and has been removed. Directional handling remains owned by the video focus surface; live playback uses its own full-screen surface, so Up opens the content footer without exposing navigation.
 
@@ -689,3 +689,36 @@ tests in 1,786.092 seconds with 6 explicit real-network/system-reference skips.
 Section 10 was reviewed for the changed route hierarchy, focus ownership, plain
 list treatment, trailing-panel behavior, functional-glass scope, and
 accessibility-tree isolation.
+
+### v0.4.1 vertical-feed direction and saved relation focus
+
+**Summary: Good.** The interaction correction strengthens familiarity without
+changing the established visual system. Up now advances to the next short and
+Down returns to the previous short, matching the user-requested upward vertical
+feed progression.
+
+`playing-video.md > Best practices` says to support the interactions people
+expect regardless of input device. The remote map, Core playback command map,
+video focus handler, canonical specification, and UI tests now share that one
+direction. Up/Down remain single-step, video focus remains persistent, and
+progress, action-rail, Play/Pause, and Menu semantics are unchanged.
+
+`focus-and-selection.md > Best practices` warns against changing focus without
+people's interaction. Returning from author playback previously allowed the
+system's temporary first-row focus to replace the row saved by the relation
+page. The page now locks the selected row before pushing playback, ignores
+unexpected restoration focus, re-enters its focus scope once the route is
+active, prefers the saved row as default focus, and only releases protection
+after the target remains stable.
+
+The focused journey selects the third following or follower row, opens the
+author playback route, dismisses its author panel, returns one layer, and
+verifies the same row, logical route focus, instance, and frame position. This
+preserves context for people and keeps the page-owned focus and scroll state
+authoritative.
+
+Focused verification passed: 36 Core tests, 5 UI cases in 106.622 seconds, and
+generic tvOS Debug/Release builds with version `0.4.1` and build `63`. The
+changed surfaces add no new visual hierarchy, material, typography, or
+accessibility target. Physical remote touch-surface feel remains a manual
+acceptance item.

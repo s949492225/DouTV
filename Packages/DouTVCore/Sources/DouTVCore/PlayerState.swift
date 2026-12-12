@@ -81,9 +81,9 @@ public struct RemoteCommandMap: Sendable {
         case .playPause:
             return .refreshFeed
         case .up:
-            return .previous
-        case .down:
             return .next
+        case .down:
+            return .previous
         case .left:
             return nil
         case .right:

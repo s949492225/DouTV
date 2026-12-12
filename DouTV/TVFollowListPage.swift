@@ -16,18 +16,21 @@ struct TVFollowListPage: View {
 
     @FocusState private var focused: FollowPageFocus?
     @Namespace private var pageFocusScope
+    @Environment(\.resetFocus) private var resetFocus
     @State private var activeAccountScope: String
     @State private var pager = FeedRelationsPager()
     @State private var loading = false
     @State private var hasCompletedInitialLoad = false
     @State private var errorMessage: String?
     @State private var lastFocused: FollowPageFocus?
+    @State private var coverFocusRestorationTarget: FollowPageFocus?
     @State private var pendingRemove: FeedRelationUser?
     @State private var removeBusy = false
     @State private var removeError: String?
     @State private var resetLoadCount = 0
     @State private var focusGeneration = 0
     @State private var focusTask: Task<Void, Never>?
+    @State private var focusRestorationSettleTask: Task<Void, Never>?
     @State private var loadGeneration = 0
     @State private var accountInvalidated = false
     private enum FollowPageFocus: Hashable {
@@ -130,6 +133,10 @@ struct TVFollowListPage: View {
             scheduleCurrentFocus()
         }
         .onChange(of: focused) { _, target in
+            if let coverFocusRestorationTarget {
+                guard target == coverFocusRestorationTarget else { return }
+                guard !isCovered else { return }
+            }
             if let target {
                 lastFocused = target
                 updateRouteFocus(target)
@@ -139,15 +146,21 @@ struct TVFollowListPage: View {
         }
         .onChange(of: isCovered) { wasCovered, covered in
             focusTask?.cancel()
-            focused = nil
-            guard wasCovered, !covered else {
+            if covered {
+                focusRestorationSettleTask?.cancel()
+                focusRestorationSettleTask = nil
+                coverFocusRestorationTarget =
+                    restorationFocusTarget()
+                focused = nil
                 return
             }
+            guard wasCovered else { return }
             if accountInvalidated {
+                coverFocusRestorationTarget = nil
                 onAccountScopeChanged?()
                 return
             }
-            scheduleCurrentFocus(delay: .milliseconds(260))
+            restoreFocusAfterCover()
         }
         .onChange(of: model.currentAccountCacheScope) { _, scope in
             handleAccountScopeChange(scope)
@@ -161,6 +174,8 @@ struct TVFollowListPage: View {
         .onDisappear {
             focusTask?.cancel()
             focusTask = nil
+            focusRestorationSettleTask?.cancel()
+            focusRestorationSettleTask = nil
         }
         #if DEBUG
         .overlay(alignment: .bottomLeading) {
@@ -172,6 +187,8 @@ struct TVFollowListPage: View {
                     "loads:\(resetLoadCount),items:\(pager.items.count)," +
                     "cursor:\(pager.cursor.offset),hasMore:\(pager.hasMore)," +
                     "focus:\(focused.map(followPageFocusIdentifier) ?? "none")," +
+                    "last:\(lastFocused.map(followPageFocusIdentifier) ?? "none")," +
+                    "restore:\(coverFocusRestorationTarget.map(followPageFocusIdentifier) ?? "none")," +
                     "instance:\(routeInstanceID.uuidString)"
                 )
                 .accessibilityIdentifier("doutv.follow.state")
@@ -312,6 +329,11 @@ struct TVFollowListPage: View {
                                     alignment: .leading
                                 )
                                 .focused($focused, equals: .user(user.id))
+                                .prefersDefaultFocus(
+                                    coverFocusRestorationTarget
+                                        == .user(user.id),
+                                    in: pageFocusScope
+                                )
                                 .accessibilityLabel(
                                     "\(user.name)\(user.signature.isEmpty ? "" : "，\(user.signature)")"
                                 )
@@ -539,6 +561,9 @@ struct TVFollowListPage: View {
         errorMessage = "账号已切换，请返回“我的”后重试"
         focused = nil
         lastFocused = nil
+        coverFocusRestorationTarget = nil
+        focusRestorationSettleTask?.cancel()
+        focusRestorationSettleTask = nil
         pendingRemove = nil
         removeBusy = false
         removeError = nil
@@ -590,6 +615,73 @@ struct TVFollowListPage: View {
         delay: Duration = .zero
     ) {
         scheduleFocus(availableFocusTarget(), delay: delay)
+    }
+
+    private func restorationFocusTarget() -> FollowPageFocus {
+        if let coverFocusRestorationTarget,
+           isAvailable(coverFocusRestorationTarget) {
+            return coverFocusRestorationTarget
+        }
+        if let lastFocused, isAvailable(lastFocused) {
+            return lastFocused
+        }
+        return availableFocusTarget()
+    }
+
+    private func restoreFocusAfterCover() {
+        let target = coverFocusRestorationTarget.flatMap {
+            isAvailable($0) ? $0 : nil
+        } ?? availableFocusTarget()
+        coverFocusRestorationTarget = target
+        scheduleFocus(target, delay: .milliseconds(260))
+        settleFocusRestoration(on: target)
+    }
+
+    private func settleFocusRestoration(
+        on target: FollowPageFocus
+    ) {
+        focusRestorationSettleTask?.cancel()
+        focusRestorationSettleTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(320))
+            for _ in 0..<6 {
+                guard
+                    !Task.isCancelled,
+                    !isCovered,
+                    isRouteActive(routeInstanceID),
+                    isAvailable(target)
+                else {
+                    return
+                }
+                resetFocus(in: pageFocusScope)
+                await Task.yield()
+                guard
+                    !Task.isCancelled,
+                    !isCovered,
+                    isRouteActive(routeInstanceID),
+                    isAvailable(target)
+                else {
+                    return
+                }
+                focused = target
+                updateRouteFocus(target)
+                try? await Task.sleep(for: .milliseconds(120))
+                if focused == target {
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard
+                        !Task.isCancelled,
+                        !isCovered,
+                        isRouteActive(routeInstanceID),
+                        focused == target,
+                        coverFocusRestorationTarget == target
+                    else {
+                        return
+                    }
+                    coverFocusRestorationTarget = nil
+                    focusRestorationSettleTask = nil
+                    return
+                }
+            }
+        }
     }
 
     private func availableFocusTarget() -> FollowPageFocus {
@@ -672,6 +764,7 @@ struct TVFollowListPage: View {
             return false
         }
         focused = target
+        resetFocus(in: pageFocusScope)
         _ = updateRouteFocus(
             token,
             followPageFocusIdentifier(target)
@@ -704,18 +797,15 @@ struct TVFollowListPage: View {
     }
 
     private func openUser(_ user: FeedRelationUser) {
-        let focusedUserID: String?
-        if case let .user(id)? = focused ?? lastFocused {
-            focusedUserID = id
-        } else {
-            focusedUserID = nil
-        }
+        let selectedFocus = FollowPageFocus.user(user.id)
+        lastFocused = selectedFocus
+        coverFocusRestorationTarget = selectedFocus
         onOpenUser(
             user,
             FeedRelationListReturnState(
                 kind: kind,
                 pager: pager,
-                focusedUserID: focusedUserID
+                focusedUserID: user.id
             )
         )
     }

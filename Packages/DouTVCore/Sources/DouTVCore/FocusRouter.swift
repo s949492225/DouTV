@@ -143,8 +143,8 @@ public enum ShortsFeedCommand: Equatable, Sendable {
 public enum ShortsRemoteRouter {
     public static func command(for direction: TVMoveDirection) -> ShortsFeedCommand? {
         switch direction {
-        case .up: return .previousShort
-        case .down: return .nextShort
+        case .up: return .nextShort
+        case .down: return .previousShort
         case .left: return .openAuthor
         case .right: return .focusTrailing
         }
