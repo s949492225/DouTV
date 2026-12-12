@@ -6,6 +6,7 @@ public enum PlayerCommand: Equatable, Sendable {
     case seekBackward(seconds: Double)
     case seekForward(seconds: Double)
     case revealControls
+    case revealControlsPausingPlayback
     case hideControls
     case focusTrailing
     case next
@@ -43,6 +44,9 @@ public struct PlayerState: Equatable, Sendable {
             break
         case .revealControls:
             progressVisible = true
+        case .revealControlsPausingPlayback:
+            isPlaying = false
+            progressVisible = true
         case .hideControls:
             progressVisible = false
         case .next, .previous:
@@ -77,7 +81,7 @@ public struct RemoteCommandMap: Sendable {
     public func command(for input: TVInput) -> PlayerCommand? {
         switch input {
         case .select:
-            return .revealControls
+            return .revealControlsPausingPlayback
         case .playPause:
             return .refreshFeed
         case .up:

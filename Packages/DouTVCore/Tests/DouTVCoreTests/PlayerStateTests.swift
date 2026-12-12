@@ -8,7 +8,10 @@ final class PlayerStateTests: XCTestCase {
         XCTAssertEqual(map.command(for: .down), .previous)
         XCTAssertNil(map.command(for: .left))
         XCTAssertEqual(map.command(for: .right), .focusTrailing)
-        XCTAssertEqual(map.command(for: .select), .revealControls)
+        XCTAssertEqual(
+            map.command(for: .select),
+            .revealControlsPausingPlayback
+        )
         XCTAssertEqual(map.command(for: .playPause), .refreshFeed)
     }
 
@@ -25,6 +28,16 @@ final class PlayerStateTests: XCTestCase {
 
         state.apply(.hideControls)
         XCTAssertFalse(state.progressVisible)
+    }
+
+    func testSelectRevealsProgressAndPausesPlayback() {
+        var state = PlayerState()
+        state.playingDidChange(true)
+
+        state.apply(.revealControlsPausingPlayback)
+
+        XCTAssertFalse(state.isPlaying)
+        XCTAssertTrue(state.progressVisible)
     }
 
     func testRefreshFeedPreservesProgressVisibility() {

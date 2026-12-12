@@ -21,6 +21,7 @@ private enum WriteProbeError: LocalizedError {
 final class FeedViewModelTests: XCTestCase {
     override func setUpWithError() throws {
         let webKitCases = [
+            "AuthenticatedClientSearchReturnsResults",
             "WebKitFallbackCoversReadEndpoints",
             "WebKitRelationLists",
             "WebKitCommentsAndDanmaku",
@@ -535,6 +536,56 @@ final class FeedViewModelTests: XCTestCase {
                 message: nil,
                 verify: false
             )
+        )
+    }
+
+    @MainActor
+    func testSignedOutSearchStopsLoadingAndShowsLoginError() async {
+        let client = DouyinClient(
+            sessionCookies: DouyinCookieStore.volatile(),
+            cookieStorage: nil,
+            usesIsolatedSession: true
+        )
+        client.refreshAuthState()
+        let model = FeedViewModel(
+            usesFixture: false,
+            sharedClient: client,
+            lifecycle: .detachedAuthorPlayback
+        )
+
+        await model.searchGeneral("城市")
+
+        XCTAssertFalse(model.searchLoading)
+        XCTAssertEqual(model.searchError, "请先登录抖音再搜索")
+        XCTAssertTrue(model.searchResults.isEmpty)
+    }
+
+    @MainActor
+    func testAuthenticatedClientSearchReturnsResultsWhenEnabled() async throws {
+        guard ProcessInfo.processInfo.environment[
+            "DOUTV_WEBKIT_TEST"
+        ] == "1" else {
+            throw XCTSkip(
+                "Set DOUTV_WEBKIT_TEST=1 to run the tvOS search integration"
+            )
+        }
+        let client = DouyinClient()
+
+        let startedAt = Date()
+        let page = try await client.search("城市")
+        let elapsed = Date().timeIntervalSince(startedAt)
+
+        XCTAssertEqual(page.status, 200)
+        XCTAssertFalse(
+            page.items.isEmpty && (page.users?.isEmpty ?? true),
+            "Search should return at least one video or user"
+        )
+        XCTAssertLessThan(elapsed, 24)
+        print(
+            "DOUTV_SEARCH_PIPELINE items=\(page.items.count) " +
+            "users=\(page.users?.count ?? 0) " +
+            "loggedIn=\(client.sessionCookies.isLoggedIn) " +
+            "elapsed=\(String(format: "%.2f", elapsed))"
         )
     }
 
@@ -2114,6 +2165,19 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testVideoProgressSelectionPausesPlayback() async {
+        let model = FeedViewModel(usesFixture: true)
+        await model.start()
+        XCTAssertTrue(model.playback.isPlaying)
+
+        model.showPlayerProgress(pausingPlayback: true)
+
+        XCTAssertFalse(model.playback.isPlaying)
+        XCTAssertTrue(model.progressVisible)
+        XCTAssertFalse(model.playerState.isPlaying)
+    }
+
+    @MainActor
     func testDanmakuLoadsAutomaticallyAndCanBeDisabled() async {
         let defaults = UserDefaults.standard
         let previous = defaults.object(forKey: "doutv.danmaku_enabled")
@@ -2357,6 +2421,7 @@ final class FeedViewModelTests: XCTestCase {
 
         model.endCover()
         XCTAssertFalse(model.progressVisible)
+        XCTAssertFalse(model.isPlaying)
     }
 
     @MainActor
@@ -2759,7 +2824,7 @@ final class FeedViewModelTests: XCTestCase {
     }
 
     @MainActor
-    func testReturningToFeedResumesTheSameWorkAtItsStoredTime() async {
+    func testReturningToFeedRestoresTheSameWorkPausedAtItsStoredTime() async {
         let model = FeedViewModel(usesFixture: true)
         await model.start()
         let itemID = try! XCTUnwrap(model.current?.id)
@@ -2782,7 +2847,8 @@ final class FeedViewModelTests: XCTestCase {
             storedTime,
             accuracy: 0.1
         )
-        XCTAssertTrue(model.playback.isPlaying)
+        XCTAssertFalse(model.playback.isPlaying)
+        XCTAssertFalse(model.playerState.isPlaying)
         XCTAssertTrue(model.progressVisible)
     }
 
@@ -3324,6 +3390,7 @@ final class FeedViewModelTests: XCTestCase {
 
         XCTAssertTrue(context.isAuthorScoped)
         XCTAssertTrue(model.authorPlaybackUIState.showAuthor)
+        XCTAssertFalse(model.isPlaying)
         XCTAssertEqual(
             model.authorPlaybackUIState.authorPanelItem?.id,
             current.id
@@ -3354,6 +3421,7 @@ final class FeedViewModelTests: XCTestCase {
         XCTAssertNil(model.authorPlaybackContext)
         XCTAssertEqual(model.current?.id, original.id)
         XCTAssertFalse(model.progressVisible)
+        XCTAssertFalse(model.isPlaying)
     }
 
     @MainActor

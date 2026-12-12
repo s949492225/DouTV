@@ -1660,20 +1660,25 @@ final class JavaScriptBridgeTests: XCTestCase {
         var excluded = Set<String>()
         var collected: [FeedItem] = []
 
+        var pageSizes: [Int] = []
         for _ in 0..<3 {
             let page = try await client.fetchFeed()
+            XCTAssertFalse(
+                page.items.isEmpty,
+                "A non-empty refresh-index page should remain readable"
+            )
+            pageSizes.append(page.items.count)
             let fresh = RecommendationFeedPolicy.eligible(
                 page.items,
                 excluding: excluded
             )
             collected.append(contentsOf: fresh)
             excluded.formUnion(page.items.map(\.id))
-            if !page.hasMore {
-                break
-            }
         }
 
+        XCTAssertEqual(pageSizes.count, 3)
         XCTAssertFalse(collected.isEmpty)
+        print("RECOMMENDATION_PAGE_SIZES \(pageSizes)")
         XCTAssertEqual(
             Set(collected.map(\.id)).count,
             collected.count,

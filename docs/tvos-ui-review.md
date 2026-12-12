@@ -12,11 +12,11 @@ The target is a TV short-video surface rather than an iPhone page translated to 
 | Down | Previous short | Move within the focused group |
 | Left | Open current author panel; a horizontal-dominant left swipe previews and commits the same panel | Return to video |
 | Right | Focus the last-used action-rail button, default Author | Stay pinned at the right boundary |
-| Select | Reveal only the progress track and focus it | Activate focused control |
+| Select | Pause the current short, reveal the progress track, and focus it | Activate focused control |
 | Play/Pause | Tap toggles playback with visible state; double press refreshes the current feed | Tap toggles playback with visible state; double press refreshes the current feed |
 | Menu | Return progress/navigation/action focus to video; a later Menu opens navigation | Return to video; a later Menu opens navigation or exits author playback |
 
-The video remains a full-screen stable focus target for paging. Left opens the current author panel on both the home feed and author playback; Right enters the persistent action rail's last-used target. Horizontal seeking exists only after Select reveals and focuses the progress track. The former feed-position ornament is removed because the native TabView navigation surface no longer exists.
+The video remains a full-screen stable focus target for paging. Left opens the current author panel on both the home feed and author playback; Right enters the persistent action rail's last-used target. Select pauses the current short before revealing and focusing the progress track. The former feed-position ornament is removed because the native TabView navigation surface no longer exists.
 
 While the progress track owns focus, Up and Down are an explicit focus-trap exception: both presses are consumed and focus stays on the track. The action rail is entered from video-focus Right, never from the timeline. Left and Right update the target immediately with a duration-aware step; holding creates a continuous accelerated scrub without changing playback rate. One seek may be in flight, newer targets supersede pending targets, and generation checks discard callbacks after paging or source replacement.
 
@@ -44,13 +44,13 @@ On shorts screens, a single Play/Pause press toggles playback and shows an acces
 15. Centered profile pages render directly over the profile content without an extra full-screen black scrim. Their glass samples the real underlying surface, while the covered profile remains disabled for directional input. Empty relation lists explicitly move focus to the retry control instead of leaving the panel without a focused element.
 16. Following and followers are independent application-root page routes. The shared list implementation does not create a `RelationsRoute` or `profileRoot` concept: `route.following.page` and `route.followers.page` are ordinary root-stack entries over the still-mounted My section. Opening a listed user pushes the author-playback page route with its author panel already visible; the source list page remains mounted but leaves input and accessibility ownership. The first Menu closes only the author panel, the second Menu restores the same list page, pager, scroll position, and user-row focus, and the third returns to the originating Following or Followers metric.
 17. Presentation ownership is executable in `DouTVCore`: global modal, side panels by depth, page overlays, playback controls, and playback are ranked explicitly. Only the highest layer owns focus and directional input; Menu dismisses one layer. All trailing panels share a 600 pt width, 40 pt screen clearance, 34 pt continuous glass corners, a fixed 24 pt content inset, and 12 pt focus clearance, and they float over an unchanged full-size playback surface. Adjacent focus targets use 16 pt spacing so the restrained 1.05–1.06 scale cannot cover neighboring surfaces. The author page is works-only and has no mode-row focus target.
-18. Short-video playback uses a bounded three-item preload window without recreating every feed row's player. The pool remains at three entries regardless of low-power, network, or thermal state; the immediate successor uses the system low-latency forward-buffer target and runs `preroll`, while farther entries retain a 15-second buffer. Recently useful adjacent entries are preserved to avoid A–B–A churn. Backgrounding, leaving the short-video feed, and memory warnings release the pool, then normal content presentation rebuilds it. Recommendation and Following retain the current work, actual time, and play intent per channel; a Menu round trip through another root section resumes the same frame rather than loading from zero. Paging, Play/Pause, likes, collects, pagination, login return, and normal interactions preserve hidden progress; the persistent chrome remains rendered.
+18. Short-video playback uses a bounded three-item preload window without recreating every feed row's player. The pool remains at three entries regardless of low-power, network, or thermal state; the immediate successor uses the system low-latency forward-buffer target and runs `preroll`, while farther entries retain a 15-second buffer. Recently useful adjacent entries are preserved to avoid A–B–A churn. Backgrounding, leaving the short-video feed, and memory warnings release the pool, then normal content presentation rebuilds it. Recommendation and Following retain the current work and actual time per channel; a Menu round trip through another root section restores the same frame paused rather than loading from zero or auto-playing. Paging, Play/Pause, likes, collects, pagination, login return, and normal interactions preserve hidden progress; the persistent chrome remains rendered.
 19. The Live Browser keeps its menu-adjacent title and refresh action in a fixed header outside the vertical scroll surface. Loading uses a stable shelf/grid skeleton, and the refresh button owns focus while no channel is available. Card shelves reserve 32 pt horizontal and 24 pt vertical focus clearance so the 1.055 scale, rounded outline, and shadow never consume the page boundary. The vertical `ScrollView` adds 60 pt trailing content clearance and uses unique `followed:<id>`, `featured:<id>`, and `grid:<id>` anchors so a current or retained card is scrolled into view before focus restoration.
 20. Live focus restoration prefers the current channel, then the retained logical ID, then a same-container fallback, then the first available shelf. Data changes while the full-screen player is presented do not reset the covered browser, and focus requests are generation-guarded so stale delayed tasks cannot focus a removed card.
 21. Action-rail movement uses `FocusRouter` with the focused button's own identity as the source. Every vertical press resolves exactly one adjacent target and pins at Author or More; left returns to video, right stays pinned. Video left opens the current author panel on both the home player and author playback, video right restores the last action target, and no video-focus direction invokes Seek.
 22. Author work cards use a 0.90 width-to-height ratio inside the 600 pt author panel. A short profile fully shows the first two rows; a multiline bio may scroll the grid. Focused cards keep at least 10 pt visual separation from adjacent rows and preserve the same 24 pt scroll-viewport inset above and below.
 23. Guest message failures disable the category tabs from focus and make Retry the only focus owner. Closing comments, author details, or More removes the panel without an exit animation, revokes the input gate, rebuilds the video focus surface when needed, and returns focus to video with playback chrome hidden.
-24. Author playback is a separate full-screen route with a persistent passive back glyph and no focusable navigation control. Up/down remain one-step movements inside a queue filtered to the source author; Left opens the author panel, Right enters the action rail, and near the tail pagination filters non-author or unplayable records, deduplicates by work ID, and appends without changing the current item. Author, Comments, and More panels open inside this route rather than falling back to the home feed. The page owns a separate author-panel cache that seeds its grid from the active player queue and reuses its own profile, works, pagination, focus, and “刚刚看过” state. Playback-page author panels start at the first available work instead of relocating to the current video. Closing and reopening restores the user's retained work and position. Selecting another work from this panel performs one in-place page switch and closes the panel; it never pushes a nested player or creates a second session. On dismissal, no queue, cursor, focus, or “刚刚看过” state is merged into the source panel; the source instance returns exactly as it was before author playback opened.
+24. Author playback is a separate full-screen route with a persistent passive back glyph and no focusable navigation control. Up/down remain one-step movements inside a queue filtered to the source author; Left opens the author panel, Right enters the action rail, and near the tail pagination filters non-author or unplayable records, deduplicates by work ID, and appends without changing the current item. Author, Comments, and More panels open inside this route rather than falling back to the home feed. Opening any author panel immediately pauses the current video while preserving its frame and time; closing the panel keeps it paused. The page owns a separate author-panel cache that seeds its grid from the active player queue and reuses its own profile, works, pagination, focus, and “刚刚看过” state. Playback-page author panels start at the first available work instead of relocating to the current video. Closing and reopening restores the user's retained work and position. Selecting another work from this panel performs one in-place page switch and closes the panel; it never pushes a nested player or creates a second session. On dismissal, no queue, cursor, focus, or “刚刚看过” state is merged into the source panel; the source instance returns exactly as it was before author playback opened.
 
 ## Author request verification
 
@@ -64,7 +64,7 @@ Relation fallback stays inside the author/profile context and retries after re-s
 - Search scope selection follows focus without a second Select press. Requests are generation-guarded so a stale tab cannot overwrite the current results or clear the active loading state.
 - Search submission uses the focused tab and the trimmed keyword. The keyboard presents a Search return action; its full-width in-app submit control remains reachable from every suggestion row without geometric focus gaps.
 - Search validates HTTP 200 business responses as well as transport status. Douyin code `2483` is treated as a login requirement, allowing the hidden WebKit context to retry instead of accepting an empty native page.
-- Search follows the replicated app's anti-risk-control policy without bypassing verification: requests are serialized with 1.2 second spacing in the hidden WebKit context, an official `/search/<keyword>?type=…` page supplies the browser security environment, and `search_nil_type=verify_check` is retried after 3 and 6 seconds. A hard request timer prevents a security-SDK-intercepted XHR from hanging the app. If verification still fails, the scoped error state focuses Retry.
+- Search follows the replicated app's anti-risk-control policy without bypassing verification: requests are serialized with 1.2 second spacing in the warm hidden `/jingxuan` page, execute search in the page's own security environment instead of first sending a page-only request through JavaScriptCore, and retry `search_nil_type=verify_check` after 3 and 6 seconds. A 24-second whole-operation timer prevents the page SDK or retry loop from hanging the app. If verification still fails, the scoped error state focuses Retry.
 - Search routing explicitly preserves scope ownership: Down from the field enters the current tab, Up from a result restores that tab, and Down from the General user row enters the first video.
 - Authentication is requested at the point of a like/collect action instead of after an optimistic failure.
 - Search history is persisted on-device and offered before the keyboard flow.
@@ -78,7 +78,7 @@ Relation fallback stays inside the author/profile context and retries after re-s
 - Sidebar > Settings opens a standalone full-screen page for quality, playback preferences, recommendation filters, and data/storage. Current-video playback controls and feedback actions are absent from Settings.
 - Sidebar > About opens a standalone full-screen page. Version and project links precede release highlights so default focus keeps the top of the page visible. Menu returns to the sidebar.
 - The short-video action rail is ordered Author, Like, Collect, Comments, More. More opens a 600 pt trailing panel containing current-video controls, refresh, watch later, and not-interested. Sharing is intentionally absent.
-- Opening search or the comment input cover pauses the short feed and resumes only if it was playing; opening the read-only comments panel does not pause playback.
+- Opening a non-video root section or an author panel pauses the short feed. Returning through Menu restores the same work and time but leaves it paused until Play/Pause; opening the read-only comments panel does not pause playback.
 - Live playback starts with controls hidden and the player surface focused. Selecting it reveals a focus-isolated action rail: optional Follow, optional Quality, Chat, and Browse. The first available action owns focus. Play/Pause remains the only playback-toggle input and is not a focusable button; the control layer shows a passive playback-state capsule. Up/down move through the action rail without relying on geometry across containers.
 - Live item readiness is tracked separately from buffering. The central loading surface appears only before the current player has ready media; a ready stream that temporarily waits continues to show its play state without a blocking loader. A better HLS URL discovered while playback is already ready is retained for a future reconnect instead of interrupting the active stream.
 - Live footer opening scrolls the current channel into view before focusing it. Footer/channel switches preserve footer ownership, and focus tasks are cancelled or invalidated when a layer closes.
@@ -91,7 +91,7 @@ Relation fallback stays inside the author/profile context and retries after re-s
 - Closing any panel restores focus to the layer below it; only closing the final side panel returns focus to the video surface.
 - Menu closes the topmost system sheet or app panel before it can close the leading navigation layer or reach the system.
 - When progress, navigation, or an action-rail button owns focus, one Menu returns focus to video and shows “上下键切换视频”; a short reopen guard absorbs duplicate events. The sidebar opens only on a later Menu from video. Author playback exits to author detail on that later Menu.
-- Selecting the video reveals only the progress layer and focuses the track. Up and Down are both consumed on the track and cannot page the feed or enter More. Progress left/right owns an immediate duration-aware seek, continuous accelerated hold scrubbing, and touch-surface panning.
+- Selecting the video pauses the current short, reveals only the progress layer, and focuses the track. Up and Down are both consumed on the track and cannot page the feed or enter More. Progress left/right owns an immediate duration-aware seek, continuous accelerated hold scrubbing, and touch-surface panning.
 - Five seconds without interaction while playing first restores video focus, then removes the progress layer, then shows a non-focusable 1.8-second “上下键切换视频” hint. Paused progress never starts auto-hide; drags, holds, panels, login covers, and system overlays cancel or suspend it.
 - Focused progress supports Siri Remote touch-surface horizontal panning through a horizontal-only `UIPanGestureRecognizer` attached to the window input bridge. Translation maps through a nonlinear acceleration curve against the effective track width, with a 90-second maximum span and no fixed 50% factor. Tap seeking and directional paging are suppressed for the duration of the drag.
 - Horizontal taps update the preview target and current-time label immediately. The duration tiers are 1, 2, 3, 5, 10, and 15 seconds; there is no 310 ms first-response wait. Holding continuously advances the target, while the seek queue keeps only one AVPlayer seek in flight and retains the latest pending target.
@@ -114,7 +114,7 @@ Relation fallback stays inside the author/profile context and retries after re-s
 - macOS integration tests cover JavaScriptCore, request mapping, live Douyin feed/media, login QR generation, and live room discovery.
 - tvOS unit tests cover fixture feed, HTTP(S)-only cover/avatar URL contracts, login QR, search, likes, script execution, and crypto vectors.
 - Tests are selected by the directly changed surface. Relevant cases cover the five-item action rail and right-side More panel, full-screen Settings/About pages, My metric alignment and six-column library tabs, top-level Messages, search scopes, comment actions, search, live surfaces, and presentation ordering. Routine incremental work does not replay the complete regression.
-- `testVideoSelectFocusesProgressWithoutChangingPlayback` verifies progress is hidden initially, Select preserves playback and current content, the timeline owns focus, metadata moves upward, Menu returns metadata exactly to its lower anchor, and vertical paging preserves a full-screen focused player surface without revealing progress. `testProgressAutoHidesAfterFiveSecondsAndRestoresVideoFocus` verifies the 5-second timer, video-focus restoration, hidden layout, and 1.8-second hint. `testProgressConsumesVerticalInputAndActionRailRemainsSeparate` proves Up, Down, and Select remain on the timeline without paging, while Right produces an immediate seek and the separate action rail still returns to video with one Menu. `PlaybackTransportState` and `PlaybackSeekQueue` tests cover frozen preview time, settling, latest-target supersession, and stale-preview rejection.
+- `testVideoSelectFocusesProgressAndPausesPlayback` verifies progress is hidden initially, Select pauses the current short without changing content, the timeline owns focus, paused progress does not auto-hide, Play/Pause resumes before the 5-second hide, Menu returns metadata exactly to its lower anchor, and Up preserves a full-screen focused player surface without revealing progress. `testProgressAutoHidesAfterFiveSecondsAndRestoresVideoFocus` verifies paused progress remains visible indefinitely until Play/Pause resumes, then the 5-second timer, video-focus restoration, hidden layout, and 1.8-second hint run. `testProgressConsumesVerticalInputAndActionRailRemainsSeparate` proves Up, Down, and Select remain on the timeline without paging, while Right produces an immediate seek and the separate action rail still returns to video with one Menu. `PlaybackTransportState` and `PlaybackSeekQueue` tests cover frozen preview time, settling, latest-target supersession, and stale-preview rejection.
 - `testLiveRoomOrdersDistinctHLSFallbacks` verifies preferred ordering and de-duplicates backup HLS URLs.
 - `testDanmakuScriptMapsTimedItems` verifies the 30-second window parameters; `testLiveDanmakuWindowsReadWhenEnabled` accepted and returned non-empty danmaku for all six sampled real feed items.
 - `testWebKitCommentsAndDanmakuWhenEnabled` verifies the private WebKit page context returns a successful comment JSON response and non-empty danmaku for a real feed item on the tvOS simulator.
@@ -122,7 +122,7 @@ Relation fallback stays inside the author/profile context and retries after re-s
 - `testLiveAuthenticatedJourneyWithRealNetworkWhenEnabled` runs without UI fixtures, waits for a real QR login when necessary, and verified actual Recommendation, Following, Live Browser, Search, Messages, and My surfaces. The run passed in 137.656 seconds; the Following capture still showed a transient video-loading state, tracked as a performance follow-up rather than an interface failure.
 - `testMessagesRetryOwnsFocusWhenGuest` verifies the failed message page exposes only Retry as the actionable focus target and Menu restores the leading navigation.
 - `FocusAndFormattingTests` verifies inert live Left/Right input, Follow→Quality→Chat→Browse rail movement with pinned boundaries, initial-only live loading, current-channel browser preference across shelves, and retained logical focus fallback.
-- `testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage` verifies the separate author player, persistent title/action chrome, absence of the navigation Menu button and progress-at-launch, Select, 5-second auto-hide and hint, left/right action-rail focus, author-only Up/Down paging, first-work author-panel focus without current-work relocation, cached repeated author-panel presentation, Comments/More staying inside the route, single-layer Menu return, and exact source-panel restoration. `testAuthorPanelOpensAtFirstWorkAndSwitchesInsideAuthorPlayer` verifies that selecting another work from an author-playback panel keeps the same route/session and changes only the current video. `testSecondaryAuthorPanelCloseReopenPreservesFocusedWorkPosition` verifies that closing and reopening a secondary panel restores the same work and frame. `AuthorWorksPagerTests` verifies page merging, duplicate filtering, and cursor progression.
+- `testAuthorWorkOpensScopedPlayerWithoutMenuAndMenuRestoresAuthorPage` verifies the separate author player, persistent title/action chrome, absence of the navigation Menu button and progress-at-launch, Select pause, Play/Pause resume followed by 5-second auto-hide and hint, left/right action-rail focus, author-only Up/Down paging, paused author-panel entry and dismissal, first-work author-panel focus without current-work relocation, cached repeated author-panel presentation, Comments/More staying inside the route, single-layer Menu return, and exact source-panel restoration. `testAuthorPanelOpensAtFirstWorkAndSwitchesInsideAuthorPlayer` verifies that selecting another work from an author-playback panel keeps the same route/session and changes only the current video. `testSecondaryAuthorPanelCloseReopenPreservesFocusedWorkPosition` verifies that closing and reopening a secondary panel restores the same work and frame. `AuthorWorksPagerTests` verifies page merging, duplicate filtering, and cursor progression.
 - `testLiveBrowserPlayerAndContentFooterUseSeparateFocus` verifies player launch focus, inert live Left/Right, footer/chat isolation, first-action focus, Menu restoration, and the live-chat overlay geometry. Its retained `live-chat-floating-panel` capture confirms the panel remains a 600 pt floating surface with 40 pt screen clearance while the live image continues behind it instead of being split or compressed. `testLiveReadyBufferingDoesNotShowInitialLoader` proves a ready stream in a waiting state does not regain the central loader.
 - `testLiveBrowserKeepsHeaderAndCanReachLongGridBottom` uses a delayed 18-channel fixture, verifies loading focus on Refresh, a fixed page header, focused-card side clearance, vertical navigation into the long grid, and the final grid card fully above the 60 pt bottom safe boundary.
 - `testSearchScopesSelectOnFocusWithoutConfirmation` verifies all four tabs change selection from directional focus alone, with no Select press, while staying inside the plain page's symmetric 60 pt screen boundary.
@@ -887,3 +887,72 @@ Section 10 was reviewed for the affected recommendation refresh, startup
 restore, single-step paging, and preserved playback focus. No visual hierarchy,
 focus target, remote mapping, panel geometry, or accessibility treatment
 changed. No unresolved Critical, High, or Medium issue remains in this fix.
+
+### v0.4.5 playback pause, recommendation refill, and search recovery
+
+**Summary: Good.** The affected interaction contract now matches the requested
+viewing behavior: Select pauses before exposing transport, opening an author
+panel stops the underlying video, and returning to a video root restores the
+same work and timestamp without autoplay. Recommendation refill follows the
+reference app's refresh-index contract instead of treating a non-empty
+`has_more=false` response as terminal. Search now runs directly in the warm
+hidden page security environment and always resolves either results or an
+actionable error within a bounded interval.
+
+Playback behavior:
+
+- Video-focus Select pauses the current short, reveals and focuses the progress
+  track, and preserves persistent chrome. Paused progress never auto-hides;
+  Play/Pause resumes playback and starts the existing five-second inactivity
+  timer.
+- Author panels pause immediately from both the home feed and author playback.
+  Closing the panel keeps the same paused frame and timestamp.
+- Menu section changes and independent-page returns preserve the current item
+  and actual playback time but never auto-resume audio. Only an explicit
+  Play/Pause press restarts playback.
+
+Recommendation behavior:
+
+- A recommendation queue targets 12 upcoming works. Refill is requested while
+  the queue is thin, with at most eight network pages per fill and a stop after
+  three consecutive pages without fresh IDs.
+- Non-empty `tab/feed` pages remain eligible for another request even when the
+  response reports `has_more=false`, because the reference client advances the
+  feed through `refresh_index`. Seen-history, queue, page, and lossless string
+  ID filtering remain in force.
+
+Search behavior:
+
+- Page-only search scripts no longer wait for a rejected JavaScriptCore attempt.
+  They execute directly in the warm hidden `/jingxuan` browser context used by
+  the replicated app.
+- A 24-second whole-operation timeout guarantees that the loading state becomes
+  either results or a focused Retry/login error; it cannot spin indefinitely.
+  Signed-out search stops locally before network work and focuses the login
+  error state.
+
+Verification:
+
+- `PlayerStateTests` passed 19/19 and
+  `RecommendationSeenHistoryTests` passed 10/10.
+- Direct tvOS playback-return, Select-pause, signed-out search, fixture search,
+  and Play/Pause visibility cases passed.
+- The real WebKit search pipeline returned 14 works in 11.17 seconds on tvOS
+  27.2 with the persisted account.
+- The macOS real-network recommendation merge read three pages of six works
+  each and kept every ID unique and playable.
+- Focused UI cases passed for Select pause and resume, paused progress,
+  auto-hide after resume, vertical single-step paging, author-panel pause and
+  Menu restoration, section return paused, Profile return paused, author-panel
+  warmup, scoped author playback, and search result focus.
+- An initial UI timing assertion that pressed Up before verifying restored
+  video focus was corrected; the final isolated rerun passed.
+- Generic tvOS Debug and Release builds passed. The Release app reports
+  version `0.4.5` and build `67`.
+
+Section 10 was reviewed for the changed Select mapping, paused-progress policy,
+author-panel input and return behavior, cross-section playback state,
+recommendation paging, search loading/error focus, persistent chrome, and
+single-layer Menu ownership. No visual hierarchy, glass, typography, spacing,
+or accessibility-label treatment changed. The private-WebKit sideload risk is
+unchanged and remains covered by the tvOS simulator integration evidence.

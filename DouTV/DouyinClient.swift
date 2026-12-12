@@ -9,6 +9,7 @@ enum DouyinClientError: LocalizedError {
     case malformedResponse
     case actionDenied(String)
     case searchVerificationRequired
+    case searchTimedOut
     case network(String)
 
     var errorDescription: String? {
@@ -25,6 +26,8 @@ enum DouyinClientError: LocalizedError {
             return reason
         case .searchVerificationRequired:
             return "抖音要求完成安全验证，请稍后重试"
+        case .searchTimedOut:
+            return "搜索超时，请检查网络或稍后重试"
         case .network(let reason):
             return "网络请求失败：\(reason)"
         }
@@ -877,8 +880,10 @@ final class DouyinClient: ObservableObject {
     }
 
     func search(_ keyword: String, cursor: String = "0") async throws -> DouyinSearchPage {
-        try await retryingSearchVerification {
-            try await searchOnce(keyword, cursor: cursor)
+        try await withSearchTimeout {
+            try await self.retryingSearchVerification {
+                try await self.searchOnce(keyword, cursor: cursor)
+            }
         }
     }
 
@@ -887,59 +892,29 @@ final class DouyinClient: ObservableObject {
         cursor: String
     ) async throws -> DouyinSearchPage {
         try await prepare()
-        var lastError: Error?
-        do {
-            try await searchRequestGate.waitForTurn()
-            let data = try await scriptEngine.run(
-                prelude: DouyinScripts.prelude,
-                body: DouyinScripts.search,
-                arguments: ["keyword": keyword, "cursor": cursor],
-                requestHandler: { [weak self] request in
-                    guard let self else {
-                        return DouyinJSResponse(status: -1, body: "", url: "", headers: "")
-                    }
-                    return await self.performScriptRequest(request)
-                }
-            )
-            let page = try JSONDecoder().decode(DouyinSearchPage.self, from: data)
-            #if DEBUG
-            print(
-                "DOUTV_SEARCH js status=\(page.status) code=\(page.code.map(String.init) ?? "-") " +
-                "items=\(page.items.count) users=\(page.users?.count ?? 0) " +
-                "verify=\(page.verify) message=\(page.message ?? "-")"
-            )
-            #endif
-            try validateSearchPage(
-                status: page.status,
-                code: page.code,
-                message: page.message,
-                verify: page.verify
-            )
-            return page
-        } catch {
-            lastError = error
-        }
-        do {
-            try await searchRequestGate.waitForTurn()
-            return try await searchUsingWebKitFallback(
-                keyword: keyword,
-                cursor: cursor
-            )
-        } catch {
-            throw preferredSearchError(primary: lastError, fallback: error)
-        }
+        // Search endpoints validate the real browser page environment. The
+        // reference app marks them page-only, so running JavaScriptCore first
+        // only adds a rejected request before the usable transport.
+        try await searchRequestGate.waitForTurn()
+        return try await searchUsingWebKitFallback(
+            keyword: keyword,
+            cursor: cursor,
+            reuseCurrentPage: true
+        )
     }
 
     private func searchUsingWebKitFallback(
         keyword: String,
-        cursor: String
+        cursor: String,
+        reuseCurrentPage: Bool
     ) async throws -> DouyinSearchPage {
         let data = try await webKitRead(
-            pageURL: searchPageURL(keyword: keyword, scope: .general),
+            pageURL: searchSecurityPageURL,
             cookies: sessionCookies,
             prelude: DouyinScripts.prelude,
             body: DouyinScripts.search,
-            arguments: ["keyword": keyword, "cursor": cursor]
+            arguments: ["keyword": keyword, "cursor": cursor],
+            reuseCurrentPage: reuseCurrentPage
         )
         let page = try JSONDecoder().decode(DouyinSearchPage.self, from: data)
         #if DEBUG
@@ -962,8 +937,10 @@ final class DouyinClient: ObservableObject {
         _ keyword: String,
         cursor: String = "0"
     ) async throws -> DouyinSearchUserPage {
-        try await retryingSearchVerification {
-            try await searchUsersOnce(keyword, cursor: cursor)
+        try await withSearchTimeout {
+            try await self.retryingSearchVerification {
+                try await self.searchUsersOnce(keyword, cursor: cursor)
+            }
         }
     }
 
@@ -972,88 +949,45 @@ final class DouyinClient: ObservableObject {
         cursor: String
     ) async throws -> DouyinSearchUserPage {
         try await prepare()
-        var lastError: Error?
-        do {
-            try await searchRequestGate.waitForTurn()
-            let data = try await scriptEngine.run(
-                prelude: DouyinScripts.prelude,
-                body: DouyinScripts.searchUsers,
-                arguments: ["keyword": keyword, "cursor": cursor],
-                requestHandler: { [weak self] request in
-                    guard let self else {
-                        return DouyinJSResponse(
-                            status: -1,
-                            body: "",
-                            url: "",
-                            headers: ""
-                        )
-                    }
-                    return await self.performScriptRequest(request)
-                }
-            )
-            let page = try JSONDecoder().decode(
-                DouyinSearchUserPage.self,
-                from: data
-            )
-            #if DEBUG
-            print(
-                "DOUTV_SEARCH users-js status=\(page.status) " +
-                "code=\(page.code.map(String.init) ?? "-") " +
-                "items=\(page.items.count) " +
-                "verify=\(page.verify.map(String.init) ?? "-") " +
-                "message=\(page.message ?? "-")"
-            )
-            #endif
-            try validateSearchPage(
-                status: page.status,
-                code: page.code,
-                message: page.message,
-                verify: page.verify
-            )
-            return page
-        } catch {
-            lastError = error
-        }
-        do {
-            try await searchRequestGate.waitForTurn()
-            let data = try await webKitRead(
-                pageURL: searchPageURL(keyword: keyword, scope: .users),
-                cookies: sessionCookies,
-                prelude: DouyinScripts.prelude,
-                body: DouyinScripts.searchUsers,
-                arguments: ["keyword": keyword, "cursor": cursor]
-            )
-            let page = try JSONDecoder().decode(
-                DouyinSearchUserPage.self,
-                from: data
-            )
-            #if DEBUG
-            print(
-                "DOUTV_SEARCH users-webkit status=\(page.status) " +
-                "code=\(page.code.map(String.init) ?? "-") " +
-                "items=\(page.items.count) " +
-                "verify=\(page.verify.map(String.init) ?? "-") " +
-                "message=\(page.message ?? "-")"
-            )
-            #endif
-            try validateSearchPage(
-                status: page.status,
-                code: page.code,
-                message: page.message,
-                verify: page.verify
-            )
-            return page
-        } catch {
-            throw preferredSearchError(primary: lastError, fallback: error)
-        }
+        try await searchRequestGate.waitForTurn()
+        let data = try await webKitRead(
+            pageURL: searchSecurityPageURL,
+            cookies: sessionCookies,
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.searchUsers,
+            arguments: ["keyword": keyword, "cursor": cursor],
+            reuseCurrentPage: true
+        )
+        let page = try JSONDecoder().decode(
+            DouyinSearchUserPage.self,
+            from: data
+        )
+        #if DEBUG
+        print(
+            "DOUTV_SEARCH users-page status=\(page.status) " +
+            "code=\(page.code.map(String.init) ?? "-") " +
+            "items=\(page.items.count) " +
+            "verify=\(page.verify.map(String.init) ?? "-") " +
+            "message=\(page.message ?? "-")"
+        )
+        #endif
+        try validateSearchPage(
+            status: page.status,
+            code: page.code,
+            message: page.message,
+            verify: page.verify
+        )
+        return page
     }
 
     func searchLive(
         _ keyword: String,
         cursor: String = "0"
     ) async throws -> DouyinSearchLivePage {
-        try await retryingSearchVerification {
-            try await searchLiveOnce(keyword, cursor: cursor)
+        try await withSearchTimeout {
+            try await self.retryingSearchVerification {
+                try await self.searchLiveOnce(keyword, cursor: cursor)
+            }
         }
     }
 
@@ -1062,99 +996,39 @@ final class DouyinClient: ObservableObject {
         cursor: String
     ) async throws -> DouyinSearchLivePage {
         try await prepare()
-        var lastError: Error?
-        do {
-            try await searchRequestGate.waitForTurn()
-            let data = try await scriptEngine.run(
-                prelude: DouyinScripts.prelude,
-                body: DouyinScripts.searchLive,
-                arguments: ["keyword": keyword, "cursor": cursor],
-                requestHandler: { [weak self] request in
-                    guard let self else {
-                        return DouyinJSResponse(
-                            status: -1,
-                            body: "",
-                            url: "",
-                            headers: ""
-                        )
-                    }
-                    return await self.performScriptRequest(request)
-                }
-            )
-            let page = try JSONDecoder().decode(
-                DouyinSearchLivePage.self,
-                from: data
-            )
-            #if DEBUG
-            print(
-                "DOUTV_SEARCH live-js status=\(page.status) " +
-                "code=\(page.code.map(String.init) ?? "-") " +
-                "items=\(page.items.count) " +
-                "verify=\(page.verify.map(String.init) ?? "-") " +
-                "message=\(page.message ?? "-")"
-            )
-            #endif
-            try validateSearchPage(
-                status: page.status,
-                code: page.code,
-                message: page.message,
-                verify: page.verify
-            )
-            return page
-        } catch {
-            lastError = error
-        }
-        do {
-            try await searchRequestGate.waitForTurn()
-            let data = try await webKitRead(
-                pageURL: searchPageURL(keyword: keyword, scope: .live),
-                cookies: sessionCookies,
-                prelude: DouyinScripts.prelude,
-                body: DouyinScripts.searchLive,
-                arguments: ["keyword": keyword, "cursor": cursor]
-            )
-            let page = try JSONDecoder().decode(
-                DouyinSearchLivePage.self,
-                from: data
-            )
-            #if DEBUG
-            print(
-                "DOUTV_SEARCH live-webkit status=\(page.status) " +
-                "code=\(page.code.map(String.init) ?? "-") " +
-                "items=\(page.items.count) " +
-                "verify=\(page.verify.map(String.init) ?? "-") " +
-                "message=\(page.message ?? "-")"
-            )
-            #endif
-            try validateSearchPage(
-                status: page.status,
-                code: page.code,
-                message: page.message,
-                verify: page.verify
-            )
-            return page
-        } catch {
-            throw preferredSearchError(primary: lastError, fallback: error)
-        }
+        try await searchRequestGate.waitForTurn()
+        let data = try await webKitRead(
+            pageURL: searchSecurityPageURL,
+            cookies: sessionCookies,
+            prelude: DouyinScripts.prelude,
+            body: DouyinScripts.searchLive,
+            arguments: ["keyword": keyword, "cursor": cursor],
+            reuseCurrentPage: true
+        )
+        let page = try JSONDecoder().decode(
+            DouyinSearchLivePage.self,
+            from: data
+        )
+        #if DEBUG
+        print(
+            "DOUTV_SEARCH live-page status=\(page.status) " +
+            "code=\(page.code.map(String.init) ?? "-") " +
+            "items=\(page.items.count) " +
+            "verify=\(page.verify.map(String.init) ?? "-") " +
+            "message=\(page.message ?? "-")"
+        )
+        #endif
+        try validateSearchPage(
+            status: page.status,
+            code: page.code,
+            message: page.message,
+            verify: page.verify
+        )
+        return page
     }
 
-    private func searchPageURL(
-        keyword: String,
-        scope: DouyinSearchScope
-    ) -> String {
-        let pathCharacters = CharacterSet.urlPathAllowed
-            .subtracting(CharacterSet(charactersIn: "/?#"))
-        let encodedKeyword = keyword.addingPercentEncoding(
-            withAllowedCharacters: pathCharacters
-        ) ?? keyword
-        let type: String
-        switch scope {
-        case .general: type = "general"
-        case .videos: type = "video"
-        case .users: type = "user"
-        case .live: type = "live"
-        }
-        return "\(DouyinQueryBuilder.host)/search/\(encodedKeyword)?type=\(type)"
+    private var searchSecurityPageURL: String {
+        DouyinQueryBuilder.host + "/jingxuan"
     }
 
     func validateSearchPage(
@@ -1207,14 +1081,23 @@ final class DouyinClient: ObservableObject {
         throw lastError ?? DouyinClientError.searchVerificationRequired
     }
 
-    private func preferredSearchError(
-        primary: Error?,
-        fallback: Error
-    ) -> Error {
-        if case .searchVerificationRequired? = fallback as? DouyinClientError {
-            return fallback
+    private func withSearchTimeout<T: Sendable>(
+        _ operation: @escaping @MainActor () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask {
+                try await operation()
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(24))
+                throw DouyinClientError.searchTimedOut
+            }
+            defer { group.cancelAll() }
+            guard let result = try await group.next() else {
+                throw DouyinClientError.searchTimedOut
+            }
+            return result
         }
-        return primary ?? fallback
     }
 
     func fetchHotSearch() async throws -> [DouyinHotSearchWord] {
@@ -3937,7 +3820,7 @@ enum DouyinSecSDKSigner {
     }
 }
 
-struct DouyinSearchPage: Decodable {
+struct DouyinSearchPage: Decodable, Sendable {
     let status: Int
     let code: Int?
     let items: [FeedItem]
