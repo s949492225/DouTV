@@ -232,6 +232,11 @@ public final class RecommendationSeenHistory {
 }
 
 public enum RecommendationFeedPolicy {
+    /// Keep a deep local queue so fast remote paging does not catch the
+    /// network refill. This mirrors the reference app, which keeps at least
+    /// six works ahead and immediately requests again when the queue is thin.
+    public static let targetQueueAhead = 12
+
     public static func eligible(
         _ candidates: [FeedItem],
         excluding ids: Set<String>
@@ -250,7 +255,10 @@ public enum RecommendationFeedPolicy {
         consecutivePagesWithoutFreshItems: Int
     ) -> Bool {
         guard collectedCount < targetCount else { return false }
-        guard pagesFetched < 8, pageItemCount > 0, pageHasMore else {
+        // `tab/feed` advances through `refresh_index`; a non-empty page can be
+        // followed by another request even when `has_more` is false. The
+        // reference client explicitly falls back to that contract.
+        guard pagesFetched < 8, pageItemCount > 0 else {
             return false
         }
         return consecutivePagesWithoutFreshItems < 3

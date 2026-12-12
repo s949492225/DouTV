@@ -233,7 +233,6 @@ final class FeedViewModel: ObservableObject {
     private var watchReportTasks: [UUID: Task<Void, Never>] = [:]
     private var danmakuLoadGeneration = 0
     private var danmakuLoadingItemID: String?
-    private var shouldResumeAfterInactivity = false
     @Published private(set) var presentationCoverDepth = 0
     private var recommendationSequence: FeedSequencer?
     private var recommendationRequestGeneration = 0
@@ -987,7 +986,6 @@ final class FeedViewModel: ObservableObject {
         playback.cancelPreloading()
         playerState.playingDidChange(false)
         hidePlayerProgress()
-        shouldResumeAfterInactivity = false
     }
 
     private func discardAccountScopedMessageCaches(scope: String) {
@@ -1180,7 +1178,9 @@ final class FeedViewModel: ObservableObject {
                 ) {
                     await loadFollowing(reset: false)
                 }
-            } else if sequence.needsMore {
+            } else if sequence.needsMore(
+                threshold: RecommendationFeedPolicy.targetQueueAhead
+            ) {
                 await loadMore()
             }
         }
@@ -1969,7 +1969,10 @@ final class FeedViewModel: ObservableObject {
         collected.formUnion(
             pager.items.filter { ($0.isCollect ?? 0) == 1 }.map(\.id)
         )
-        loadPlayback(first)
+        loadPlayback(
+            first,
+            autoplay: !authorPlaybackUIState.showAuthor
+        )
         hidePlayerProgress()
         authorPlaybackUIState.showAuthor = launch.opensAuthorPanel
         authorPlaybackUIState.authorPanelItem = first
@@ -2194,17 +2197,12 @@ final class FeedViewModel: ObservableObject {
         currentLiveRoom = nil
         sequence = snapshot.sequence
         guard let item = sequence.current else { return }
-        loadPlayback(item, autoplay: snapshot.wasPlaying)
+        loadPlayback(item, autoplay: false)
         if snapshot.currentTime > 0 {
             playback.seek(to: snapshot.currentTime)
         }
-        if snapshot.wasPlaying {
-            playback.setRate(playbackRate)
-            playerState.playingDidChange(playbackRate > 0)
-        } else {
-            playback.pause()
-            playerState.playingDidChange(false)
-        }
+        playback.pause()
+        playerState.playingDidChange(false)
         hidePlayerProgress()
     }
 
@@ -3283,6 +3281,10 @@ final class FeedViewModel: ObservableObject {
             rememberSearch(keyword)
             return
         }
+        guard client.isLoggedIn else {
+            searchError = "请先登录抖音再搜索"
+            return
+        }
         do {
             let page = try await client.search(keyword)
             guard isCurrentSearchRequest(generation) else { return }
@@ -3323,6 +3325,10 @@ final class FeedViewModel: ObservableObject {
             searchVideoHasMore = false
             loadedSearchScopes.insert(.videos)
             rememberSearch(keyword)
+            return
+        }
+        guard client.isLoggedIn else {
+            searchError = "请先登录抖音再搜索"
             return
         }
         do {
@@ -3384,6 +3390,10 @@ final class FeedViewModel: ObservableObject {
             rememberSearch(keyword)
             return
         }
+        guard client.isLoggedIn else {
+            searchError = "请先登录抖音再搜索"
+            return
+        }
         do {
             let page = try await client.searchUsers(keyword)
             guard isCurrentSearchRequest(generation) else { return }
@@ -3415,6 +3425,10 @@ final class FeedViewModel: ObservableObject {
             searchLiveRooms = Self.fixtureLiveRooms
             loadedSearchScopes.insert(.live)
             rememberSearch(keyword)
+            return
+        }
+        guard client.isLoggedIn else {
+            searchError = "请先登录抖音再搜索"
             return
         }
         do {
@@ -3986,7 +4000,6 @@ final class FeedViewModel: ObservableObject {
             next.items.filter { ($0.isCollect ?? 0) == 1 }.map(\.id)
         )
         feedPresentationActive = true
-        shouldResumeAfterInactivity = false
         loadPlayback(
             selected,
             previousItem: previousItem,
@@ -4008,7 +4021,6 @@ final class FeedViewModel: ObservableObject {
         queuePlaybackLoadingMore = false
         queuePlaybackContext = nil
         feedPresentationActive = false
-        shouldResumeAfterInactivity = false
         playback.cancelPreloading()
         if context.ownsModelRoute {
             popFocusRoute(routeToken)
@@ -4836,9 +4848,23 @@ final class FeedViewModel: ObservableObject {
         playLive(liveRooms[next])
     }
 
-    func showPlayerProgress(autoHide: Bool = true) {
+    func showPlayerProgress(
+        autoHide: Bool = true,
+        pausingPlayback: Bool = false
+    ) {
         progressAutoHideSuspended = false
-        playerState.apply(.revealControls)
+        if pausingPlayback {
+            if feedPresentationActive {
+                captureFeedPlaybackCheckpoint(
+                    for: selectedChannel,
+                    wasPlayingOverride: false
+                )
+            }
+            playback.pause()
+            playerState.apply(.revealControlsPausingPlayback)
+        } else {
+            playerState.apply(.revealControls)
+        }
         playback.showTransport()
         scheduleProgressAutoHide(autoHide: autoHide)
     }
@@ -4951,7 +4977,6 @@ final class FeedViewModel: ObservableObject {
         }
         recommendationSeenHistory.flush()
         cancelUpcomingMediaPrefetch()
-        shouldResumeAfterInactivity = playback.isPlaying
         playback.pause()
         playback.cancelPreloading()
         playerState.playingDidChange(false)
@@ -4959,12 +4984,8 @@ final class FeedViewModel: ObservableObject {
     }
 
     func beginCover() {
-        let alreadyCovered = presentationCoverDepth > 0
         presentationCoverDepth += 1
         cancelUpcomingMediaPrefetch()
-        if !alreadyCovered {
-            shouldResumeAfterInactivity = playback.isPlaying
-        }
         playback.pause()
         playback.cancelPreloading()
         playerState.playingDidChange(false)
@@ -4980,7 +5001,6 @@ final class FeedViewModel: ObservableObject {
             && rootFeedReloadPendingAfterCover
         if needsRootFeedReload {
             rootFeedReloadPendingAfterCover = false
-            shouldResumeAfterInactivity = false
             playback.pause()
             playerState.playingDidChange(false)
         }
@@ -5004,11 +5024,6 @@ final class FeedViewModel: ObservableObject {
             detachedAuthorPlaybackSession.resumeIfNeeded()
             return
         }
-        if shouldResumeAfterInactivity {
-            shouldResumeAfterInactivity = false
-            playback.resume()
-            playerState.playingDidChange(playback.isPlaying)
-        }
         guard
             feedPresentationActive,
             selectedChannel == .recommended
@@ -5023,14 +5038,20 @@ final class FeedViewModel: ObservableObject {
 
     func setFeedPresentationActive(_ active: Bool) {
         if feedPresentationActive, !active {
-            captureFeedPlaybackCheckpoint(for: selectedChannel)
+            captureFeedPlaybackCheckpoint(
+                for: selectedChannel,
+                wasPlayingOverride: false
+            )
         }
         feedPresentationActive = active
         if active {
             scheduleLiveMetadataPrewarm()
         } else {
+            playback.pause()
             playback.cancelPreloading()
             cancelUpcomingMediaPrefetch()
+            playerState.playingDidChange(false)
+            hidePlayerProgress()
             liveMetadataPrewarmTask?.cancel()
             liveMetadataPrewarmTask = nil
         }
@@ -5067,7 +5088,7 @@ final class FeedViewModel: ObservableObject {
             let excludedIDs = Set(sequence.items.map(\.id))
             var appliedProgressively = false
             let items = try await freshRecommendationBatch(
-                targetCount: 6,
+                targetCount: RecommendationFeedPolicy.targetQueueAhead,
                 excluding: excludedIDs,
                 generation: generation,
                 onFreshItems: isRefresh || hadCurrentItem
@@ -5171,7 +5192,9 @@ final class FeedViewModel: ObservableObject {
             livePlaybackContext == nil,
             !usesFixture,
             !loading,
-            sequence.needsMore
+            sequence.needsMore(
+                threshold: RecommendationFeedPolicy.targetQueueAhead
+            )
         else {
             return
         }
@@ -5182,7 +5205,7 @@ final class FeedViewModel: ObservableObject {
         do {
             let excludedIDs = Set(sequence.items.map(\.id))
             let items = try await freshRecommendationBatch(
-                targetCount: 6,
+                targetCount: RecommendationFeedPolicy.targetQueueAhead,
                 excluding: excludedIDs,
                 generation: generation
             )
@@ -5836,7 +5859,10 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
-    private func captureFeedPlaybackCheckpoint(for channel: FeedChannel) {
+    private func captureFeedPlaybackCheckpoint(
+        for channel: FeedChannel,
+        wasPlayingOverride: Bool? = nil
+    ) {
         guard
             channel == .recommended || channel == .following,
             selectedChannel == channel,
@@ -5849,7 +5875,7 @@ final class FeedViewModel: ObservableObject {
             channel: channel,
             itemID: item.id,
             time: playback.currentTime,
-            wasPlaying: playback.isPlaying
+            wasPlaying: wasPlayingOverride ?? playback.isPlaying
         )
     }
 

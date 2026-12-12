@@ -143,12 +143,12 @@ case "$scope" in
     tv-profile-guest-ui)
         run_tv_tests \
             "DouTVUITests/DouTVUITests/testUnauthenticatedProfileHeaderIsTheOnlyLoginEntry" \
-            "DouTVUITests/DouTVUITests/testProfileContinueReturnsToThePlayingFeed"
+            "DouTVUITests/DouTVUITests/testProfileContinueReturnsToThePausedFeed"
         ;;
     tv-profile-ui)
         run_tv_tests \
             "DouTVUITests/DouTVUITests/testUnauthenticatedProfileHeaderIsTheOnlyLoginEntry" \
-            "DouTVUITests/DouTVUITests/testProfileContinueReturnsToThePlayingFeed" \
+            "DouTVUITests/DouTVUITests/testProfileContinueReturnsToThePausedFeed" \
             "DouTVUITests/DouTVUITests/testAuthenticatedProfileExposesNetworkLibraryAndUtilityPages" \
             "DouTVUITests/DouTVUITests/testAuthenticatedSidebarShowsAccountAvatarAndNickname" \
             "DouTVUITests/DouTVUITests/testAuthenticatedProfileExposesLogoutConfirmation" \
@@ -182,7 +182,7 @@ case "$scope" in
             "DouTVUITests/DouTVUITests/testRemotePlayTogglesPlaybackAndShowsState" \
             "DouTVUITests/DouTVUITests/testRemotePlayDoublePressRefreshesCurrentFeed" \
             "DouTVUITests/DouTVUITests/testVideoLeftOpensAuthorAndRightRestoresActionRail" \
-            "DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback" \
+            "DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressAndPausesPlayback" \
             "DouTVUITests/DouTVUITests/testProgressAutoHidesAfterFiveSecondsAndRestoresVideoFocus" \
             "DouTVUITests/DouTVUITests/testProgressConsumesVerticalInputAndActionRailRemainsSeparate" \
             "DouTVUITests/DouTVUITests/testLongHorizontalPressOnVideoDoesNotSeek"
@@ -193,7 +193,7 @@ case "$scope" in
         run_tv_tests \
             "DouTVUITests/DouTVUITests/testRepeatedHorizontalPressUpdatesTargetImmediately" \
             "DouTVUITests/DouTVUITests/testLongHorizontalPressOnVideoDoesNotSeek" \
-            "DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressWithoutChangingPlayback" \
+            "DouTVUITests/DouTVUITests/testVideoSelectFocusesProgressAndPausesPlayback" \
             "DouTVUITests/DouTVUITests/testProgressConsumesVerticalInputAndActionRailRemainsSeparate"
         ;;
     tv-feed-chrome-ui)

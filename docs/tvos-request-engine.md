@@ -70,7 +70,7 @@ JavaScriptCore、Swift 查询参数和隐藏 WebView 共用同一套桌面 Safar
 4. 在页面上下文执行现有 `DouyinScripts.authorPosts`，结果仍解码为 `FeedPage`。
 5. 页面 Cookie 回写到本地 Cookie store，后续请求仍优先尝试原生路径。
 
-同一个 `runRead` runner 现在也用于推荐、评论、搜索、关注、直播和作者资料的只读失败回退。写接口不进入 WebKit：点赞、收藏、评论发布和关注始终要求原生登录 Cookie 与 `bd-ticket-guard` 票据。
+同一个 `runRead` runner 现在也用于推荐、评论、搜索、关注、直播和作者资料。普通读取继续按原生签名优先、失败后 WebKit 兜底；搜索是官方页面环境专属接口，参考 App 将相关脚本标记为 page-only，因此 DouTV 直接复用温热的隐藏 `/jingxuan` 页面执行搜索，并用 24 秒整体超时防止页面 SDK 或验证退避让 UI 无限加载。写接口不进入 WebKit：点赞、收藏、评论发布和关注始终要求原生登录 Cookie 与 `bd-ticket-guard` 票据。
 
 承载页面的宿主窗口只有 2×2 pt，内部请求页按 DouDuo 的签名桌面环境使用 1200×800 pt；页面视图以 0.01 alpha 保持活跃但不交互，不参与 tvOS focus/navigation。该方案是明确的非 App Store 偏差，依赖私有 API；运行时缺少 WebKit 时会安全回退到原生错误状态。
 

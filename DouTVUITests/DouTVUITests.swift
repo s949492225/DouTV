@@ -2143,7 +2143,7 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
-    func testProfileContinueReturnsToThePlayingFeed() {
+    func testProfileContinueReturnsToThePausedFeed() {
         enterVideo()
         let originalTitle = app.staticTexts["doutv.title"].label
         openSidebar()
@@ -2185,6 +2185,10 @@ final class DouTVUITests: XCTestCase {
             waitUntilFocused(app.buttons["doutv.playback"], timeout: 3)
         )
         XCTAssertEqual(app.staticTexts["doutv.title"].label, originalTitle)
+        XCTAssertTrue(
+            (app.buttons["doutv.playback"].value as? String ?? "")
+                .contains("已暂停")
+        )
     }
 
     @MainActor
@@ -3058,12 +3062,19 @@ final class DouTVUITests: XCTestCase {
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.progress"].exists
         )
-        XCTAssertEqual(playback.value as? String, original)
+        XCTAssertNotEqual(playback.value as? String, original)
+        XCTAssertTrue(
+            (playback.value as? String ?? "").contains("已暂停"),
+            playback.value as? String ?? ""
+        )
 
         press(.menu)
         pause()
         XCTAssertTrue(authorPanel.waitForNonExistence(timeout: 2))
         XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
+        XCTAssertTrue(
+            (playback.value as? String ?? "").contains("已暂停")
+        )
 
         press(.menu)
         pause()
@@ -3173,7 +3184,7 @@ final class DouTVUITests: XCTestCase {
     }
 
     @MainActor
-    func testVideoSelectFocusesProgressWithoutChangingPlayback() {
+    func testVideoSelectFocusesProgressAndPausesPlayback() {
         enterVideo()
         let playback = app.buttons["doutv.playback"]
         let title = app.staticTexts["doutv.title"]
@@ -3182,7 +3193,6 @@ final class DouTVUITests: XCTestCase {
         let originalTitle = title.label
         let hiddenTitleY = title.frame.minY
         let hiddenMusicBottomMargin = app.frame.height - music.frame.maxY
-        let originalPlaybackValue = playback.value as? String
         XCTAssertFalse(
             app.descendants(matching: .any)["doutv.progress"].exists
         )
@@ -3220,7 +3230,10 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(app.buttons["doutv.action.like"].exists)
         XCTAssertTrue(app.buttons["doutv.action.comments"].exists)
         XCTAssertEqual(title.label, originalTitle)
-        XCTAssertEqual(playback.value as? String, originalPlaybackValue)
+        XCTAssertTrue(
+            (playback.value as? String ?? "").contains("已暂停"),
+            playback.value as? String ?? ""
+        )
         XCTAssertLessThan(
             title.frame.minY,
             hiddenTitleY - 40,
@@ -3244,6 +3257,8 @@ final class DouTVUITests: XCTestCase {
             hiddenTitleY - 40,
             "Revealed progress must raise the same metadata container"
         )
+        XCTAssertTrue(progress.waitForExistence(timeout: 1))
+        press(.playPause)
         XCTAssertTrue(progress.waitForNonExistence(timeout: 8))
         pause(0.35)
         XCTAssertEqual(
@@ -3252,6 +3267,7 @@ final class DouTVUITests: XCTestCase {
             accuracy: 3,
             "Auto-hidden progress must return metadata to its lower anchor"
         )
+        XCTAssertTrue(waitUntilFocused(playback, timeout: 3))
 
         let switchedTitle = XCTNSPredicateExpectation(
             predicate: NSPredicate(
@@ -3260,7 +3276,7 @@ final class DouTVUITests: XCTestCase {
             ),
             object: title
         )
-        press(.down)
+        press(.up)
         XCTAssertEqual(
             XCTWaiter.wait(for: [switchedTitle], timeout: 3),
             .completed
@@ -3285,9 +3301,15 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(progress.waitForExistence(timeout: 3))
         XCTAssertTrue(waitUntilFocused(progress, timeout: 3))
 
+        pause(5.5)
+        XCTAssertTrue(progress.exists)
+        XCTAssertGreaterThanOrEqual(
+            Date().timeIntervalSince(startedAt),
+            5.0
+        )
+        press(.playPause)
+
         XCTAssertTrue(progress.waitForNonExistence(timeout: 7))
-        let elapsed = Date().timeIntervalSince(startedAt)
-        XCTAssertGreaterThanOrEqual(elapsed, 4.8)
         let hint = app.descendants(matching: .any)["doutv.progress.hint"]
         XCTAssertTrue(hint.waitForExistence(timeout: 1))
         XCTAssertEqual(hint.label, "上下键切换视频")
@@ -4470,11 +4492,15 @@ final class DouTVUITests: XCTestCase {
         let authorProgress =
             authorPlayer.descendants(matching: .any)["doutv.progress"]
         XCTAssertFalse(authorProgress.exists)
-        let authorPlaybackValue = playback.value as? String
         press(.select)
         XCTAssertTrue(authorProgress.waitForExistence(timeout: 3))
         XCTAssertTrue(waitUntilFocused(authorProgress, timeout: 3))
-        XCTAssertEqual(playback.value as? String, authorPlaybackValue)
+        XCTAssertTrue(
+            (playback.value as? String ?? "").contains("已暂停"),
+            playback.value as? String ?? ""
+        )
+        pause(0.2)
+        press(.playPause)
         XCTAssertTrue(authorProgress.waitForNonExistence(timeout: 7))
         let authorHint =
             authorPlayer.descendants(matching: .any)["doutv.progress.hint"]
@@ -4807,6 +4833,10 @@ final class DouTVUITests: XCTestCase {
         XCTAssertTrue(playback.waitForExistence(timeout: 5))
         XCTAssertTrue(waitUntilFocused(playback, timeout: 4))
         XCTAssertEqual(title.label, originalTitle)
+        XCTAssertTrue(
+            (playback.value as? String ?? "").contains("已暂停"),
+            playback.value as? String ?? ""
+        )
         XCTAssertTrue(
             (recoveryState.value as? String ?? "")
                 .contains("item:demo-city")

@@ -146,7 +146,7 @@ final class RecommendationSeenHistoryTests: XCTestCase {
         XCTAssertEqual(eligible.map(\.id), ["fresh"])
     }
 
-    func testRecommendationFetchStopsAfterStableFooterOrFreshTarget() {
+    func testRecommendationFetchStopsAtFreshTargetOrFreshnessBudget() {
         XCTAssertTrue(
             RecommendationFeedPolicy.shouldContinueFetching(
                 pagesFetched: 1,
@@ -177,13 +177,36 @@ final class RecommendationSeenHistoryTests: XCTestCase {
                 consecutivePagesWithoutFreshItems: 3
             )
         )
-        XCTAssertFalse(
+        XCTAssertTrue(
             RecommendationFeedPolicy.shouldContinueFetching(
                 pagesFetched: 1,
                 collectedCount: 1,
                 targetCount: 6,
                 pageItemCount: 12,
                 pageHasMore: false,
+                consecutivePagesWithoutFreshItems: 0
+            )
+        )
+    }
+
+    func testRecommendationFetchContinuesNonemptyRefreshIndexPages() {
+        XCTAssertTrue(
+            RecommendationFeedPolicy.shouldContinueFetching(
+                pagesFetched: 1,
+                collectedCount: 2,
+                targetCount: RecommendationFeedPolicy.targetQueueAhead,
+                pageItemCount: 10,
+                pageHasMore: false,
+                consecutivePagesWithoutFreshItems: 0
+            )
+        )
+        XCTAssertFalse(
+            RecommendationFeedPolicy.shouldContinueFetching(
+                pagesFetched: 1,
+                collectedCount: 2,
+                targetCount: RecommendationFeedPolicy.targetQueueAhead,
+                pageItemCount: 0,
+                pageHasMore: true,
                 consecutivePagesWithoutFreshItems: 0
             )
         )

@@ -1136,9 +1136,10 @@ struct TVFeedPage: View {
                 restorePlaybackFocus()
             }
         }
-        .onChange(of: showAuthor) { _, shown in
+        .onChange(of: showAuthor, initial: true) { _, shown in
             if shown {
                 cancelScrubInteraction()
+                model.pauseForInactivity()
                 model.hidePlayerProgress()
                 focused = .playback
             } else {
@@ -2299,7 +2300,7 @@ struct TVFeedPage: View {
     private func revealPlaybackControls() {
         guard !model.progressVisible else { return }
         clearProgressHint()
-        model.showPlayerProgress()
+        model.showPlayerProgress(pausingPlayback: true)
         focused = .progress
         progressFocusTask?.cancel()
         progressFocusTask = Task { @MainActor in
@@ -2672,6 +2673,7 @@ struct TVFeedPage: View {
     }
 
     private func openAuthorPanel(_ item: FeedItem) {
+        model.pauseForInactivity()
         model.hidePlayerProgress()
         prepareAuthorPanel(item)
         let prewarmed = uiState.authorPanelCache.map {

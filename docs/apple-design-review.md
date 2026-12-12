@@ -10,7 +10,7 @@
 
 ## Summary
 
-The interface is content-first and now uses explicit focus ownership: video focus pages and moves focus horizontally, the persistent action rail navigates only controls, and the Select-revealed progress layer alone owns Seek. The review found no remaining critical accessibility issue after removing invisible focus targets and isolating live playback. Several larger type styles and hit areas were raised to TV viewing distances. The direct visual reference is Apple's TV app: smoked-glass navigation, monochrome utility controls, a white-capsule focused row, editorial headings, and cinematic shelves. The design's signature is the portrait video floating in a color-derived ambient field, with persistent lightweight metadata/actions and a quiet, transient transport layer. The remote play model separates intentional single-press transport from deliberate double-press feed refresh. Non-playback roots now share one plain-page field, with glass reserved for navigation, controls, modules, and panels.
+The interface is content-first and now uses explicit focus ownership: video focus pages and moves focus horizontally, the persistent action rail navigates only controls, and Select pauses the current short before the revealed progress layer alone owns Seek. The review found no remaining critical accessibility issue after removing invisible focus targets and isolating live playback. Several larger type styles and hit areas were raised to TV viewing distances. The direct visual reference is Apple's TV app: smoked-glass navigation, monochrome utility controls, a white-capsule focused row, editorial headings, and cinematic shelves. The design's signature is the portrait video floating in a color-derived ambient field, with persistent lightweight metadata/actions and a quiet, transient transport layer. The remote play model separates intentional single-press transport from deliberate double-press feed refresh. Non-playback roots now share one plain-page field, with glass reserved for navigation, controls, modules, and panels.
 
 The shared functional glass now includes a restrained 22%–30% neutral smoke gradient over `ultraThinMaterial`. `materials.md > Liquid Glass` notes that clear glass over bright media can require a dark dimming layer for legibility and gives 35% as a reference point; the app stays below that ceiling while preserving visible video context. This avoids the previous failure where a bright red frame tinted the sidebar and forced inactive labels toward low-contrast gray.
 
@@ -18,9 +18,9 @@ The shared functional glass now includes a restrained 22%–30% neutral smoke gr
 
 `focus-and-selection.md > Best practices` asks focus to remain predictable and to move only when a focused item disappears. The previous short-video implementation also mapped video-focus Left/Right to Seek, making horizontal focus navigation impossible and coupling the timeline, leading indicator, metadata, and action rail to one visibility state.
 
-**Applied:** v0.2.43 separates persistent chrome from transient progress. v0.2.46 makes the leading navigation glyph passive and non-focusable. The main glyph, author/title/music metadata, and Author/Like/Collect/Comment/More rail remain rendered regardless of timeline visibility. Select reveals only the progress track and focuses it. Video Left is inert on the main player; video Right restores the last action target; author playback uses both horizontal directions for its action rail. No video-focus short press or hold enters Seek.
+**Applied:** v0.2.43 separates persistent chrome from transient progress. v0.2.46 makes the leading navigation glyph passive and non-focusable. v0.4.5 changes Select to pause the current short before revealing and focusing the progress track. The main glyph, author/title/music metadata, and Author/Like/Collect/Comment/More rail remain rendered regardless of timeline visibility. Video Left opens the current author panel on the main player; video Right restores the last action target; author playback uses both horizontal directions for its action rail. No video-focus short press or hold enters Seek.
 
-The progress layer auto-hides after five seconds of playing inactivity. The transition deliberately restores video focus first, removes the track/status layer second, and then shows a non-focusable 1.8-second “上下键切换视频” hint. Pausing, dragging, hold-to-seek, panels, login covers, and system overlays cancel or suspend the timer. Hiding progress leaves no layout reservation, so the persistent metadata returns to the 60 pt bottom-safe position. Programmatic Play/Pause, paging, likes, collects, refresh, pagination, and panel/Login return paths never show progress.
+After Play/Pause resumes a Select-paused short while its progress track remains visible, the progress layer auto-hides after five seconds of playing inactivity. The transition deliberately restores video focus first, removes the track/status layer second, and then shows a non-focusable 1.8-second “上下键切换视频” hint. Pausing, dragging, hold-to-seek, panels, login covers, and system overlays cancel or suspend the timer. Hiding progress leaves no layout reservation, so the persistent metadata returns to the 60 pt bottom-safe position. Programmatic Play/Pause, paging, likes, collects, refresh, pagination, and panel/Login return paths never show progress.
 
 ## Improvements applied
 
@@ -76,7 +76,7 @@ Search follows the same layer split. Its magnifying-glass icon, field, and submi
 
 The search title and control remain fixed while search history and hot topics scroll below them. Hot search starts with a nine-item preview and a full-width “查看完整热榜” action; two-digit ranks use a dedicated 44 pt numeric column. Search results intentionally retain the replicated app's structure instead of using generic media cards: General starts with one plain user row and a divider, Users uses two-column plain information rows, and Videos uses a fixed six-column grid of 3:4 covers with title and like count laid over the bottom gradient. Each media card is sized by its grid container before the remote image is laid out, preventing real-image intrinsic dimensions from overlapping neighboring cells. Focus enters a scope tab and selects it immediately; the tab itself remains text plus underline, with scale and shadow as focus feedback. Full-width user rows use an inset border without scaling so their avatar and endpoints cannot be clipped by the scroll region.
 
-The security-verification behavior follows the replicated app rather than bypassing it. Search requests use the hidden page's own SDK context, are serialized at 1.2 second intervals, and retry `verify_check` after 3 and 6 seconds. DouTV loads the official search route matching the selected scope so that the page environment corresponds to the request, and applies a hard request timeout for SDK-intercepted XHRs. If Douyin still requires verification, the page shows the scoped Retry state instead of returning an empty page or claiming success. Initial completion of a submitted search or scope load moves focus to the first result, while pagination never steals focus from “Load More” or an already browsed card.
+The security-verification behavior follows the replicated app rather than bypassing it. Search requests use the warm hidden `/jingxuan` page's own SDK context, are serialized at 1.2 second intervals, and retry `verify_check` after 3 and 6 seconds. v0.4.5 removes the ineffective JavaScriptCore-first attempt for page-only search endpoints and applies a 24-second whole-operation timeout. If Douyin still requires verification, the page shows the scoped Retry state instead of returning an empty page or claiming success. Initial completion of a submitted search or scope load moves focus to the first result, while pagination never steals focus from “Load More” or an already browsed card.
 
 ### Medium: utility and profile surfaces were redundant
 
@@ -158,7 +158,7 @@ The double-press refresh path clears the transient playback badge before startin
 
 `playing-video.md > Best practices` asks a custom player to reference the system player so familiar transport expectations survive. tvOS XCTest also cannot synthesize a coordinate drag on the Siri Remote touch surface, which made the previous playback-control migration easy to leave under-specified.
 
-**Applied:** progress starts hidden and is rendered only after Select on the video focus surface. That press immediately focuses the bottom progress track without changing playback. The status/time row remains a separate non-focus surface. The resting track is 4 pt and grows to 8 pt when focused; background, buffered, and elapsed segments are layered in neutral white, with a 14 pt white thumb. A 1.5 pt white capsule, 12 pt horizontal inset, and restrained halo provide focus feedback without a large focus card. System blue is no longer used by the custom transport.
+**Applied:** progress starts hidden and is rendered only after Select on the video focus surface. That press pauses the current short and immediately focuses the bottom progress track; paused progress remains visible until Play/Pause resumes, after which the five-second auto-hide timer can run. The status/time row remains a separate non-focus surface. The resting track is 4 pt and grows to 8 pt when focused; background, buffered, and elapsed segments are layered in neutral white, with a 14 pt white thumb. A 1.5 pt white capsule, 12 pt horizontal inset, and restrained halo provide focus feedback without a large focus card. System blue is no longer used by the custom transport.
 
 The focused progress track is an explicit vertical-input island: Up and Down are consumed and focus stays on the timeline. The action rail is entered from video-focus Right, and its own Up/Down navigation remains independently deterministic.
 
@@ -878,3 +878,53 @@ The affected surfaces retain their existing visual language and accessibility
 behavior. No new glass, typography, spacing, focus, control, or motion treatment
 was introduced. The final focused review found no Critical, High, or unresolved
 Medium design issue.
+
+### v0.4.5 pause-on-Select, author-panel pause, refill, and search recovery
+
+**Summary: Good.** The revision aligns transport feedback with the requested
+viewing state without changing the visual system. Select now pauses before the
+timeline appears, author browsing pauses the underlying video, and returning
+from another page restores the same frame paused. Recommendation and search
+reliability improve behind the existing content-first hierarchy.
+
+`playing-video.md > Best practices` calls for familiar transport interactions.
+The video focus surface now maps Select to a combined pause-and-reveal action:
+the current short freezes immediately, the neutral-white timeline becomes
+visible, and focus moves to the track. Because transport is paused, the
+five-second inactivity timer does not run until Play/Pause resumes playback.
+The status row, 8 pt focused track, 14 pt thumb, focus outline, metadata lift,
+and single-layer Menu return remain unchanged.
+
+`focus-and-selection.md > Best practices` favors predictable focus and avoids
+unexpected state changes. Author panels take focus only after pausing the
+covered video, and dismissal restores the same paused frame rather than
+starting audio behind newly focused content. Root-section and independent-page
+returns likewise restore the same item and actual time but preserve the paused
+intent. Play/Pause remains the only path that restarts playback.
+
+`loading.md > Best practices` favors showing context and resolving waits
+quickly. Recommendation refill now follows the reference client's
+`refresh_index` semantics: a non-empty page can advance even when
+`has_more=false`, the queue aims for 12 upcoming works, and the request remains
+bounded by page and freshness budgets. Search uses the warm hidden page
+security environment directly and has a 24-second whole-operation timeout, so
+the UI can no longer remain in an unbounded loading state.
+
+Verification passed:
+
+- Core PlayerState 19/19 and recommendation policy 10/10.
+- Real WebKit search returned 14 results in 11.17 seconds.
+- Real-network recommendation pages returned `[6, 6, 6]` with no duplicate
+  playable IDs.
+- Focused tvOS unit and UI tests covered Select pause, paused progress,
+  resume-then-auto-hide, vertical paging, author-panel pause and return,
+  section return paused, Profile return paused, search result focus, and
+  author-player restoration.
+- Generic tvOS Debug and Release builds succeeded; the Release app reports
+  version `0.4.5` and build `67`.
+
+No Critical, High, or unresolved Medium design issue remains in the changed
+surfaces. Glass, color, typography, spacing, motion, focus dimensions, and
+accessibility labels are unchanged. Physical Siri Remote feel remains the
+manual acceptance item; private WebKit remains the previously documented
+sideload-only exception.

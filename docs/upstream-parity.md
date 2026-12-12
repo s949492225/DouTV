@@ -137,7 +137,8 @@
 | 消息缓存先显示、再刷新，失败保留旧数据 | `TVNoticeMemory` | 按登录作用域和消息分类缓存最近 12 个页面；账号切换隔离；网络失败保留已有通知，不把旧内容覆盖成空列表 |
 | 搜索排队与安全验证恢复 | `DouyinSearchRequestGate` / `retryingSearchVerification` | 保留 1.2 秒串行间隔与 3/6 秒验证退避，同时不再吞掉 Task 取消；快速切换分类后不会继续占用搜索额度发送过期请求 |
 | 搜索分类结果对象缓存 | `loadedSearchScopes` | 空结果也会标记分类已加载，不再因为数组为空而在每次焦点切换时重复请求；新关键词才清空分类结果 |
-| 原生读取失败后回退网页 | `DouyinClient` | 延续 JavaScriptCore → Swift `URLSession` → 隐藏 WebKit 的读路径；只读请求遇到超时、连接中断或 408/429/5xx 时短退避重试一次，写请求保持单次发送，避免重复评论或互动 |
+| 原生读取失败后回退网页 | `DouyinClient` | 普通读取延续 JavaScriptCore → Swift `URLSession` → 隐藏 WebKit；搜索属于官方页面环境专属接口，直接在已预热的隐藏 `/jingxuan` 上下文执行，并设置 24 秒整体超时，避免 JavaScriptCore 拒绝请求后长时间停在加载态。只读请求遇到超时、连接中断或 408/429/5xx 时短退避重试一次，写请求保持单次发送，避免重复评论或互动 |
+| 推荐续页契约 | `RecommendationFeedPolicy` / `FeedViewModel.freshRecommendationBatch` | 与复刻 App 一致，`tab/feed` 以递增 `refresh_index` 续页；非空页即使 `has_more=false` 仍继续检查。队列目标为当前作品后 12 条，单次最多 8 页，连续 3 页无新内容才停止 |
 | 相邻播放器预加载与失败兜底 | `PlaybackController` | 始终保留后 3 条预热播放器；下一条系统低延迟缓冲并 preroll，更远条目约 15 秒缓冲；低电量、网络类型和热状态不降级；内存告警时释放，预热项失败后重建一次 |
 | 直播启动超时后切换线路 | `DouyinLiveRoom.orderedHLSURLs` / `PlaybackController` | 优先原画/蓝光，再依次尝试其余互不重复的 HLS；8 秒未起播或当前线路失败时自动切下一条；全部失败才显示“重新连接” |
 | 关注流刷新安全替换 | `FeedViewModel.loadFollowing` | 关注流刷新失败时恢复同一账号最近成功页和当前逻辑项，不再用错误页覆盖可播放内容；账号名、作者资料和账号库写入都增加请求作用域校验，防止切号后旧响应回写 |
