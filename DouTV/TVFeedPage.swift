@@ -77,8 +77,6 @@ struct TVFeedPage: View {
     @State private var activeHoldDirection: FeedDirection?
     @State private var holdSpeed = HoldSeekSpeed()
     @State private var holdCycleTask: Task<Void, Never>?
-    @State private var lastImmediateSeekAt: TimeInterval = 0
-    @State private var lastImmediateSeekDirection: FeedDirection?
     @State private var progressTouchActive = false
     @State private var progressPanStartTime: Double?
     @State private var progressTrackWidth: CGFloat = 0
@@ -1505,7 +1503,7 @@ struct TVFeedPage: View {
                         )
                     )
 
-                    Button(action: {}) {
+                    Button(action: togglePlaybackFromProgress) {
                         ZStack(alignment: .leading) {
                             Capsule()
                                 .fill(TVProgressChromeStyle.trackBackground)
@@ -1571,8 +1569,9 @@ struct TVFeedPage: View {
                         statusText
                     )
                     .accessibilityHint(
-                        "左右立即快退或快进，长按连续加速定位；" +
-                        "触摸面横向拖动并松手定位。上下键保持在进度条"
+                        "选择键切换播放或暂停；左右立即快退或快进，" +
+                        "长按连续加速定位；触摸面横向拖动并松手定位。" +
+                        "上下键保持在进度条"
                     )
                     .accessibilityIdentifier("doutv.progress")
                 }
@@ -2247,18 +2246,7 @@ struct TVFeedPage: View {
         )
         switch action {
         case .togglePlayback:
-            model.togglePlayback()
-            showPlaybackFeedback(
-                model.isPlaying
-                    ? PlaybackFeedback(
-                        symbol: "play.fill",
-                        title: "正在播放"
-                    )
-                    : PlaybackFeedback(
-                        symbol: "pause.fill",
-                        title: "已暂停"
-                    )
-            )
+            toggleShortsPlayback()
         case .refreshRecommendations:
             // The first press already toggled playback. Restore it before a
             // double press is interpreted as refresh rather than play/pause.
@@ -2268,6 +2256,32 @@ struct TVFeedPage: View {
                 await model.refreshCurrentPlaybackPage()
             }
         }
+    }
+
+    private func togglePlaybackFromProgress() {
+        guard
+            model.progressVisible,
+            focused == .progress,
+            model.playback.playbackError == nil
+        else {
+            return
+        }
+        toggleShortsPlayback()
+    }
+
+    private func toggleShortsPlayback() {
+        model.togglePlayback()
+        showPlaybackFeedback(
+            model.isPlaying
+                ? PlaybackFeedback(
+                    symbol: "play.fill",
+                    title: "正在播放"
+                )
+                : PlaybackFeedback(
+                    symbol: "pause.fill",
+                    title: "已暂停"
+                )
+        )
     }
 
     private func clearPlaybackFeedback() {
@@ -2394,16 +2408,13 @@ struct TVFeedPage: View {
 
     private func handleProgressMove(_ direction: MoveCommandDirection) {
         guard !progressTouchActive else { return }
+        // Horizontal short presses and holds are owned by the window press
+        // recognizer. Consuming the SwiftUI move event here without seeking
+        // prevents one physical press from advancing the target twice.
         switch direction {
-        case .left:
-            focused = .progress
-            seekImmediately(.previous)
-        case .right:
-            focused = .progress
-            seekImmediately(.next)
-        case .up, .down:
-            // Explicit product exception: the timeline consumes vertical
-            // presses so it cannot page the video or route into the rail.
+        case .left, .right, .up, .down:
+            // The timeline consumes every directional focus move. Horizontal
+            // seek is executed once by the press recognizer above.
             focused = .progress
         @unknown default:
             break
@@ -3445,13 +3456,6 @@ struct TVFeedPage: View {
 
     private func seekImmediately(_ direction: FeedDirection) {
         guard model.progressVisible, focused == .progress else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        if lastImmediateSeekDirection == direction,
-           now - lastImmediateSeekAt < 0.06 {
-            return
-        }
-        lastImmediateSeekAt = now
-        lastImmediateSeekDirection = direction
 
         let step = model.progressSeekStep
         let delta = direction == .next ? step : -step
@@ -3516,8 +3520,6 @@ struct TVFeedPage: View {
         activeHoldDirection = nil
         progressTouchActive = false
         progressPanStartTime = nil
-        lastImmediateSeekDirection = nil
-        lastImmediateSeekAt = 0
         model.cancelInteractiveProgressScrub()
         seekFeedbackTask?.cancel()
         seekFeedbackTask = nil
